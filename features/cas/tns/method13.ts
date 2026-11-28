@@ -6,7 +6,11 @@
  *   body: XORed with a 3DES keystream of a counter (seed + block index)
  *   inside: raw deflate of a TIXC0100 token stream.
  */
-import CryptoJS from "crypto-js";
+// Only the parts 3DES-ECB needs; each registers itself on crypto-js's core (the full package is ~4x the size).
+import CryptoJS from "crypto-js/core";
+import "crypto-js/tripledes";
+import "crypto-js/mode-ecb";
+import "crypto-js/pad-nopadding";
 import { deflateSync, inflateSync } from "fflate";
 
 const HEADER_KEY = hex("79c4e0f45eef7a5b70137a57c2fd3d2cc2707cc1ad2f1575");

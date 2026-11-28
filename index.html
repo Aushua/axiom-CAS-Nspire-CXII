@@ -16,9 +16,19 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <!-- Painted before the app's script and CSS arrive, so the page is never blank; React replaces #root's contents. -->
+    <style>
+      html { background: #121212; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; }
+      #boot img { width: 56px; height: 56px; opacity: 0.85; }
+      @media (prefers-reduced-motion: no-preference) {
+        #boot img { animation: boot 1.2s ease-in-out infinite alternate; }
+        @keyframes boot { from { opacity: 0.35; } to { opacity: 0.85; } }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div id="boot" role="status" aria-label="Loading Axiom"><img src="icon.svg" alt="" /></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

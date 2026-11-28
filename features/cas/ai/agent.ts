@@ -6,10 +6,6 @@
  * tool calls) into useChat through CalcTransport, and the tools run here, on
  * the calculator, between steps.
  */
-import { createAnthropic } from "@ai-sdk/anthropic";
-import { createGoogleGenerativeAI } from "@ai-sdk/google";
-import { createOpenAI } from "@ai-sdk/openai";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
   APICallError,
   convertToModelMessages,
@@ -146,18 +142,28 @@ export async function listModels(c: AiConfig, p: ProviderId): Promise<string[]> 
   }
 }
 
-/** onTextOnly: the model turned out not to read images (a request with one failed because of it). */
-function modelFor(c: AiConfig, hooks: { onTextOnly?: () => void } = {}): LanguageModel {
+/**
+ * onTextOnly: the model turned out not to read images (a request with one failed because of it).
+ * The providers load with the first message, not with the page (they're most of the AI SDK's size).
+ */
+async function modelFor(c: AiConfig, hooks: { onTextOnly?: () => void } = {}): Promise<LanguageModel> {
   const key = c.keys[c.provider] ?? "";
   const id = modelOf(c);
   switch (c.provider) {
-    case "anthropic":
+    case "anthropic": {
+      const { createAnthropic } = await import("@ai-sdk/anthropic");
       return createAnthropic({ apiKey: key, headers: { "anthropic-dangerous-direct-browser-access": "true" } })(id);
-    case "openai":
+    }
+    case "openai": {
+      const { createOpenAI } = await import("@ai-sdk/openai");
       return createOpenAI({ apiKey: key })(id);
-    case "gemini":
+    }
+    case "gemini": {
+      const { createGoogleGenerativeAI } = await import("@ai-sdk/google");
       return createGoogleGenerativeAI({ apiKey: key })(id);
-    default:
+    }
+    default: {
+      const { createOpenAICompatible } = await import("@ai-sdk/openai-compatible");
       return createOpenAICompatible({
         name: c.provider,
         baseURL: baseOf(c),
@@ -165,6 +171,7 @@ function modelFor(c: AiConfig, hooks: { onTextOnly?: () => void } = {}): Languag
         // Pictures are left out for a model that can't read them, and found out the first time one is refused.
         fetch: visionFetch({ textOnly: () => !readsImages(c), onTextOnly: () => hooks.onTextOnly?.() }),
       })(id);
+    }
   }
 }
 
@@ -262,7 +269,7 @@ Make up some practice questions on logs → Practice questions on logs`;
 /** A short title for a chat from its first message, by the configured model. Throws on failure. */
 export async function titleFor(config: AiConfig, text: string, abortSignal?: AbortSignal): Promise<string> {
   const { text: title } = await generateText({
-    model: modelFor(config),
+    model: await modelFor(config),
     system: TITLE_PROMPT,
     prompt: text.slice(0, 2000),
     // No thinking for a label, and room for models that think anyway (their thinking counts against the limit).
@@ -341,7 +348,7 @@ export class CalcTransport implements ChatTransport<CalcMessage> {
     const { reasoning, providerOptions } = thinking(config);
     let steps = 0;
     const result = streamText({
-      model: modelFor(config, { onTextOnly }),
+      model: await modelFor(config, { onTextOnly }),
       // The prompt and tools are the same every step: cached after the first (Anthropic).
       instructions: { role: "system", content: SYSTEM_PROMPT, providerOptions: { anthropic: { cacheControl: { type: "ephemeral" } } } },
       messages: modelMessages,

@@ -57,7 +57,17 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import { Markdown } from "@/components/markdown";
+// The reply renderer (Streamdown, KaTeX, shiki) loads when the chat opens, not with the page;
+// until it's there a reply shows as plain text.
+const loadMarkdown = () => import("@/components/markdown");
+const LazyMarkdown = React.lazy(() => loadMarkdown().then((m) => ({ default: m.Markdown })));
+function Markdown(props: React.ComponentProps<typeof LazyMarkdown>) {
+  return (
+    <React.Suspense fallback={<p className={cn("whitespace-pre-wrap", props.className)}>{props.children}</p>}>
+      <LazyMarkdown {...props} />
+    </React.Suspense>
+  );
+}
 import { AgentActivity } from "@/components/agents/agent-activity";
 import type { AgentActivityItem } from "@/components/agents/agent-activity/types";
 import { ApprovalCard } from "@/components/agents/approval-card";
@@ -1581,6 +1591,7 @@ export function AssistantChat({
 }) {
   const { chat, config, setConfig, host } = assistant;
   const { messages, sendMessage, status, stop, regenerate, error, clearError, addToolOutput } = useChat({ chat });
+  React.useEffect(() => void loadMarkdown(), []);
   const [draft, setDraft] = React.useState("");
   const [files, setFiles] = React.useState<FileUIPart[]>([]);
   const picker = React.useRef<HTMLInputElement>(null);

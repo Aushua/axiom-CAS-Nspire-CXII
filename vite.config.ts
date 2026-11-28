@@ -28,7 +28,8 @@ const version: string = JSON.parse(readFileSync(new URL("./package.json", import
 export default defineConfig({
   base: "./",
   define: { __APP_VERSION__: JSON.stringify(version) },
-  server: { headers: isolation },
+  // warmup: the dev server transforms the app before the first request, so the first load doesn't wait on it.
+  server: { headers: isolation, warmup: { clientFiles: ["./src/main.tsx"] } },
   preview: { headers: isolation },
   worker: { format: "es" },
   plugins: [react(), tailwindcss(), precache()],
