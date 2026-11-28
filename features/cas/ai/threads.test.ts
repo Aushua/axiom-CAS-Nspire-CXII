@@ -14,10 +14,19 @@ describe("thread titles", () => {
     expect(fallbackTitle("a".repeat(60)).endsWith("…")).toBe(true);
     expect(fallbackTitle("   ")).toBe("New chat");
   });
+  it("names the topic, not the question, until the model's title arrives", () => {
+    expect(fallbackTitle("What is the turning point of y = x^2 - 4x?")).toBe("Turning point of y = x^2 - 4x");
+    expect(fallbackTitle("hi, can you please help me with binomial probabilities")).toBe("Binomial probabilities");
+    expect(fallbackTitle("how do I find the area under x^2")).toBe("Find the area under x^2");
+    expect(fallbackTitle("Find the derivative of sin(x)")).toBe("Derivative of sin(x)");
+    // Too short to name a topic: the message, minus its question mark.
+    expect(fallbackTitle("What is?")).toBe("What is");
+  });
   it("tidies a model's title", () => {
     expect(cleanTitle('"Quadratic roots and graph."')).toBe("Quadratic roots and graph");
     expect(cleanTitle("Title: one two three four five six seven")).toBe("one two three four five six");
     expect(cleanTitle("What's the derivative\nmore")).toBe("What's the derivative");
+    expect(cleanTitle("What is the turning point of x^2? → Turning point of x²")).toBe("Turning point of x²");
   });
 });
 

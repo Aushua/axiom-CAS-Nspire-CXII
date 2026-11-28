@@ -52,17 +52,26 @@ export const newThread = (now = Date.now()): Thread => ({ id: crypto.randomUUID(
 
 export const newestFirst = (ts: Thread[]) => [...ts].sort((a, b) => b.updated - a.updated || b.created - a.created);
 
-/** The first message, on one line and cut to fit the list. */
+/** How a question opens ("Hi, can you…", "What is the…"): left off a title, which names the topic. */
+const ASKING =
+  /^(?:(?:hi|hey|hello|ok|okay|so|please|pls)\b[,!.]?\s*)*(?:(?:can|could|would|will) you\s+(?:please\s+)?(?:help me\s+(?:with\s+|to\s+)?)?|(?:please\s+)?help me\s+(?:with\s+|to\s+)?|how (?:do|would|can|should) (?:i|you|we)\s+|i need (?:help with|to)\s+|what(?:'s| is| are)\s+|find\s+|work out\s+|calculate\s+)?(?:the\s+)?/i;
+
+/** The first message as a title until the model names the chat (or if it can't): its topic, on one line, cut to fit the list. */
 export function fallbackTitle(text: string, max = 40): string {
-  const t = text.replace(/\s+/g, " ").trim();
+  const line = text.replace(/\s+/g, " ").trim();
+  const topic = line.replace(ASKING, "").replace(/[?!.]+$/, "").trim() || line;
+  const t = topic.charAt(0).toUpperCase() + topic.slice(1);
   if (!t) return "New chat";
   return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 }
 
 /** A model's title, tidied: its first line, no wrapping quotes or closing stop, six words at most. */
 export function cleanTitle(raw: string): string {
-  const line = raw.trim().split("\n")[0] ?? "";
+  const first = raw.trim().split("\n")[0] ?? "";
+  // A model that echoes the examples' "question → label" keeps only the label.
+  const line = first.includes("→") ? first.slice(first.lastIndexOf("→") + 1) : first;
   return line
+    .trim()
     .replace(/^title:\s*/i, "")
     .replace(/^["'“‘`*]+|["'”’`*]+$/g, "")
     .split(/\s+/)

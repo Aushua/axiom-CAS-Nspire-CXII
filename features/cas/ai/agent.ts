@@ -243,13 +243,30 @@ const askUser = tool({
   }),
 });
 
+/** How a chat is named: its topic as a student would label their notes, never the question reworded. */
+const TITLE_PROMPT = `You name a student's maths chats for their list of chats. Reply with the topic of their first message as a short label, the way they'd title a page of notes: at most 6 words, sentence case.
+- Name the maths, not the request: drop question and request words ("What is", "Find", "Can you", "How do I", "Help me", "please") and never turn the question into a statement ("Turning point is …").
+- Keep what tells chats apart: the function, equation or distribution, written with Unicode maths (x², √, π, ≥, ℯ), not LaTeX or ^.
+- Reply with the label only: no quotes, no full stop, nothing else.
+
+Examples:
+What is the turning point of y = x^2 - 4x + 1? → Turning point of x² − 4x + 1
+Find P(X >= 4) if X ~ Bi(10, 0.3) → Binomial P(X ≥ 4)
+can you graph sin(2x) from 0 to 2pi → Graph of sin(2x)
+Solve x^2-5x+6=0 and sketch it → Solving x² − 5x + 6 = 0
+how do I find the area between y=x^3-3x and the x axis → Area between x³ − 3x and x-axis
+Is my working for question 4 right? (a photo) → Checking question 4
+Make up some practice questions on logs → Practice questions on logs`;
+
 /** A short title for a chat from its first message, by the configured model. Throws on failure. */
 export async function titleFor(config: AiConfig, text: string, abortSignal?: AbortSignal): Promise<string> {
   const { text: title } = await generateText({
     model: modelFor(config),
-    system: "You name chats. Reply with a title of at most 6 words for the user's message: no quotes, no full stop, nothing else.",
+    system: TITLE_PROMPT,
     prompt: text.slice(0, 2000),
-    maxOutputTokens: 24,
+    // No thinking for a label, and room for models that think anyway (their thinking counts against the limit).
+    reasoning: "none",
+    maxOutputTokens: 400,
     abortSignal,
   });
   return title;
