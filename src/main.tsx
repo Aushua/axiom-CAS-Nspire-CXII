@@ -8,7 +8,7 @@ import "@fontsource-variable/source-sans-3";
 import "@fontsource-variable/outfit";
 import "./index.css";
 import { CasApp } from "@/features/cas";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/motion/tooltip";
 import { registerOffline } from "./offline";
 import { listenForInstall } from "./install";
 

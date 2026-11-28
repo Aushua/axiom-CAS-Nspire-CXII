@@ -1,27 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The assistant's chat, built from shadcn's AI Elements patterns (Chat,
- * Message, Reasoning, Tool, Prompt Input, Model Selector): one conversation
- * shared by the side panel and AI mode. In AI mode the calculator's own
+ * The assistant's chat, built from beUI's agent components (Message,
+ * MessageScroller, AgentActivity, ToolResult, StreamingResponse, ApprovalCard,
+ * PromptInput): one conversation shared by the side panel and AI mode. In AI mode the calculator's own
  * screen is lent to the reply while the agent works (LiveView), then kept as
  * a picture on the document card.
  */
 import * as React from "react";
 import { Chat, useChat } from "@ai-sdk/react";
 import { getToolName, isToolUIPart, lastAssistantMessageIsCompleteWithToolCalls, type FileUIPart } from "ai";
-import { Combobox } from "@base-ui/react/combobox";
-import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   MousePointerClickIcon,
   SlidersHorizontalIcon,
   NotebookPenIcon,
   TriangleIcon,
-  ArrowUpIcon,
   BrainIcon,
   CalculatorIcon,
   ChartScatterIcon,
   ChartSplineIcon,
   ChevronDownIcon,
+  CheckIcon,
   CircleCheckIcon,
   CodeIcon,
   CompassIcon,
@@ -43,65 +42,50 @@ import {
   MessageCircleQuestionIcon,
   PauseIcon,
   PenLineIcon,
-  PlusIcon,
   RefreshCcwIcon,
   SaveIcon,
   ScanIcon,
   SheetIcon,
   SigmaIcon,
   SparklesIcon,
-  SquareIcon,
   SquarePlusIcon,
   Undo2Icon,
+  ImagePlusIcon,
   XIcon,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Markdown } from "@/components/markdown";
-import { Attachment, AttachmentMedia } from "@/components/ui/attachment";
-import { Bubble, BubbleContent } from "@/components/ui/bubble";
-import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
-import { CodeBlock } from "@/components/agents/code-block";
+import { AgentActivity } from "@/components/agents/agent-activity";
+import type { AgentActivityItem } from "@/components/agents/agent-activity/types";
+import { ApprovalCard } from "@/components/agents/approval-card";
+import { IconSwap } from "@/components/agents/icon-swap";
+import { ReasoningText } from "@/components/agents/loading-states/reasoning-text";
+import { Message, MessageBubble, MessageBubbleContent, MessageContent, MessageFooter, MessageScroller } from "@/components/agents/message";
+import { PromptInput, type PromptAction, type PromptCommand, type PromptModel } from "@/components/agents/prompt-input";
+import { ResponseAction, StreamingResponse } from "@/components/agents/streaming-response";
+import { ToolResult, ToolResultOutput } from "@/components/agents/tool-result";
+import { Alert, AlertAction, AlertClose, AlertContent, AlertDescription, AlertIcon, AlertTitle } from "@/components/motion/alert";
+import { Button } from "@/components/motion/button/base";
+import { StatefulButton, type ButtonState } from "@/components/motion/button/stateful";
+import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/center-morph-modal";
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList } from "@/components/motion/combobox";
+import { ComboboxInput } from "@/components/motion/combobox/trigger";
 import { CopyButton } from "@/components/motion/copy-button";
-import { Loader } from "@/components/motion/loader";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DeleteButton } from "@/components/motion/delete-button";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
-import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
-import {
-  MessageScroller,
-  MessageScrollerButton,
-  MessageScrollerContent,
-  MessageScrollerItem,
-  MessageScrollerProvider,
-  MessageScrollerViewport,
-} from "@/components/ui/message-scroller";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import {
-  Trace,
-  TraceCollapsible,
-  TraceCollapsibleContent,
-  TraceCollapsibleTrigger,
-  TraceIcon,
-  TraceLine,
-  TraceTitle,
-} from "@/components/ui/trace";
+} from "@/components/motion/dropdown-menu";
+import { Input } from "@/components/motion/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/motion/select";
+import { TextShimmer } from "@/components/motion/text-shimmer";
+import { Tooltip } from "@/components/motion/tooltip";
 import { cn } from "@/lib/utils";
 import { pref, setPref, type Saved } from "../state/persist";
 import {
@@ -598,80 +582,41 @@ function toolOutput(name: string, output: unknown): string {
 }
 
 
-/** A step added while the agent works settles in once; its wrapper stays put when the step finishes and turns collapsible. */
-function Step({ fresh, children }: { fresh: boolean; children: React.ReactNode }) {
-  const [enter] = React.useState(fresh);
-  return <div className={cn("min-w-0", enter && "ui-rise")}>{children}</div>;
-}
-
-function ToolStep({ part, running }: { part: ToolPart; running: boolean }) {
+/** One tool call in beUI's ToolResult: what it did, then its output (or the picture it saw). */
+function ToolCall({ part, running }: { part: ToolPart; running: boolean }) {
   const name = getToolName(part);
   const Icon = TOOL_ICONS[name] ?? CircleCheckIcon;
   const [doing, did] = TOOL_VERBS[name] ?? [name, name];
   const subject = toolSubject(name, part.input as Record<string, unknown>);
   const finished = part.state === "output-available" || part.state === "output-error";
-  const title = (
-    <>
-      {running && !finished ? doing : did}
-      {subject && <span className="ml-1 font-casmath text-[1.02em] text-foreground/80">{subject}</span>}
-    </>
-  );
-  if (part.state === "output-available" || part.state === "output-error") {
-    const failed = part.state === "output-error";
-    return (
-      <TraceCollapsible>
-        <TraceCollapsibleTrigger>
-          <TraceLine status={failed ? "error" : undefined}>
-            <TraceIcon>
-              <Icon />
-            </TraceIcon>
-            <TraceTitle className="truncate">{title}</TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent>
-          {!failed && isScreenOutput(part.output) ? (
-            // What the agent saw, as a picture, not its base64.
-            <img
-              src={`data:${part.output.image.mediaType};base64,${part.output.image.data}`}
-              alt={part.output.text}
-              className="max-h-56 w-auto max-w-full rounded-lg border"
-            />
-          ) : (
-            failed ? <p className="whitespace-pre-wrap text-destructive">{part.errorText}</p> : <ToolOutput text={toolOutput(name, part.output)} />
-          )}
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    );
-  }
+  const failed = part.state === "output-error";
+  const screen = part.state === "output-available" && isScreenOutput(part.output) ? part.output : null;
+  const output = part.state === "output-available" && !screen ? toolOutput(name, part.output) : undefined;
   return (
-    <TraceLine status={running ? "running" : "error"}>
-      <TraceIcon>{running ? <Spin /> : <Icon />}</TraceIcon>
-      <TraceTitle className="truncate">{running ? title : <>Stopped: {title}</>}</TraceTitle>
-    </TraceLine>
-  );
-}
-
-/** A tool's result in beUI's code block: JSON highlighted, Calculator lines as text. */
-function ToolOutput({ text }: { text: string }) {
-  const json = /^[[{]/.test(text);
-  return <CodeBlock code={text} language={json ? "json" : "text"} showLineNumbers={false} wrap maxHeight={256} className="rounded-xl" labels={{ ready: "Result" }} />;
-}
-
-/** beUI's spinner, sized for a trace line or a small button. */
-const Spin = () => <Loader size={16} speed={0.8} label="Working" className="text-current" />;
-
-function ReasoningStep({ text, running }: { text: string; running: boolean }) {
-  const [open, setOpen] = React.useState<boolean>();
-  return (
-    <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
-      <TraceCollapsibleTrigger>
-        <TraceLine status={running ? "running" : undefined}>
-          <TraceIcon>{running ? <BrainIcon /> : <CircleCheckIcon />}</TraceIcon>
-          <TraceTitle>{running ? "Thinking" : "Thought"}</TraceTitle>
-        </TraceLine>
-      </TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className="whitespace-pre-wrap text-muted-foreground">{text}</TraceCollapsibleContent>
-    </TraceCollapsible>
+    <ToolResult
+      tool={name}
+      icon={<Icon className="size-4" />}
+      title={
+        <>
+          {running && !finished ? doing : finished ? did : `Stopped: ${did}`}
+          {subject && <span className="ml-1 font-casmath text-[1.02em] text-foreground/80">{subject}</span>}
+        </>
+      }
+      status={failed || (!running && !finished) ? "error" : finished ? "success" : "running"}
+      copyText={failed ? part.errorText : output}
+      className="w-full"
+    >
+      {failed ? (
+        <ToolResultOutput language="text">{part.errorText ?? ""}</ToolResultOutput>
+      ) : screen ? (
+        // What the agent saw, as a picture, not its base64.
+        <img src={`data:${screen.image.mediaType};base64,${screen.image.data}`} alt={screen.text} className="max-h-56 w-auto max-w-full rounded-lg border" />
+      ) : output !== undefined ? (
+        <ToolResultOutput language={/^[[{]/.test(output) ? "json" : "text"}>{output}</ToolResultOutput>
+      ) : (
+        <span className="text-muted-foreground">No result yet.</span>
+      )}
+    </ToolResult>
   );
 }
 
@@ -745,7 +690,7 @@ function CalculatorCard({
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-sky-400 opacity-60" />
               <span className="relative inline-flex size-2 rounded-full bg-sky-400" />
             </span>
-            <span className="shimmer truncate font-medium text-muted-foreground">{status}</span>
+            <TextShimmer className="truncate font-medium">{status}</TextShimmer>
             <span className="ml-auto shrink-0 rounded-full bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-sky-300 uppercase">Live</span>
           </div>
           <div className={cn(bar, live && "pointer-events-none opacity-0")} aria-hidden={live}>
@@ -765,13 +710,13 @@ function CalculatorCard({
         <div inert={live} className={cn("flex h-11 items-center justify-end gap-1 border-t px-2 transition-opacity duration-300 ease-out", live && "opacity-40")}>
             {info.open && !info.saved && (
               <Button variant="ghost" size="sm" onClick={doc.save}>
-                <SaveIcon data-icon="inline-start" />
+                <SaveIcon className="size-4" />
                 Save
               </Button>
             )}
             {info.open && (
               <Button variant="ghost" size="sm" onClick={doc.download}>
-                <DownloadIcon data-icon="inline-start" />
+                <DownloadIcon className="size-4" />
                 .tns
               </Button>
             )}
@@ -786,201 +731,72 @@ function CalculatorCard({
 
 // ---- Messages
 
-function MessageAction({ label, children, ...props }: React.ComponentProps<typeof Button> & { label: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} {...props} />}>{children}</TooltipTrigger>
-      <TooltipContent>
-        <p>{label}</p>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
 const textOf = (m: CalcMessage) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
 
-function StepItems({ items, running }: { items: StepItem[]; running: boolean }) {
-  // Runs of thinking and tool steps share one trace line; what it said and asked sit between them.
-  const runs: StepItem[][] = [];
-  for (const it of items) {
-    const last = runs.at(-1);
-    if (it.kind === "part" && last?.[0]?.kind === "part") last.push(it);
-    else runs.push([it]);
-  }
-  return (
-    <div className="flex flex-col gap-2">
-      {runs.map((run) => {
-        const first = run[0]!;
-        if (first.kind === "ask") return <AskUser key={first.key} part={first.part} />;
-        if (first.kind === "text")
-          return (
-            <Step key={first.key} fresh={running}>
-              <Markdown streaming={running && first.streaming} className="text-muted-foreground">
-                {first.text}
-              </Markdown>
-            </Step>
-          );
-        return (
-          <Trace key={first.key}>
-            {run.map((it) =>
-              it.kind !== "part" ? null : it.part.type === "reasoning" ? (
-                <Step key={it.key} fresh={running}>
-                  <ReasoningStep text={it.part.text} running={running && it.part.state === "streaming"} />
-                </Step>
-              ) : isToolUIPart(it.part) ? (
-                <Step key={it.key} fresh={running}>
-                  <ToolStep part={it.part} running={running} />
-                </Step>
-              ) : null,
-            )}
-          </Trace>
-        );
-      })}
-    </div>
-  );
-}
-
 /**
- * One move: its steps open while it's the one under way, folded to a line
- * ("Added a page Graphs · 3 steps") once it's done. Earlier moves fold away
- * entirely while the agent works, so only the latest one is in view.
+ * A turn's working, in beUI's AgentActivity: its thinking, each tool run
+ * (a ToolResult you can open) and what it said between them. Live while the
+ * agent works, with what it's doing now shimmering at the top; folded to a
+ * summary once it's done, so the answer stands on its own.
  */
-function MoveFold({ move, running, current, shown }: { move: Move; running: boolean; current: boolean; shown: boolean }) {
-  const [open, setOpen] = React.useState<boolean>();
-  const tools = move.items.flatMap((it) => (it.kind === "part" && isToolUIPart(it.part) ? [it.part] : []));
-  const failed = tools.some((p) => p.state === "output-error");
-  const lead = [...tools].reverse().find((p) => MOVES.has(getToolName(p))) ?? tools[0];
-  const name = lead ? getToolName(lead) : "";
-  const Icon = lead ? (TOOL_ICONS[name] ?? CircleCheckIcon) : BrainIcon;
-  const subject = lead ? toolSubject(name, lead.input as Record<string, unknown>) : "";
-  const verb = lead ? (TOOL_VERBS[name] ?? [name, name])[1] : current ? "Thinking" : "Thought it through";
-  return (
-    <Collapsible open={shown}>
-      <CollapsibleContent
-        keepMounted
-        className="h-(--collapsible-panel-height) overflow-hidden transition-[height,opacity] duration-250 ease-out data-ending-style:h-0 data-ending-style:opacity-0 data-starting-style:h-0 data-starting-style:opacity-0"
-      >
-        <Step fresh={running}>
-          <TraceCollapsible open={open ?? current} onOpenChange={setOpen}>
-            <TraceCollapsibleTrigger>
-              <TraceLine status={current ? "running" : failed ? "error" : undefined}>
-                <TraceIcon>{current ? <Spin /> : <Icon />}</TraceIcon>
-                <TraceTitle className="truncate">
-                  {verb}
-                  {subject && <span className="ml-1 font-casmath text-[1.02em] text-foreground/80">{subject}</span>}
-                  {tools.length > 1 && <span className="ml-1.5 text-muted-foreground/70">· {tools.length} steps</span>}
-                </TraceTitle>
-              </TraceLine>
-            </TraceCollapsibleTrigger>
-            <TraceCollapsibleContent keepMounted>
-              <StepItems items={move.items} running={running} />
-            </TraceCollapsibleContent>
-          </TraceCollapsible>
-        </Step>
-      </CollapsibleContent>
-    </Collapsible>
-  );
-}
-
-/**
- * The Chain of Thought pattern: every step of a turn (thinking, tool runs and
- * what it said between them) in one trace, open while the agent works and
- * folded away when it's done, so the answer stands on its own.
- */
-function ChainOfThought({ steps, running, parts }: { steps: Group[]; running: boolean; parts: Part[] }) {
-  const [open, setOpen] = React.useState<boolean>();
+function TurnActivity({ steps, running, parts }: { steps: Group[]; running: boolean; parts: Part[] }) {
   const tools = parts.filter(isToolUIPart);
   const failed = tools.filter((p) => p.state === "output-error").length;
-  const thought = parts.some((p) => p.type === "reasoning");
   const changed = tools.some((p) => !LOOKING.has(getToolName(p)));
   const summary = tools.length
     ? `${changed ? "Worked on the calculator" : "Looked at the calculator"} in ${tools.length} step${tools.length === 1 ? "" : "s"}${failed ? `, ${failed} failed` : ""}`
-    : "Thought";
-  const status = running ? "running" : failed ? "error" : undefined;
-  // Seen working in this view: the summary fades in over the last activity as the trace folds away.
-  const worked = React.useRef(running);
-  if (running) worked.current = true;
-  const list = moves(steps);
+    : "Thought it through";
+  const items: AgentActivityItem[] = moves(steps).flatMap((m) =>
+    m.items.flatMap((it): AgentActivityItem[] => {
+      if (it.kind === "text")
+        return [{ id: it.key, type: "text", content: <Markdown streaming={running && it.streaming} className="text-muted-foreground">{it.text}</Markdown> }];
+      if (it.kind === "ask") return [{ id: it.key, type: "text", content: <AskUser part={it.part} /> }];
+      if (it.part.type === "reasoning")
+        return it.part.text.trim() ? [{ id: it.key, type: "text", content: <p className="whitespace-pre-wrap">{it.part.text.trim()}</p> }] : [];
+      if (isToolUIPart(it.part)) return [{ id: it.key, type: "text", content: <ToolCall part={it.part} running={running} /> }];
+      return [];
+    }),
+  );
   return (
-    <Trace>
-      <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
-        <TraceCollapsibleTrigger>
-          <TraceLine status={status}>
-            <TraceIcon>{running ? <Spin /> : thought && !tools.length ? <BrainIcon /> : <CircleCheckIcon />}</TraceIcon>
-            <TraceTitle key={running ? "running" : "done"} className={cn(!running && worked.current && "ui-fade")}>
-              {running ? activity(parts) : summary}
-            </TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent keepMounted className="flex flex-col gap-2">
-          {/* Kept as moves while it works, so the first folds away (rather than jumping) when the second starts. */}
-          {list.length === 1 && !running ? (
-            <StepItems items={list[0]!.items} running={running} />
-          ) : (
-            list.map((m, i) => <MoveFold key={m.key} move={m} running={running} current={running && i === list.length - 1} shown={!running || i === list.length - 1} />)
-          )}
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
+    <AgentActivity
+      items={items}
+      status={running ? "working" : "complete"}
+      activeLabel={activity(parts)}
+      summary={summary}
+      // Tool results open inside it, so it gets more room than beUI's default.
+      maxHeight={320}
+    />
   );
 }
 
-/** ask_user: the question, its options and (if allowed) a box for their own answer; once answered, what they said. */
+/** ask_user, as beUI's ApprovalCard: the question, its options and (if allowed) their own answer; once answered, what they said. */
 function AskUser({ part, onAnswer }: { part: ToolPart; onAnswer?: (answer: string) => void }) {
-  const [text, setText] = React.useState("");
-  // Asked while this view is open: the card settles in, and the answer fades in where the options were.
-  const [live] = React.useState(() => part.state !== "output-available");
   if (part.state === "input-streaming") return null;
   const input = (part.input ?? {}) as AskUserInput;
   const options = (input.options ?? []).slice(0, 4);
   const answered = part.state === "output-available" ? String(part.output) : null;
-  const free = input.allowFreeText || !options.length;
   return (
-    <div role="group" aria-label="The assistant asks" className={cn("flex flex-col gap-3 rounded-2xl border bg-card p-3.5", live && "ui-rise")}>
-      <p className="flex gap-2.5 leading-snug font-medium text-foreground">
-        <MessageCircleQuestionIcon className="mt-px size-4 shrink-0 text-sky-300" aria-hidden />
-        {input.question}
-      </p>
-      {answered !== null ? (
-        <p className={cn("flex items-baseline gap-1.5 pl-6.5 text-muted-foreground", live && "ui-fade")}>
-          You answered: <span className="text-foreground">{answered}</span>
-        </p>
-      ) : !onAnswer ? (
-        <p className="pl-6.5 text-muted-foreground">Not answered.</p>
-      ) : (
-        <>
-          {options.length > 0 && (
-            <div className="flex flex-col gap-1.5 pl-6.5">
-              {options.map((o) => (
-                <Button
-                  key={o}
-                  variant="outline"
-                  size="sm"
-                  className="h-auto min-h-8 w-full justify-start rounded-xl py-1.5 text-left font-normal whitespace-normal"
-                  onClick={() => onAnswer(o)}
-                >
-                  {o}
-                </Button>
-              ))}
-            </div>
-          )}
-          {free && (
-            <form
-              className="flex gap-2 pl-6.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (text.trim()) onAnswer(text.trim());
-              }}
-            >
-              <Input aria-label="Your answer" placeholder={options.length ? "Or type your own answer" : "Type your answer"} value={text} onChange={(e) => setText(e.target.value)} />
-              <Button type="submit" size="sm" disabled={!text.trim()}>
-                Send
-              </Button>
-            </form>
-          )}
-        </>
-      )}
-    </div>
+    <ApprovalCard
+      title="The assistant asks"
+      questions={[
+        {
+          id: "q",
+          title: input.question,
+          options: options.map((o) => ({ value: o, label: o })),
+          allowCustom: input.allowFreeText || !options.length,
+          customPlaceholder: options.length ? "Or type your own answer" : "Type your answer",
+        },
+      ]}
+      status={answered !== null ? "answered" : onAnswer ? "pending" : "rejected"}
+      result={answered !== null ? <>You answered: <span className="text-foreground">{answered}</span></> : "Not answered."}
+      submitLabel="Send"
+      onSubmit={(answers) => {
+        const a = answers.q;
+        const answer = a?.custom?.trim() || a?.selected[0];
+        if (answer) onAnswer?.(answer);
+      }}
+      className="w-full"
+    />
   );
 }
 
@@ -995,21 +811,19 @@ function ModeChip({ mode }: { mode: Mode }) {
   );
 }
 
-/** beUI's copy button, as a quiet icon beside the other message actions. */
+/** beUI's copy button, as a quiet icon under a student's message. */
 function CopyAction({ text }: { text: string }) {
   return (
-    <Tooltip>
-      <TooltipTrigger render={<CopyButton value={text} className="size-7 justify-center border-transparent px-0" />} />
-      <TooltipContent>
-        <p>Copy</p>
-      </TooltipContent>
+    <Tooltip content="Copy" side="top">
+      <CopyButton value={text} className="size-7 justify-center border-transparent px-0" />
     </Tooltip>
   );
 }
 
 /**
- * Undo changes: the first click asks (a toast, the button turns red), the
- * second puts the calculator back, as the screen's Clear all does.
+ * Undo changes: the first click asks (the action lights up and its label
+ * says so), the second puts the calculator back, as the screen's Clear all
+ * does. It answers in itself, so there's no toast.
  */
 function UndoAction({ onUndo }: { onUndo: () => Promise<boolean> }) {
   const [confirming, setConfirming] = React.useState(false);
@@ -1019,21 +833,19 @@ function UndoAction({ onUndo }: { onUndo: () => Promise<boolean> }) {
     return () => clearTimeout(t);
   }, [confirming]);
   return (
-    <MessageAction
-      label={confirming ? "Click again to undo" : "Undo changes"}
-      className={cn(confirming && "text-destructive hover:text-destructive")}
+    <ResponseAction
+      label={confirming ? "Click again to undo this reply's changes" : "Undo changes"}
+      active={confirming}
       onClick={() => {
-        if (!confirming) {
-          setConfirming(true);
-          toast("What this reply did on the calculator will be undone. Click again to undo it.");
-          return;
-        }
+        if (!confirming) return setConfirming(true);
         setConfirming(false);
-        void onUndo().then((done) => done && toast.success("Undid the assistant's changes. Files it saved stay in My Documents."));
+        void onUndo();
       }}
     >
-      <Undo2Icon />
-    </MessageAction>
+      <IconSwap id={confirming ? "ask" : "undo"}>
+        {confirming ? <CheckIcon className="size-3.5 text-destructive" /> : <Undo2Icon className="size-3.5" />}
+      </IconSwap>
+    </ResponseAction>
   );
 }
 
@@ -1041,6 +853,7 @@ function AssistantTurn({
   message,
   busy,
   last,
+  fresh,
   onRetry,
   onAnswer,
   onUndo,
@@ -1052,6 +865,8 @@ function AssistantTurn({
   message: CalcMessage;
   busy: boolean;
   last: boolean;
+  /** Sent while this view was open: it rises in. */
+  fresh: boolean;
   onRetry: () => void;
   /** Answers this turn's open question; only while it's the last message. */
   onAnswer?: (toolCallId: string, answer: string) => void;
@@ -1073,58 +888,57 @@ function AssistantTurn({
   const steps = all.slice(0, lastStep + 1);
   const answer = all.slice(lastStep + 1).filter((g) => g.kind !== "steps");
   const paused = Boolean(message.metadata?.limit) && !running;
+  const extra =
+    onUndo || onClearHighlights ? (
+      <>
+        {onUndo && <UndoAction onUndo={onUndo} />}
+        {onClearHighlights && (
+          <ResponseAction label="Clear highlights" onClick={onClearHighlights}>
+            <EraserIcon className="size-3.5" />
+          </ResponseAction>
+        )}
+      </>
+    ) : undefined;
   return (
-    <Message>
+    <Message from="assistant" animateIn={fresh}>
       <MessageContent className="gap-3">
-        {steps.length > 0 && <ChainOfThought steps={steps} running={running && !answer.length} parts={message.parts} />}
-        {answer.map((g, i) =>
-          g.kind === "ask" ? (
-            <AskUser key={g.part.toolCallId} part={g.part} onAnswer={onAnswer && !busy ? (a) => onAnswer(g.part.toolCallId, a) : undefined} />
-          ) : (
-            <Markdown key={i} streaming={running && g.streaming} onPageLink={pages?.length ? onPageLink : undefined}>
-              {pages?.length ? linkPages(g.text, pages) : g.text}
-            </Markdown>
-          ),
-        )}
-        {paused && (
-          <div className="ui-fade flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">
-            <PauseIcon className="size-3.5 shrink-0" aria-hidden />
-            Paused after {typeof message.metadata?.limit === "number" ? message.metadata.limit : MAX_STEPS} steps.
-            {onContinue && (
-              <Button size="xs" variant="outline" onClick={onContinue}>
-                Continue
-              </Button>
-            )}
-          </div>
-        )}
-        {/* Held in place (hidden) while the reply streams, so it doesn't push the page down when the reply ends. */}
-        {(reply || onUndo || onClearHighlights) && (
-          <MessageFooter
-            className={cn(
-              "-ml-2 px-0 opacity-0 transition-opacity duration-200 group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100",
-              running && "invisible",
-            )}
-          >
-            {reply && <CopyAction text={reply} />}
-            {last && (
-              <MessageAction label="Retry" onClick={onRetry}>
-                <RefreshCcwIcon />
-              </MessageAction>
-            )}
-            {onUndo && <UndoAction onUndo={onUndo} />}
-            {onClearHighlights && (
-              <MessageAction label="Clear highlights" onClick={onClearHighlights}>
-                <EraserIcon />
-              </MessageAction>
-            )}
-          </MessageFooter>
-        )}
+        {steps.length > 0 && <TurnActivity steps={steps} running={running && !answer.length} parts={message.parts} />}
+        <StreamingResponse
+          status={running ? "streaming" : "complete"}
+          copyText={reply || undefined}
+          onRetry={last ? onRetry : undefined}
+          actions={extra}
+          // Code is beUI's CodeBlock (Markdown), so StreamingResponse's own box for <pre> stands down.
+          contentClassName="flex flex-col gap-3 [&_pre]:my-0 [&_pre]:rounded-none [&_pre]:border-0 [&_pre]:bg-transparent [&_pre]:p-0"
+          actionsClassName="-ml-1.5"
+        >
+          {answer.map((g, i) =>
+            g.kind === "ask" ? (
+              <AskUser key={g.part.toolCallId} part={g.part} onAnswer={onAnswer && !busy ? (a) => onAnswer(g.part.toolCallId, a) : undefined} />
+            ) : (
+              <Markdown key={i} streaming={running && g.streaming} onPageLink={pages?.length ? onPageLink : undefined}>
+                {pages?.length ? linkPages(g.text, pages) : g.text}
+              </Markdown>
+            ),
+          )}
+          {paused && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">
+              <PauseIcon className="size-3.5 shrink-0" aria-hidden />
+              Paused after {typeof message.metadata?.limit === "number" ? message.metadata.limit : MAX_STEPS} steps.
+              {onContinue && (
+                <Button size="sm" variant="outline" onClick={onContinue}>
+                  Continue
+                </Button>
+              )}
+            </div>
+          )}
+        </StreamingResponse>
       </MessageContent>
     </Message>
   );
 }
 
-// ---- Model selector (two menus: the model, and how hard it thinks)
+// ---- The composer's menus: the mode, the model (beUI's PromptInput draws it) and how hard it thinks
 
 const EFFORTS: { id: Effort; name: string }[] = [
   { id: "off", name: "Off" },
@@ -1133,108 +947,85 @@ const EFFORTS: { id: Effort; name: string }[] = [
   { id: "high", name: "High" },
 ];
 
-/** compact: the side panel, where the thinking menu shows only its icon (its name stays in its label). */
-function ModelSelector({ config, setConfig, onKeys, compact = false }: { config: AiConfig; setConfig: (c: AiConfig) => void; onKeys: () => void; compact?: boolean }) {
+/** The look of PromptInput's own model button, for the menus beside it. */
+const MENU_TRIGGER =
+  "inline-flex h-8 min-w-0 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0";
+
+/** Every model the student's keys can use, for PromptInput's model menu; the service is named when there's more than one. */
+function modelOptions(config: AiConfig): PromptModel[] {
   const providers = (Object.keys(PROVIDERS) as ProviderId[]).filter((p) => usable(config, p));
-  const value = `${config.provider}::${modelOf(config)}`;
+  return providers.flatMap((p) =>
+    modelsFor(config, p).map((id) => ({
+      value: `${p}::${id}`,
+      label: providers.length > 1 ? `${modelName(id)} · ${PROVIDERS[p].label}` : modelName(id),
+    })),
+  );
+}
+
+/** compact: the side panel, where the thinking menu shows only its icon (its name stays in its label). */
+function EffortMenu({ config, setConfig, compact = false }: { config: AiConfig; setConfig: (c: AiConfig) => void; compact?: boolean }) {
   const effort = EFFORTS.find((e) => e.id === (config.effort ?? "low")) ?? EFFORTS[1]!;
   return (
-    <>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={<InputGroupButton size="sm" variant="ghost" aria-label={`Model: ${modelName(modelOf(config))}`} className="max-w-48 min-w-0 shrink text-muted-foreground" />}
-        >
-          <span className="truncate">{configured(config) ? modelName(modelOf(config)) : "Choose a model"}</span>
-          <ChevronDownIcon />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" side="top" className="max-h-80 w-60">
-          <DropdownMenuRadioGroup
-            value={value}
-            onValueChange={(v: string) => {
-              const [p, id] = v.split("::") as [ProviderId, string];
-              setConfig({ ...config, provider: p, models: { ...config.models, [p]: id } });
-            }}
-          >
-            {providers.map((p, i) => (
-              <React.Fragment key={p}>
-                {i > 0 && <DropdownMenuSeparator />}
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel>{PROVIDERS[p].label}</DropdownMenuLabel>
-                  {modelsFor(config, p).map((id) => (
-                    <DropdownMenuRadioItem key={id} value={`${p}::${id}`} closeOnClick>
-                      {modelName(id)}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuGroup>
-              </React.Fragment>
-            ))}
-          </DropdownMenuRadioGroup>
-          {providers.length > 0 && <DropdownMenuSeparator />}
-          <DropdownMenuItem onClick={onKeys}>
-            <KeyRoundIcon />
-            {providers.length ? "Keys and services…" : "Add an API key…"}
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<InputGroupButton size="sm" variant="ghost" aria-label={`Thinking: ${effort.name}`} className="text-muted-foreground" />}>
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        <button type="button" aria-label={`Thinking: ${effort.name}`} className={MENU_TRIGGER}>
           <BrainIcon />
           {!compact && effort.name}
           <ChevronDownIcon />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" side="top" className="w-40">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Thinking</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={effort.id} onValueChange={(v: string) => setConfig({ ...config, effort: v as Effort })}>
-              {EFFORTS.map((e) => (
-                <DropdownMenuRadioItem key={e.id} value={e.id} closeOnClick>
-                  {e.name}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </>
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-40">
+        <DropdownMenuLabel>Thinking</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={effort.id} onValueChange={(v) => setConfig({ ...config, effort: v as Effort })}>
+          {EFFORTS.map((e) => (
+            <DropdownMenuRadioItem key={e.id} value={e.id} closeOnSelect>
+              {e.name}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
 const MODE_ICONS: Record<Mode, LucideIcon> = { solve: SparklesIcon, exam: PenLineIcon, guide: GraduationCapIcon, check: ListChecksIcon };
 
+/** The modes as slash commands too: /exam and so on switch the mode from the keyboard. */
+const MODE_COMMANDS: PromptCommand[] = MODE_IDS.map((id) => {
+  const I = MODE_ICONS[id];
+  return { value: id, label: MODES[id].label, description: MODES[id].blurb, icon: <I /> };
+});
+
 /** The mode menu: how much the assistant does (modes.ts). Anything but Solve shows its name in colour, so it's never forgotten. */
-function ModeSelector({ config, setConfig, compact = false }: { config: AiConfig; setConfig: (c: AiConfig) => void; compact?: boolean }) {
+function ModeMenu({ config, setConfig, compact = false }: { config: AiConfig; setConfig: (c: AiConfig) => void; compact?: boolean }) {
   const mode = modeOf(config);
   const Icon = MODE_ICONS[mode];
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <InputGroupButton size="sm" variant="ghost" aria-label={`Mode: ${MODES[mode].label}`} className={cn("text-muted-foreground", mode !== "solve" && "text-sky-300")} />
-        }
-      >
-        <Icon />
-        {/* In the narrow panel only Solve hides its name: another mode is named, so it's never forgotten. */}
-        {(!compact || mode !== "solve") && MODES[mode].label}
-        <ChevronDownIcon />
+      <DropdownMenuTrigger>
+        <button type="button" aria-label={`Mode: ${MODES[mode].label}`} className={cn(MENU_TRIGGER, mode !== "solve" && "text-sky-300")}>
+          <Icon />
+          {/* In the narrow panel only Solve hides its name: another mode is named, so it's never forgotten. */}
+          {(!compact || mode !== "solve") && MODES[mode].label}
+          <ChevronDownIcon />
+        </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" side="top" className="w-72">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Mode</DropdownMenuLabel>
-          <DropdownMenuRadioGroup value={mode} onValueChange={(v: string) => setConfig({ ...config, mode: v as Mode, tutor: undefined })}>
-            {MODE_IDS.map((id) => {
-              const I = MODE_ICONS[id];
-              return (
-                <DropdownMenuRadioItem key={id} value={id} closeOnClick className="items-start">
-                  <I className="mt-0.5" />
-                  <span className="flex flex-col">
-                    {MODES[id].label}
-                    <span className="text-xs text-muted-foreground">{MODES[id].blurb}</span>
-                  </span>
-                </DropdownMenuRadioItem>
-              );
-            })}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
+      <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-72">
+        <DropdownMenuLabel>Mode</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={mode} onValueChange={(v) => setConfig({ ...config, mode: v as Mode, tutor: undefined })}>
+          {MODE_IDS.map((id) => {
+            const I = MODE_ICONS[id];
+            return (
+              <DropdownMenuRadioItem key={id} value={id} closeOnSelect textValue={MODES[id].label} className="items-start">
+                <I className="mt-0.5 size-4 shrink-0" />
+                <span className="flex flex-col">
+                  {MODES[id].label}
+                  <span className="text-xs text-muted-foreground">{MODES[id].blurb}</span>
+                </span>
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1244,38 +1035,31 @@ function ModeSelector({ config, setConfig, compact = false }: { config: AiConfig
 
 const SERVICE_NAMES: Record<ProviderId, string> = { ...Object.fromEntries((Object.keys(PROVIDERS) as ProviderId[]).map((p) => [p, PROVIDERS[p].label])), custom: "Custom (OpenAI-compatible)" } as Record<ProviderId, string>;
 
-/** The model ID: typed, or (once the service has listed its models) picked from them, filtered as you type. */
+/**
+ * The model ID: typed exactly in beUI's Input, and once the service has
+ * listed its models, picked from them in beUI's Combobox (which searches and
+ * picks, but can't hold an ID the list doesn't have, hence both).
+ */
 function ModelField({ id, value, list, placeholder, onChange }: { id: string; value: string; list: string[]; placeholder: string; onChange: (v: string) => void }) {
-  if (!list.length) return <Input id={id} spellCheck={false} placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} />;
   return (
-    <Combobox.Root
-      items={list}
-      inputValue={value}
-      // Only what the student types: closing the list would otherwise reset a model ID that isn't listed.
-      onInputValueChange={(v, d) => d.reason === "input-change" && onChange(v)}
-      value={list.includes(value) ? value : null}
-      onValueChange={(v) => v && onChange(v)}
-    >
-      <Combobox.Input id={id} spellCheck={false} placeholder={placeholder} render={<Input />} />
-      <Combobox.Portal>
-        <Combobox.Positioner sideOffset={4} className="isolate z-50">
-          <Combobox.Popup className="ui-pop max-h-[min(18rem,var(--available-height))] w-(--anchor-width) overflow-y-auto rounded-2xl bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/5 dark:ring-foreground/10">
-            <Combobox.Empty className="px-2 py-1.5 text-sm text-muted-foreground empty:hidden">No listed model matches. It&apos;s used as typed.</Combobox.Empty>
-            <Combobox.List>
-              {(m: string) => (
-                <Combobox.Item
-                  key={m}
-                  value={m}
-                  className="flex min-h-7 cursor-default items-center rounded-xl px-2 py-1.5 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
-                >
+    <div className="grid gap-1.5">
+      <Input id={id} spellCheck={false} placeholder={placeholder} value={value} onChange={onChange} />
+      {list.length > 0 && (
+        <Combobox value={list.includes(value) ? value : undefined} onValueChange={onChange}>
+          <ComboboxInput aria-label="Search the service's models" placeholder={`Search ${list.length} listed models`} />
+          <ComboboxContent>
+            <ComboboxList ariaLabel="Listed models">
+              {list.map((m) => (
+                <ComboboxItem key={m} value={m}>
                   {m}
-                </Combobox.Item>
-              )}
-            </Combobox.List>
-          </Combobox.Popup>
-        </Combobox.Positioner>
-      </Combobox.Portal>
-    </Combobox.Root>
+                </ComboboxItem>
+              ))}
+            </ComboboxList>
+            <ComboboxEmpty>No listed model matches. Type its ID above.</ComboboxEmpty>
+          </ComboboxContent>
+        </Combobox>
+      )}
+    </div>
   );
 }
 
@@ -1287,46 +1071,32 @@ const IMAGE_CHOICES = { auto: "Detect automatically", yes: "Yes", no: "No (descr
  * screen then goes to the model in words. The student can set it either way.
  */
 function ImagesField({ value, onChange }: { value: boolean | undefined; onChange: (v: boolean | undefined) => void }) {
-  const choice = value === undefined ? "auto" : value ? "yes" : "no";
   return (
-    <div className="grid gap-1.5">
-      <span className="text-sm font-medium">This model reads images</span>
-      <Select items={IMAGE_CHOICES} value={choice} onValueChange={(v) => v && onChange(v === "auto" ? undefined : v === "yes")}>
-        <SelectTrigger className="w-full" aria-label="This model reads images">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {(Object.keys(IMAGE_CHOICES) as (keyof typeof IMAGE_CHOICES)[]).map((id) => (
-              <SelectItem key={id} value={id}>
-                {IMAGE_CHOICES[id]}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-      <p className="text-xs text-muted-foreground">Screenshots and pictures you attach go only to models that read them; others get the screen described in words.</p>
-    </div>
+    <ChoiceField
+      label="This model reads images"
+      hint="Screenshots and pictures you attach go only to models that read them; others get the screen described in words."
+      value={value === undefined ? "auto" : value ? "yes" : "no"}
+      choices={IMAGE_CHOICES}
+      onChange={(v) => onChange(v === "auto" ? undefined : v === "yes")}
+    />
   );
 }
 
-/** A labelled choice, as ImagesField shows its own: the Behaviour settings' lengths, limits and on/off switches. */
+/** A labelled choice in beUI's Select: the service, the Behaviour settings' lengths, limits and on/off switches. */
 function ChoiceField<T extends string>({ label, hint, value, choices, onChange }: { label: string; hint?: string; value: T; choices: Record<T, string>; onChange: (v: T) => void }) {
   return (
     <div className="grid gap-1.5">
       <span className="text-sm font-medium">{label}</span>
-      <Select items={choices} value={value} onValueChange={(v) => v && onChange(v as T)}>
-        <SelectTrigger className="w-full" aria-label={label}>
-          <SelectValue />
+      <Select value={value} onValueChange={(v) => onChange(v as T)}>
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder={label} />
         </SelectTrigger>
         <SelectContent>
-          <SelectGroup>
-            {(Object.keys(choices) as T[]).map((id) => (
-              <SelectItem key={id} value={id}>
-                {choices[id]}
-              </SelectItem>
-            ))}
-          </SelectGroup>
+          {(Object.keys(choices) as T[]).map((id) => (
+            <SelectItem key={id} value={id}>
+              {choices[id]}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
       {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
@@ -1344,6 +1114,9 @@ const onOff = (v: boolean | undefined) => (v === false ? "off" : "on");
 const sameService = (a: AiConfig, b: AiConfig) =>
   a.provider === b.provider && a.baseUrl === b.baseUrl && a.keys[a.provider] === b.keys[b.provider] && (a.models[a.provider] ?? "") === (b.models[b.provider] ?? "");
 
+/** A section's small heading in the settings. */
+const HEADING = "text-xs font-medium tracking-wide text-muted-foreground uppercase";
+
 export function AssistantSettings({
   open,
   onOpenChange,
@@ -1359,230 +1132,207 @@ export function AssistantSettings({
   onDeleteAll?: () => Promise<boolean>;
 }) {
   const [draft, setDraft] = React.useState(config);
-  const [fetching, setFetching] = React.useState(false);
+  const [fetching, setFetching] = React.useState<ButtonState>("idle");
   const [fetched, setFetched] = React.useState<string | null>(null);
-  const [deleting, setDeleting] = React.useState<"ask" | "busy" | null>(null);
+  const [waitForReply, setWaitForReply] = React.useState(false);
   React.useEffect(() => {
     if (open) {
       setDraft(config);
-      setDeleting(null);
+      setWaitForReply(false);
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
-  React.useEffect(() => setFetched(null), [draft.provider]);
+  React.useEffect(() => {
+    setFetched(null);
+    setFetching("idle");
+  }, [draft.provider]);
   const p = draft.provider;
   const list = draft.lists?.[p] ?? [];
   const fetchModels = async () => {
-    setFetching(true);
+    setFetching("loading");
     const ids = await listModels(draft, p);
     setDraft((d) => ({ ...d, lists: { ...(d.lists ?? {}), [p]: ids } }));
     setFetched(ids.length ? null : "Couldn't list the models. Check the key (and URL), or type the model ID.");
-    setFetching(false);
+    setFetching(ids.length ? "success" : "error");
   };
   const keyUrl = PROVIDERS[p].keyUrl;
+  const canSave = (usable(draft, p) && Boolean(modelOf(draft))) || sameService(draft, config);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Assistant settings</DialogTitle>
-          <DialogDescription>Bring your own key. It stays in this browser and goes only to this service, with the calculator&apos;s state for each message.</DialogDescription>
-        </DialogHeader>
+    <CenterMorphModal open={open} onOpenChange={onOpenChange}>
+      <CenterMorphModalContent ariaLabel="Assistant settings" showCloseButton className="dark max-w-md font-sans text-foreground">
         <form
-          id="ai-service"
-          className="-mx-1 grid max-h-[65vh] gap-4 overflow-y-auto px-1 pb-1"
+          className="flex max-h-[85vh] flex-col"
           onSubmit={(e) => {
             e.preventDefault();
+            if (!canSave) return;
             setConfig(draft);
             onOpenChange(false);
           }}
         >
-          <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Service</h3>
-          <div className="grid gap-1.5">
-            <span className="text-sm font-medium">Service</span>
-            <Select items={SERVICE_NAMES} value={p} onValueChange={(v) => v && setDraft({ ...draft, provider: v as ProviderId })}>
-              <SelectTrigger className="w-full" aria-label="Service">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {(Object.keys(PROVIDERS) as ProviderId[]).map((id) => (
-                    <SelectItem key={id} value={id}>
-                      {SERVICE_NAMES[id]}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+          <div className="px-5 pt-5 pr-12 pb-3">
+            <h2 className="text-base font-semibold">Assistant settings</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Bring your own key. It stays in this browser and goes only to this service, with the calculator&apos;s state for each message.</p>
           </div>
-          {p === "custom" && (
-            <div className="grid gap-1.5">
-              <label htmlFor="ai-base" className="text-sm font-medium">
-                Base URL
-              </label>
+          <div className="grid gap-4 overflow-y-auto px-5 pb-4">
+            <h3 className={HEADING}>Service</h3>
+            <ChoiceField label="Service" value={p} choices={SERVICE_NAMES} onChange={(v) => setDraft({ ...draft, provider: v })} />
+            {p === "custom" && (
               <Input
-                id="ai-base"
+                label="Base URL"
                 placeholder="https://…/v1 or http://localhost:11434/v1"
                 spellCheck={false}
                 value={draft.baseUrl}
-                onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value.trim() })}
+                onChange={(v) => setDraft({ ...draft, baseUrl: v.trim() })}
+              />
+            )}
+            <div className="grid gap-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="ai-key" className="text-sm font-medium">
+                  API key{p === "custom" ? " (if it needs one)" : ""}
+                </label>
+                {keyUrl && (
+                  <a href={keyUrl} target="_blank" rel="noreferrer" className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                    Get a key
+                  </a>
+                )}
+              </div>
+              <Input
+                id="ai-key"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Paste your key"
+                value={draft.keys[p] ?? ""}
+                onChange={(v) => setDraft({ ...draft, keys: { ...draft.keys, [p]: v.trim() } })}
               />
             </div>
-          )}
-          <div className="grid gap-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="ai-key" className="text-sm font-medium">
-                API key{p === "custom" ? " (if it needs one)" : ""}
-              </label>
-              {keyUrl && (
-                <a href={keyUrl} target="_blank" rel="noreferrer" className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-                  Get a key
-                </a>
-              )}
-            </div>
-            <Input
-              id="ai-key"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Paste your key"
-              value={draft.keys[p] ?? ""}
-              onChange={(e) => setDraft({ ...draft, keys: { ...draft.keys, [p]: e.target.value.trim() } })}
-            />
-          </div>
-          <div className="grid gap-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="ai-model" className="text-sm font-medium">
-                Model
-              </label>
-              <Button type="button" variant="ghost" size="xs" disabled={fetching || !(p === "custom" ? draft.baseUrl : draft.keys[p])} onClick={() => void fetchModels()}>
-                {fetching ? <Spin /> : <RefreshCcwIcon data-icon="inline-start" />}
-                Fetch models
-              </Button>
-            </div>
-            <ModelField
-              id="ai-model"
-              placeholder={PROVIDERS[p].model || "model ID"}
-              value={draft.models[p] ?? ""}
-              list={list}
-              onChange={(v) => setDraft((d) => ({ ...d, models: { ...d.models, [p]: v.trim() } }))}
-            />
-            {fetched && <p className="text-xs text-destructive">{fetched}</p>}
-          </div>
-          {(p === "custom" || p === "openrouter") && modelOf(draft, p) && (
-            <ImagesField
-              value={draft.vision?.[visionKey(p, modelOf(draft, p))]}
-              onChange={(v) => {
-                const key = visionKey(p, modelOf(draft, p));
-                const { [key]: _was, ...rest } = draft.vision ?? {};
-                setDraft({ ...draft, vision: v === undefined ? rest : { ...rest, [key]: v } });
-              }}
-            />
-          )}
-
-          <h3 className="mt-2 border-t pt-4 text-xs font-medium tracking-wide text-muted-foreground uppercase">Behaviour</h3>
-          <div className="grid gap-1.5">
-            <label htmlFor="ai-language" className="text-sm font-medium">
-              Reply language
-            </label>
-            <Input id="ai-language" placeholder="Same as my messages" value={draft.language ?? ""} onChange={(e) => setDraft({ ...draft, language: e.target.value })} />
-          </div>
-          <ChoiceField label="Reply length" value={draft.length ?? "normal"} choices={LENGTHS} onChange={(v) => setDraft({ ...draft, length: v })} />
-          <div className="grid gap-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="ai-about" className="text-sm font-medium">
-                About me
-              </label>
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {(draft.about ?? "").length}/{ABOUT_MAX}
-              </span>
-            </div>
-            <Textarea
-              id="ai-about"
-              rows={3}
-              maxLength={ABOUT_MAX}
-              placeholder="e.g. Year 12 Methods; show working like an exam answer"
-              value={draft.about ?? ""}
-              onChange={(e) => setDraft({ ...draft, about: e.target.value.slice(0, ABOUT_MAX) })}
-            />
-            <p className="text-xs text-muted-foreground">Sent with every message. It shapes replies but doesn&apos;t change what a mode allows.</p>
-          </div>
-          <ChoiceField
-            label="Let the assistant change the calculator"
-            hint="Off: it only reads your pages and tells you what to enter."
-            value={onOff(draft.canEdit)}
-            choices={ON_OFF}
-            onChange={(v) => setDraft({ ...draft, canEdit: v === "on" })}
-          />
-          <ChoiceField
-            label="Send pictures of the screen"
-            hint="Off: the model gets the screen described in words only."
-            value={onOff(draft.pictures)}
-            choices={ON_OFF}
-            onChange={(v) => setDraft({ ...draft, pictures: v === "on" })}
-          />
-          <ChoiceField
-            label="Steps per reply"
-            hint="How far it goes before pausing to ask whether to continue."
-            value={String(stepsOf(draft)) as `${StepLimit}`}
-            choices={STEP_CHOICES}
-            onChange={(v) => setDraft({ ...draft, steps: Number(v) as StepLimit })}
-          />
-          <ChoiceField
-            label="Share tools with browser agents (WebMCP)"
-            value={onOff(draft.webmcp)}
-            choices={ON_OFF}
-            onChange={(v) => setDraft({ ...draft, webmcp: v === "on" })}
-          />
-          {onDeleteAll && (
             <div className="grid gap-1.5">
-              <span className="text-sm font-medium">Chats</span>
-              {deleting === "ask" ? (
-                <div className="flex flex-wrap items-center gap-2 text-sm" role="alert">
-                  <span className="text-destructive">Delete every chat? This can&apos;t be undone.</span>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    onClick={async () => {
-                      const done = await onDeleteAll();
-                      setDeleting(done ? null : "busy");
-                      if (done) toast.success("Deleted every chat");
-                    }}
-                  >
-                    Delete
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setDeleting(null)}>
-                    Keep them
-                  </Button>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button type="button" variant="outline" size="sm" className="w-fit text-destructive" onClick={() => setDeleting("ask")}>
-                    Delete all chats
-                  </Button>
-                  {deleting === "busy" && <span className="text-xs text-muted-foreground">Wait for the reply to finish first.</span>}
-                </div>
-              )}
+              <div className="flex items-center justify-between">
+                <label htmlFor="ai-model" className="text-sm font-medium">
+                  Model
+                </label>
+                <StatefulButton
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  state={fetching}
+                  icon={<RefreshCcwIcon className="size-3.5" />}
+                  loadingText="Fetching"
+                  successText={`${list.length} models`}
+                  errorText="Try again"
+                  disabled={!(p === "custom" ? draft.baseUrl : draft.keys[p])}
+                  onClick={() => void fetchModels()}
+                >
+                  Fetch models
+                </StatefulButton>
+              </div>
+              <ModelField
+                id="ai-model"
+                placeholder={PROVIDERS[p].model || "model ID"}
+                value={draft.models[p] ?? ""}
+                list={list}
+                onChange={(v) => setDraft((d) => ({ ...d, models: { ...d.models, [p]: v.trim() } }))}
+              />
+              {fetched && <p className="text-xs text-destructive">{fetched}</p>}
             </div>
-          )}
+            {(p === "custom" || p === "openrouter") && modelOf(draft, p) && (
+              <ImagesField
+                value={draft.vision?.[visionKey(p, modelOf(draft, p))]}
+                onChange={(v) => {
+                  const key = visionKey(p, modelOf(draft, p));
+                  const { [key]: _was, ...rest } = draft.vision ?? {};
+                  setDraft({ ...draft, vision: v === undefined ? rest : { ...rest, [key]: v } });
+                }}
+              />
+            )}
+
+            <h3 className={cn(HEADING, "mt-2 border-t pt-4")}>Behaviour</h3>
+            <Input label="Reply language" placeholder="Same as my messages" value={draft.language ?? ""} onChange={(v) => setDraft({ ...draft, language: v })} />
+            <ChoiceField label="Reply length" value={draft.length ?? "normal"} choices={LENGTHS} onChange={(v) => setDraft({ ...draft, length: v })} />
+            <div className="grid gap-1.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="ai-about" className="text-sm font-medium">
+                  About me
+                </label>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {(draft.about ?? "").length}/{ABOUT_MAX}
+                </span>
+              </div>
+              {/* beUI has no multi-line field; this one takes its Input's look. */}
+              <textarea
+                id="ai-about"
+                rows={3}
+                maxLength={ABOUT_MAX}
+                placeholder="e.g. Year 12 Methods; show working like an exam answer"
+                value={draft.about ?? ""}
+                onChange={(e) => setDraft({ ...draft, about: e.target.value.slice(0, ABOUT_MAX) })}
+                className="w-full resize-none rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus-visible:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring/40"
+              />
+              <p className="text-xs text-muted-foreground">Sent with every message. It shapes replies but doesn&apos;t change what a mode allows.</p>
+            </div>
+            <ChoiceField
+              label="Let the assistant change the calculator"
+              hint="Off: it only reads your pages and tells you what to enter."
+              value={onOff(draft.canEdit)}
+              choices={ON_OFF}
+              onChange={(v) => setDraft({ ...draft, canEdit: v === "on" })}
+            />
+            <ChoiceField
+              label="Send pictures of the screen"
+              hint="Off: the model gets the screen described in words only."
+              value={onOff(draft.pictures)}
+              choices={ON_OFF}
+              onChange={(v) => setDraft({ ...draft, pictures: v === "on" })}
+            />
+            <ChoiceField
+              label="Steps per reply"
+              hint="How far it goes before pausing to ask whether to continue."
+              value={String(stepsOf(draft)) as `${StepLimit}`}
+              choices={STEP_CHOICES}
+              onChange={(v) => setDraft({ ...draft, steps: Number(v) as StepLimit })}
+            />
+            <ChoiceField
+              label="Share tools with browser agents (WebMCP)"
+              value={onOff(draft.webmcp)}
+              choices={ON_OFF}
+              onChange={(v) => setDraft({ ...draft, webmcp: v === "on" })}
+            />
+            {onDeleteAll && (
+              <div className="grid gap-1.5">
+                <span className="text-sm font-medium">Delete all chats</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* beUI's delete button asks for the tick itself, so there's no separate confirm. */}
+                  <DeleteButton
+                    labels={{ delete: "Delete all chats", confirm: "Delete every chat; this can't be undone", cancel: "Keep them", deleting: "Deleting", deleted: "Deleted every chat" }}
+                    onDelete={async () => {
+                      const done = await onDeleteAll();
+                      setWaitForReply(!done);
+                      if (!done) throw new Error("A reply is running");
+                    }}
+                  />
+                  {waitForReply && <span className="text-xs text-muted-foreground">Wait for the reply to finish first.</span>}
+                </div>
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">
+              WebMCP:{" "}
+              {!modelContext()
+                ? "not in this browser, so only this chat uses the calculator's tools."
+                : draft.webmcp === false
+                  ? "this browser has it, but sharing is off, so only this chat uses the calculator's tools."
+                  : `this browser has it, so its agents can use the calculator's ${TOOLS.length} tools too.`}
+            </p>
+          </div>
+          <div className="flex justify-end gap-2 border-t px-5 py-3">
+            <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={!canSave}>
+              Save
+            </Button>
+          </div>
         </form>
-        <p className="text-xs text-muted-foreground">
-          WebMCP:{" "}
-          {!modelContext()
-            ? "not in this browser, so only this chat uses the calculator's tools."
-            : draft.webmcp === false
-              ? "this browser has it, but sharing is off, so only this chat uses the calculator's tools."
-              : `this browser has it, so its agents can use the calculator's ${TOOLS.length} tools too.`}
-        </p>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button type="submit" form="ai-service" disabled={(!usable(draft, p) || !modelOf(draft)) && !sameService(draft, config)}>
-            Save
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
   );
 }
 
@@ -1637,9 +1387,7 @@ export function AssistantChat({
   const { messages, sendMessage, status, stop, regenerate, error, clearError, addToolOutput } = useChat({ chat });
   const [draft, setDraft] = React.useState("");
   const [files, setFiles] = React.useState<FileUIPart[]>([]);
-  const formRef = React.useRef<HTMLFormElement>(null);
   const picker = React.useRef<HTMLInputElement>(null);
-  const reduce = useReducedMotionConfig();
   const busy = status === "submitted" || status === "streaming";
   const ready = configured(config);
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
@@ -1687,212 +1435,188 @@ export function AssistantChat({
     if (parts.length) setFiles((f) => [...f, ...parts].slice(0, 4));
   };
 
+  const models = modelOptions(config);
+  const providers = (Object.keys(PROVIDERS) as ProviderId[]).filter((p) => usable(config, p));
+  const actions: PromptAction[] = [
+    { value: "image", label: "Attach an image", description: "A screenshot or a photo of your working", icon: <ImagePlusIcon /> },
+    { value: "keys", label: providers.length ? "Keys and services…" : "Add an API key…", description: "Your own key, kept in this browser", icon: <KeyRoundIcon /> },
+  ];
+
   return (
-    <MessageScrollerProvider autoScroll>
-      <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-        <div className="relative min-h-0 flex-1">
-          {messages.length === 0 ? (
-            <div className="h-full overflow-y-auto">
-            <Empty className="min-h-full">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <SigmaIcon />
-                </EmptyMedia>
-                <EmptyTitle>{modeOf(config) !== "solve" || immersive ? MODES[modeOf(config)].title : "Ask about your maths"}</EmptyTitle>
-                <EmptyDescription>
-                  {ready
-                    ? MODES[modeOf(config)].description
-                    : "Add an API key to start. It stays in this browser."}
-                </EmptyDescription>
-              </EmptyHeader>
-              {ready ? (
-                <div className="flex max-w-md flex-wrap justify-center gap-2">
-                  {MODES[modeOf(config)].suggestions.map((s) => (
-                    <Button key={s} variant="outline" size="sm" className="rounded-full font-normal" onClick={() => send(s)}>
-                      {s}
-                    </Button>
-                  ))}
-                </div>
-              ) : (
-                <Button onClick={onSettings}>
-                  <KeyRoundIcon data-icon="inline-start" />
-                  Add an API key
-                </Button>
-              )}
-              {card && <div className="mt-4 flex w-full justify-center">{card}</div>}
-            </Empty>
+    <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
+      <div className="relative min-h-0 flex-1">
+        {messages.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center gap-4 overflow-y-auto px-6 py-8 text-center">
+            <span className="grid size-10 place-items-center rounded-2xl border border-border bg-card text-muted-foreground" aria-hidden>
+              <SigmaIcon className="size-5" />
+            </span>
+            <div className="grid max-w-sm gap-1.5">
+              <h2 className="text-base font-medium">{modeOf(config) !== "solve" || immersive ? MODES[modeOf(config)].title : "Ask about your maths"}</h2>
+              <p className="text-sm text-muted-foreground">{ready ? MODES[modeOf(config)].description : "Add an API key to start. It stays in this browser."}</p>
             </div>
-          ) : (
-            <MessageScroller>
-              <MessageScrollerViewport>
-                <MessageScrollerContent aria-busy={busy} className={cn("gap-6 py-4", immersive ? "mx-auto w-full max-w-3xl px-6 pb-8" : "px-4")}>
-                  {messages.map((m) =>
-                    m.role === "user" ? (
-                      <motion.div
-                        key={m.id}
-                        initial={reduce || opened.has(m.id) ? false : { opacity: 0, y: 10, scale: 0.98 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        transition={{ type: "spring", duration: 0.4, bounce: 0 }}
-                        className="origin-bottom-right"
-                      >
-                        <MessageScrollerItem messageId={m.id} scrollAnchor className={ITEM}>
-                          <Message align="end">
-                            <MessageContent>
-                              {m.parts.map((p, i) =>
-                                p.type === "file" && p.mediaType.startsWith("image/") ? (
-                                  <img key={i} src={p.url} alt={p.filename ?? "Attached image"} className="max-h-48 rounded-2xl border" />
-                                ) : null,
-                              )}
-                              {textOf(m) && (
-                                <Bubble align="end" variant="muted">
-                                  <BubbleContent className="whitespace-pre-wrap">{textOf(m)}</BubbleContent>
-                                </Bubble>
-                              )}
-                              {m.metadata?.mode && m.metadata.mode !== "solve" && <ModeChip mode={m.metadata.mode} />}
-                              {textOf(m) && (
-                                <MessageFooter className="-mr-2 px-0 opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-                                  <CopyAction text={textOf(m)} />
-                                </MessageFooter>
-                              )}
-                            </MessageContent>
-                          </Message>
-                        </MessageScrollerItem>
-                      </motion.div>
-                    ) : (
-                      <MessageScrollerItem key={m.id} messageId={m.id} className={ITEM}>
-                        <AssistantTurn
-                          message={m}
-                          busy={busy}
-                          last={m === lastAssistant}
-                          onRetry={() => void regenerate({ messageId: m.id })}
-                          onAnswer={m === messages.at(-1) ? (toolCallId, output) => void addToolOutput({ tool: "ask_user", toolCallId, output }) : undefined}
-                          onUndo={undoable && m === lastAssistant ? assistant.undoLast : undefined}
-                          onClearHighlights={m === lastAssistant && !busy && info?.highlights ? doc.clearHighlights : undefined}
-                          onContinue={m === messages.at(-1) && !busy ? () => send("Continue.") : undefined}
-                          pages={pages}
-                          onPageLink={doc.openPage}
-                        />
-                      </MessageScrollerItem>
-                    ),
-                  )}
-                  <AnimatePresence initial={false}>{card}</AnimatePresence>
-                  {status === "submitted" && (
-                    <Message className="ui-fade">
-                      <MessageContent>
-                        <TraceLine status="running">
-                          <TraceIcon>
-                            <Spin />
-                          </TraceIcon>
-                          <TraceTitle>Working</TraceTitle>
-                        </TraceLine>
-                      </MessageContent>
-                    </Message>
-                  )}
-                  {error && (
-                    <div role="alert" className="ui-rise rounded-2xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
-                      {error.message}
-                      <div className="mt-2 flex gap-2">
-                        <Button size="xs" variant="outline" onClick={() => void regenerate()}>
-                          Try again
-                        </Button>
-                        <Button size="xs" variant="ghost" onClick={onSettings}>
-                          Keys and services
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </MessageScrollerContent>
-              </MessageScrollerViewport>
-              <MessageScrollerButton />
-            </MessageScroller>
-          )}
-        </div>
-        <form
-          ref={formRef}
-          className={cn("shrink-0 pb-4", immersive ? "mx-auto w-full max-w-3xl px-6" : "px-3 pt-1")}
-          onSubmit={(e) => {
-            e.preventDefault();
-            send(draft);
-          }}
-        >
-          <InputGroup className="rounded-3xl border-white/[0.07] bg-[#1a1a1a] shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset,0_10px_32px_-14px_rgba(0,0,0,0.7)]">
-            {files.length > 0 && (
-              <InputGroupAddon align="block-start" className="flex-wrap gap-2 px-3 pt-3">
-                {files.map((f, i) => (
-                  <Attachment key={i} size="sm" className="relative">
-                    <AttachmentMedia variant="image" className="size-12 overflow-hidden rounded-lg">
-                      <img src={f.url} alt={f.filename ?? "Attached image"} />
-                    </AttachmentMedia>
-                    <button
-                      type="button"
-                      aria-label="Remove image"
-                      onClick={() => setFiles((fs) => fs.filter((_, j) => j !== i))}
-                      className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-secondary text-foreground ring-1 ring-border"
-                    >
-                      <XIcon className="size-3" />
-                    </button>
-                  </Attachment>
+            {ready ? (
+              <div className="flex max-w-md flex-wrap justify-center gap-2">
+                {MODES[modeOf(config)].suggestions.map((s) => (
+                  <Button key={s} variant="outline" size="sm" className="font-normal" onClick={() => send(s)}>
+                    {s}
+                  </Button>
                 ))}
-              </InputGroupAddon>
+              </div>
+            ) : (
+              <Button size="sm" onClick={onSettings}>
+                <KeyRoundIcon className="size-4" />
+                Add an API key
+              </Button>
             )}
-            <InputGroupTextarea
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={ready ? "Ask about your maths…" : "Add an API key to start"}
-              aria-label="Message the assistant"
-              className="max-h-48 min-h-14 px-4 pt-3.5"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  formRef.current?.requestSubmit();
-                }
-              }}
-              onPaste={(e) => {
-                const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
-                if (imgs.length) {
-                  e.preventDefault();
-                  void addFiles(imgs);
-                }
-              }}
-            />
-            <InputGroupAddon align="block-end" className="gap-1 px-2 pb-2">
-              <InputGroupButton type="button" size="icon-sm" variant="ghost" className="rounded-full" aria-label="Attach an image" onClick={() => picker.current?.click()}>
-                <PlusIcon />
-              </InputGroupButton>
-              <ModeSelector config={config} setConfig={setConfig} compact={!immersive} />
-              <ModelSelector config={config} setConfig={setConfig} onKeys={onSettings} compact={!immersive} />
-              {busy ? (
-                <InputGroupButton key="stop" type="button" size="icon-sm" variant="default" className="ui-swap ml-auto rounded-full" aria-label="Stop" onClick={() => void stop()}>
-                  <SquareIcon className="fill-current" />
-                </InputGroupButton>
+            {card && <div className="mt-4 flex w-full justify-center">{card}</div>}
+          </div>
+        ) : (
+          <MessageScroller
+            label="Conversation"
+            busy={busy}
+            // AI mode has room for beUI's rail of message previews down the side.
+            navigation={immersive ? "rail" : undefined}
+            className="h-full"
+            contentClassName={cn("flex flex-col gap-6 py-4", immersive ? "mx-auto w-full max-w-3xl px-6 pb-8" : "px-4")}
+          >
+            {messages.map((m) =>
+              m.role === "user" ? (
+                <Message key={m.id} from="user" animateIn={!opened.has(m.id)}>
+                  <MessageContent>
+                    {m.parts.map((p, i) =>
+                      p.type === "file" && p.mediaType.startsWith("image/") ? (
+                        <img key={i} src={p.url} alt={p.filename ?? "Attached image"} className="max-h-48 rounded-2xl border" />
+                      ) : null,
+                    )}
+                    {textOf(m) && (
+                      <MessageBubble align="end" variant="soft">
+                        <MessageBubbleContent className="whitespace-pre-wrap">{textOf(m)}</MessageBubbleContent>
+                      </MessageBubble>
+                    )}
+                    {m.metadata?.mode && m.metadata.mode !== "solve" && <ModeChip mode={m.metadata.mode} />}
+                    {textOf(m) && (
+                      <MessageFooter className="opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                        <CopyAction text={textOf(m)} />
+                      </MessageFooter>
+                    )}
+                  </MessageContent>
+                </Message>
               ) : (
-                <InputGroupButton
-                  key="send"
-                  type="submit"
-                  size="icon-sm"
-                  variant="default"
-                  className="ui-swap ml-auto rounded-full"
-                  aria-label="Send"
-                  disabled={!ready || (!draft.trim() && !files.length)}
-                >
-                  <ArrowUpIcon />
-                </InputGroupButton>
-              )}
-            </InputGroupAddon>
-          </InputGroup>
-          <input
-            ref={picker}
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              void addFiles(Array.from(e.target.files ?? []));
-              e.target.value = "";
-            }}
-          />
-        </form>
+                <AssistantTurn
+                  key={m.id}
+                  message={m}
+                  busy={busy}
+                  last={m === lastAssistant}
+                  fresh={!opened.has(m.id)}
+                  onRetry={() => void regenerate({ messageId: m.id })}
+                  onAnswer={m === messages.at(-1) ? (toolCallId, output) => void addToolOutput({ tool: "ask_user", toolCallId, output }) : undefined}
+                  onUndo={undoable && m === lastAssistant ? assistant.undoLast : undefined}
+                  onClearHighlights={m === lastAssistant && !busy && info?.highlights ? doc.clearHighlights : undefined}
+                  onContinue={m === messages.at(-1) && !busy ? () => send("Continue.") : undefined}
+                  pages={pages}
+                  onPageLink={doc.openPage}
+                />
+              ),
+            )}
+            <AnimatePresence initial={false}>{card}</AnimatePresence>
+            {status === "submitted" && (
+              <Message from="assistant" animateIn>
+                <MessageContent>
+                  <ReasoningText phrases={["Reading the calculator", "Thinking", "Working it out"]} className="text-sm" />
+                </MessageContent>
+              </Message>
+            )}
+            {error && (
+              <Alert variant="destructive" open onOpenChange={(o) => !o && clearError()}>
+                <AlertIcon />
+                <AlertContent>
+                  <AlertTitle>The assistant couldn&apos;t answer</AlertTitle>
+                  <AlertDescription>{error.message}</AlertDescription>
+                  <AlertAction>
+                    <Button size="sm" variant="outline" onClick={() => void regenerate()}>
+                      Try again
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={onSettings}>
+                      Keys and services
+                    </Button>
+                  </AlertAction>
+                </AlertContent>
+                <AlertClose />
+              </Alert>
+            )}
+          </MessageScroller>
+        )}
       </div>
-    </MessageScrollerProvider>
+      <div className={cn("shrink-0 pb-4", immersive ? "mx-auto w-full max-w-3xl px-6" : "px-3 pt-1")}>
+        {files.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2 px-1" aria-label="Attached images" role="group">
+            {files.map((f, i) => (
+              <span key={i} className="relative">
+                <img src={f.url} alt={f.filename ?? "Attached image"} className="size-12 rounded-lg border object-cover" />
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label="Remove image"
+                  onClick={() => setFiles((fs) => fs.filter((_, j) => j !== i))}
+                  className="absolute -top-1.5 -right-1.5 size-5"
+                >
+                  <XIcon className="size-3" />
+                </Button>
+              </span>
+            ))}
+          </div>
+        )}
+        <PromptInput
+          value={draft}
+          onValueChange={setDraft}
+          placeholder={ready ? "Ask about your maths…" : "Add an API key to start"}
+          aria-label="Message the assistant"
+          labels={{ addToPrompt: "Add", chooseModel: "Choose a model", send: "Send", stop: "Stop" }}
+          minRows={immersive ? 2 : 1}
+          models={models}
+          model={ready ? `${config.provider}::${modelOf(config)}` : undefined}
+          onModelChange={(v) => {
+            const [p, id] = v.split("::") as [ProviderId, string];
+            setConfig({ ...config, provider: p, models: { ...config.models, [p]: id } });
+          }}
+          actions={actions}
+          onAction={(a) => (a === "image" ? picker.current?.click() : onSettings())}
+          commands={MODE_COMMANDS}
+          // A mode picked as /exam switches the mode; the command itself isn't sent.
+          onCommand={(c) => {
+            setConfig({ ...config, mode: c as Mode, tutor: undefined });
+            setDraft((d) => d.replace(new RegExp(`(^|\\s)/${c} `), "$1"));
+          }}
+          leadingAction={
+            <>
+              <ModeMenu config={config} setConfig={setConfig} compact={!immersive} />
+              {ready && <EffortMenu config={config} setConfig={setConfig} compact={!immersive} />}
+            </>
+          }
+          loading={busy}
+          onStop={() => void stop()}
+          onSubmit={(text) => (ready ? send(text) : onSettings())}
+          onPaste={(e) => {
+            const imgs = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+            if (imgs.length) {
+              e.preventDefault();
+              void addFiles(imgs);
+            }
+          }}
+          className="bg-card shadow-[0_1px_0_0_rgba(255,255,255,0.04)_inset,0_10px_32px_-14px_rgba(0,0,0,0.7)]"
+        />
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            void addFiles(Array.from(e.target.files ?? []));
+            e.target.value = "";
+          }}
+        />
+      </div>
+    </div>
   );
 }

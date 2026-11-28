@@ -6,9 +6,12 @@
  * dialogs (messages, errors, which sliders to add). Moved out of cas-app.tsx.
  */
 import { useEffect, useState, type ReactNode } from "react";
-import { Copy, Download, Trash2 } from "lucide-react";
+import { Copy } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/motion/button/base";
+import { StatefulButton, type ButtonState } from "@/components/motion/button/stateful";
+import { DeleteButton } from "@/components/motion/delete-button";
+import { DownloadButton } from "@/components/motion/download-button";
+import { Tooltip } from "@/components/motion/tooltip";
 import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
 import { useInstall } from "@/src/install";
@@ -59,75 +62,79 @@ export function Legal() {
 /**
  * Under the screen: copy or download a picture of it, for worked solutions,
  * and clear everything. The image is 3× the screen's size on the page, so it
- * stays sharp when printed. Copy is the one most used, so it's filled; Clear
- * all sits apart at the far edge, quiet until it asks for the second click
- * (the document is saved and undo doesn't reach it).
+ * stays sharp when printed. Each button answers in itself (beUI): Copy turns
+ * to Copied, Download fills as it saves, and Clear all opens into a cross
+ * and a tick to confirm, since the document is saved and undo doesn't reach it.
  */
 export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: () => HTMLElement | null; label: string; onClear: () => void; haptics?: boolean }) {
-  const [confirming, setConfirming] = useState(false);
+  const [copied, setCopied] = useState<ButtonState>("idle");
   const { trigger } = useWebHaptics();
   // Handheld Setup's Haptics: off means none at all, here too.
   const haptic = (t: Parameters<typeof trigger>[0]) => haptics && trigger(t);
   useEffect(() => {
-    if (!confirming) return;
-    const t = setTimeout(() => setConfirming(false), 4000);
+    if (copied !== "success" && copied !== "error") return;
+    const t = setTimeout(() => setCopied("idle"), 1800);
     return () => clearTimeout(t);
-  }, [confirming]);
-  const clear = () => {
-    if (!confirming) {
-      setConfirming(true);
-      haptic("warning");
-      toast("Every page and variable will go. Click again to clear.");
-      return;
-    }
-    setConfirming(false);
-    onClear();
-    toast.success("Cleared");
-  };
+  }, [copied]);
   const take = async () => {
     const el = screen();
     if (!el) throw new Error("No screen");
     return screenPng(el, 3);
   };
   const copy = async () => {
+    setCopied("loading");
     try {
       const blob = await take();
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       haptic("success");
-      toast.success("Copied the screen as an image");
+      setCopied("success");
     } catch {
       haptic("error");
-      toast.error("Couldn't copy here. Download it instead.");
+      setCopied("error");
     }
   };
-  const save = async () => {
+  const save = async (report: (progress: number) => void) => {
     try {
       const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
-      download(await take(), `cas-${label}-${stamp}.png`);
-    } catch {
+      report(0.2);
+      const png = await take();
+      report(0.9);
+      download(png, `cas-${label}-${stamp}.png`);
+      haptic("success");
+    } catch (e) {
+      // The button only falls back to Download, so the reason is said here.
       haptic("error");
       toast.error("Couldn't make the image.");
+      throw e;
     }
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="secondary" className={BAR_BUTTON} onClick={() => void copy()}>
-        <Copy aria-hidden="true" className="size-4" />
-        Copy image
-      </Button>
-      <Button variant="secondary" className={BAR_BUTTON} onClick={() => void save()}>
-        <Download aria-hidden="true" className="size-4" />
-        {/* Icon only on phones, so the three tools share one row. */}
-        <span className="max-sm:sr-only">Download PNG</span>
-      </Button>
-      <Button
+      <StatefulButton
         variant="secondary"
-        onClick={clear}
-        className={cn(BAR_BUTTON, "ml-auto", confirming && "border-signalRed/60 text-signalRed hover:border-signalRed hover:text-signalRed")}
+        state={copied}
+        icon={<Copy aria-hidden="true" className="size-4" />}
+        loadingText="Copying"
+        successText="Copied"
+        errorText="Couldn't copy"
+        className={BAR_BUTTON}
+        onClick={() => void copy()}
       >
-        <Trash2 aria-hidden="true" className="size-4" />
-        {confirming ? "Clear everything" : "Clear all"}
-      </Button>
+        Copy image
+      </StatefulButton>
+      <DownloadButton onDownload={save} labels={{ download: "Download PNG", downloading: "Saving", downloaded: "Saved" }} className={BAR_BUTTON} />
+      {/* beUI's delete button is a bare bin, so its name shows on hover too. */}
+      <Tooltip content="Clear all" side="top">
+      <span className="ml-auto">
+      <DeleteButton
+        onDelete={() => {
+          haptic("warning");
+          onClear();
+        }}
+        labels={{ delete: "Clear all", confirm: "Clear every page and variable", cancel: "Keep them", deleting: "Clearing", deleted: "Cleared" }}
+      />
+      </span>
+      </Tooltip>
     </div>
   );
 }

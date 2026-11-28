@@ -7,20 +7,13 @@
  */
 import * as React from "react";
 import { motion } from "motion/react";
-import { CalculatorIcon, ChevronDownIcon, DownloadIcon, FileIcon, LoaderCircleIcon, PanelLeftIcon, SaveIcon, Settings2Icon, SquarePenIcon } from "lucide-react";
+import { CalculatorIcon, ChevronDownIcon, DownloadIcon, FileIcon, PanelLeftIcon, SaveIcon, Settings2Icon, SquarePenIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/motion/button/base";
+import { StatefulButton } from "@/components/motion/button/stateful";
+import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/center-morph-modal";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/motion/dropdown-menu";
+import { Input } from "@/components/motion/input";
 import { AssistantChat, chatBusy, type Assistant, type DocActions, type DocInfo } from "./assistant";
 import { HeaderAction } from "./ai-panel";
 import { ThreadSidebar } from "./thread-list";
@@ -80,31 +73,31 @@ export function AiMode({
         </div>
         {info.open && (
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="max-w-36 gap-1.5 sm:max-w-56" />}>
-              <FileIcon />
-              <span className="truncate">
-                {info.dirty ? "*" : ""}
-                {info.title}
-              </span>
-              <ChevronDownIcon />
+            <DropdownMenuTrigger>
+              <Button variant="ghost" size="sm" className="max-w-36 gap-1.5 sm:max-w-56 [&_svg]:size-4 [&_svg]:shrink-0">
+                <FileIcon />
+                <span className="truncate">
+                  {info.dirty ? "*" : ""}
+                  {info.title}
+                </span>
+                <ChevronDownIcon />
+              </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel className="truncate">{info.pages.join(" · ") || "No pages yet"}</DropdownMenuLabel>
-                <DropdownMenuItem onClick={doc.open}>
-                  <CalculatorIcon />
-                  Open in the calculator
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={save} disabled={busy}>
-                  <SaveIcon />
-                  {info.saved ? "Save" : "Save to My Documents…"}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={doc.download}>
-                  <DownloadIcon />
-                  Download .tns
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
+              <DropdownMenuLabel className="truncate">{info.pages.join(" · ") || "No pages yet"}</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={doc.open}>
+                <CalculatorIcon className="size-4" />
+                Open in the calculator
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={save} disabled={busy}>
+                <SaveIcon className="size-4" />
+                {info.saved ? "Save" : "Save to My Documents…"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={doc.download}>
+                <DownloadIcon className="size-4" />
+                Download .tns
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -115,7 +108,7 @@ export function AiMode({
           <Settings2Icon />
         </HeaderAction>
         <Button variant="outline" size="sm" className="ml-1" onClick={onExit} aria-label="Back to the calculator">
-          <CalculatorIcon data-icon="inline-start" />
+          <CalculatorIcon className="size-4" />
           <span className="hidden sm:inline">Calculator</span>
         </Button>
       </header>
@@ -123,14 +116,10 @@ export function AiMode({
         <ThreadSidebar assistant={assistant} open={chats} onOpenChange={setChats} />
         <AssistantChat assistant={assistant} immersive onSettings={onSettings} onLiveSlot={onLiveSlot} info={info} doc={actions} className="min-w-0" />
       </div>
-      <Dialog open={naming} onOpenChange={setNaming}>
-        <DialogContent className="dark sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Save to My Documents</DialogTitle>
-            <DialogDescription>It&apos;s kept in this browser, with your other documents.</DialogDescription>
-          </DialogHeader>
+      <CenterMorphModal open={naming} onOpenChange={setNaming}>
+        <CenterMorphModalContent ariaLabel="Save to My Documents" showCloseButton className="dark max-w-sm font-sans text-foreground">
           <form
-            id="ai-save"
+            className="grid gap-4 p-5"
             onSubmit={async (e) => {
               e.preventDefault();
               if (!name.trim()) return;
@@ -140,19 +129,22 @@ export function AiMode({
               setNaming(false);
             }}
           >
-            <Input autoFocus aria-label="File name" placeholder="File name" value={name} onChange={(e) => setName(e.target.value)} />
+            <div className="pr-8">
+              <h2 className="text-base font-semibold">Save to My Documents</h2>
+              <p className="mt-1 text-sm text-muted-foreground">It&apos;s kept in this browser, with your other documents.</p>
+            </div>
+            <Input autoFocus aria-label="File name" placeholder="File name" value={name} onChange={setName} />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setNaming(false)}>
+                Cancel
+              </Button>
+              <StatefulButton type="submit" size="sm" state={saving ? "loading" : "idle"} loadingText="Saving" disabled={!name.trim()}>
+                Save
+              </StatefulButton>
+            </div>
           </form>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setNaming(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" form="ai-save" disabled={!name.trim() || saving}>
-              {saving && <LoaderCircleIcon className="animate-spin" data-icon="inline-start" />}
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </CenterMorphModalContent>
+      </CenterMorphModal>
     </motion.div>
   );
 }

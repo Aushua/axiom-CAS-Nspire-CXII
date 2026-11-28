@@ -62,11 +62,10 @@ node scripts/make-icons.mjs                       # the install icons (public/*.
 index.html, src/main.tsx      entry: fonts, global CSS, <CasApp/>, toasts
 src/index.css                 Tailwind v4 theme (cas* colours, fonts, motion)
 components/motion/, components/agents/
-                              beUI components (MIT, beui.dev): buttons, text shimmer, loader, tooltip,
-                              copy button, code block; their helpers sit in lib/
+                              beUI components (MIT, beui.dev), the whole UI around the screen and the
+                              assistant: buttons, menus, dialogs, tooltips, the chat (agents/); helpers in lib/
 features/cas/                 the calculator (almost everything)
-components/ui/, components/markdown.tsx, lib/, hooks/
-                              shadcn/Base UI components used by the assistant's chat
+components/markdown.tsx       the assistant's replies (Streamdown, KaTeX), code as beUI's CodeBlock
 shared/lib/tokens.ts          colour palette (palette.casInk, casScreen …), one source of hex values
 shared/lib/utils.ts           cn() with tailwind-merge set up for our custom text sizes
 public/cas/worker.js          the Giac worker; public/_headers: COOP/COEP for static hosts
@@ -212,7 +211,7 @@ A TI-Nspire on a USB cable, through WebUSB (Chromium only), ported from libnspir
 | `vision.ts` | Pictures for OpenAI-compatible services: `look_at_screen`'s picture follows its text result as a message (`injectScreens`), and `visionFetch` leaves pictures out for a model that can't read them, learning that the first time one is refused (`AiConfig.vision`). |
 | `history.ts` | What earlier turns cost: before the latest message, old `<calculator_state>`, thinking and screenshots are dropped and long tool results cut. Pure, tested. |
 | `page-links.ts` | Page names in replies ("1.2 Graphs") become links that open the page (`Markdown`'s `onPageLink`). Pure, tested. |
-| `assistant.tsx` | The chat UI. Tool steps are folded into "moves" (`steps.ts`). `TOOL_ICONS`, `TOOL_VERBS` and `toolSubject` control how each tool call is shown. |
+| `assistant.tsx` | The chat UI, on beUI's agent components: a turn's working is an `AgentActivity` with a `ToolResult` per tool call, the reply a `StreamingResponse`, `ask_user` an `ApprovalCard`, the composer a `PromptInput` (modes are also its `/` commands). Tool steps are grouped by `steps.ts`. `TOOL_ICONS`, `TOOL_VERBS` and `toolSubject` control how each tool call is shown. |
 | `threads.ts`, `thread-list.tsx` | Chat threads in IndexedDB, each with its own document snapshot and, after a turn that changed the calculator, the checkpoint Undo changes goes back to (`DocBinding.checkpoint`/`rollback` in `cas-app.tsx`). |
 | `ai-mode.tsx`, `ai-panel.tsx` | The full-page AI mode and the side drawer. |
 

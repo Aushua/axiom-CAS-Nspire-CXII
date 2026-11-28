@@ -7,19 +7,19 @@
 import { AnimatePresence, motion } from "motion/react";
 import { Maximize2Icon, Settings2Icon, SquarePenIcon, XIcon } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@/components/motion/button/base";
+import { Tooltip } from "@/components/motion/tooltip";
 import { modelName, modelOf, PROVIDERS, configured } from "./agent";
 import { AssistantChat, chatBusy, type Assistant, type DocActions, type DocInfo } from "./assistant";
 import { ThreadMenu } from "./thread-list";
 
+/** A header icon button: beUI's ghost button with its name in a beUI tooltip. */
 export function HeaderAction({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick} />}>{children}</TooltipTrigger>
-      <TooltipContent>
-        <p>{label}</p>
-      </TooltipContent>
+    <Tooltip content={label} side="bottom">
+      <Button variant="ghost" size="icon" aria-label={label} onClick={onClick} className="[&_svg]:size-4">
+        {children}
+      </Button>
     </Tooltip>
   );
 }

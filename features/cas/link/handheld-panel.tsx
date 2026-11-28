@@ -9,11 +9,11 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, File, FolderClosed, FolderPlus, RefreshCw, Upload, Usb } from "lucide-react";
-import { Button as MotionButton } from "@/components/motion/button/base";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/motion/button/base";
+import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/center-morph-modal";
+import { DeleteButton } from "@/components/motion/delete-button";
+import { Input } from "@/components/motion/input";
 import { cn } from "@/shared/lib/utils";
 import { baseName, joinPath, parentPath, type Handheld } from "./handheld";
 import { disconnect, linkState, pickHandheld, subscribe } from "./manager";
@@ -48,7 +48,9 @@ export function HandheldPanel({
   const [items, setItems] = useState<Entry[] | null>(null);
   const [sel, setSel] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
-  const [ask, setAsk] = useState<{ kind: "rename" | "mkdir"; value: string } | { kind: "delete" } | null>(null);
+  const [ask, setAsk] = useState<{ kind: "rename" | "mkdir"; value: string } | null>(null);
+  // The Delete key arms beUI's delete button, which then asks for its tick as a click would.
+  const deleteRef = useRef<HTMLSpanElement>(null);
   const filesIn = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -132,7 +134,11 @@ export function HandheldPanel({
     else if (e.key === "Home") setSel(0);
     else if (e.key === "End") setSel(n - 1);
     else if (e.key === "Enter") openItem();
-    else if (e.key === "Delete" && item) setAsk({ kind: "delete" });
+    else if (e.key === "Delete" && item) {
+      const bin = deleteRef.current?.querySelector("button");
+      bin?.focus();
+      bin?.click();
+    }
     else if (e.key === "Backspace" && dir !== "/") setDir(parentPath(dir));
     else if (e.key === "F2" && item) setAsk({ kind: "rename", value: item.name });
     else return;
@@ -146,18 +152,19 @@ export function HandheldPanel({
   const used = info ? 1 - info.storage.free / Math.max(1, info.storage.total) : 0;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Handheld</DialogTitle>
-          <DialogDescription>
+    <CenterMorphModal open={open} onOpenChange={onOpenChange}>
+      <CenterMorphModalContent ariaLabel="Handheld" showCloseButton className="dark max-w-lg font-sans text-foreground">
+        <div className="grid max-h-[85vh] gap-4 overflow-y-auto p-5">
+        <div className="pr-8">
+          <h2 className="text-base font-semibold">Handheld</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
             {link.status === "unsupported"
               ? "Connecting a handheld needs Chrome or Edge (on a computer, or Android)."
               : h && info
                 ? `${info.name} · OS ${info.os}${info.battery === "low" ? " · battery low" : info.charging ? " · charging" : ""}`
                 : "Connect a TI-Nspire with its USB cable. Documents open here and save back to it. Nothing goes anywhere but the cable."}
-          </DialogDescription>
-        </DialogHeader>
+          </p>
+        </div>
 
         {!h ? (
           <div className="grid gap-3">
@@ -185,16 +192,16 @@ export function HandheldPanel({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <Button size="icon-sm" variant="ghost" aria-label="Up a folder" disabled={dir === "/"} onClick={() => setDir(parentPath(dir))}>
+              <Button size="icon" variant="ghost" aria-label="Up a folder" disabled={dir === "/"} onClick={() => setDir(parentPath(dir))}>
                 <ArrowUp aria-hidden />
               </Button>
               <span className="min-w-0 flex-1 truncate text-sm font-medium" title={dir}>
                 {dir === "/" ? "Documents" : dir.slice(1).split("/").join(" ▸ ")}
               </span>
-              <Button size="icon-sm" variant="ghost" aria-label="Refresh" onClick={() => void refresh(h, dir)}>
+              <Button size="icon" variant="ghost" aria-label="Refresh" onClick={() => void refresh(h, dir)}>
                 <RefreshCw aria-hidden />
               </Button>
-              <Button size="icon-sm" variant="ghost" aria-label="New folder" onClick={() => setAsk({ kind: "mkdir", value: "" })}>
+              <Button size="icon" variant="ghost" aria-label="New folder" onClick={() => setAsk({ kind: "mkdir", value: "" })}>
                 <FolderPlus aria-hidden />
               </Button>
             </div>
@@ -234,27 +241,7 @@ export function HandheldPanel({
               )}
             </div>
 
-            {ask?.kind === "delete" && item ? (
-              <div className="flex items-center gap-2 rounded-xl border border-destructive/40 p-2 text-sm">
-                <span className="flex-1">
-                  Delete {item.name} from the handheld{item.dir ? " (the folder must be empty)" : ""}?
-                </span>
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  autoFocus
-                  onClick={() => {
-                    setAsk(null);
-                    void step(`Deleting ${item.name}…`, (hh) => (item.dir ? hh.rmdir(path!) : hh.remove(path!)));
-                  }}
-                >
-                  Delete
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => setAsk(null)}>
-                  Cancel
-                </Button>
-              </div>
-            ) : ask && ask.kind !== "delete" ? (
+            {ask ? (
               <form
                 className="flex items-center gap-2"
                 onSubmit={(e) => {
@@ -275,7 +262,7 @@ export function HandheldPanel({
                   aria-label={ask.kind === "mkdir" ? "New folder's name" : "New name"}
                   placeholder={ask.kind === "mkdir" ? "Folder name" : "New name"}
                   value={ask.value}
-                  onChange={(e) => setAsk({ ...ask, value: e.target.value })}
+                  onChange={(value) => setAsk({ ...ask, value })}
                   onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setAsk(null))}
                 />
                 <Button size="sm" type="submit">
@@ -311,9 +298,20 @@ export function HandheldPanel({
               <Button size="sm" variant="outline" disabled={!item || Boolean(busy)} onClick={() => item && setAsk({ kind: "rename", value: item.name.replace(/\.\w+$/, "") })}>
                 Rename
               </Button>
-              <Button size="sm" variant="outline" disabled={!item || Boolean(busy)} onClick={() => setAsk({ kind: "delete" })}>
-                Delete
-              </Button>
+              {/* beUI's delete button asks for its tick itself. */}
+              <span ref={deleteRef}>
+              <DeleteButton
+                disabled={!item || Boolean(busy)}
+                labels={{
+                  delete: item ? `Delete ${item.name} from the handheld` : "Delete",
+                  confirm: item?.dir ? "Delete this folder (it must be empty)" : "Delete it from the handheld",
+                  cancel: "Keep it",
+                  deleting: "Deleting",
+                  deleted: "Deleted",
+                }}
+                onDelete={() => item && path && step(`Deleting ${item.name}…`, (hh) => (item.dir ? hh.rmdir(path) : hh.remove(path)))}
+              />
+              </span>
             </div>
             <div className="flex flex-wrap gap-2 border-t pt-3">
               <Button
@@ -352,8 +350,9 @@ export function HandheldPanel({
             />
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+        </div>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
   );
 }
 
@@ -366,7 +365,7 @@ export function HandheldButton({ onClick }: { onClick: () => void }) {
   if (link.status === "unsupported") return null;
   const on = link.status === "connected";
   return (
-    <MotionButton
+    <Button
       variant="outline"
       size="sm"
       onClick={onClick}
@@ -376,6 +375,6 @@ export function HandheldButton({ onClick }: { onClick: () => void }) {
       <Usb size={14} aria-hidden />
       Handheld
       {on && <span aria-hidden className="size-1.5 rounded-full bg-emerald-400" />}
-    </MotionButton>
+    </Button>
   );
 }
