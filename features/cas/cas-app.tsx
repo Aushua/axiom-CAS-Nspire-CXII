@@ -1861,14 +1861,14 @@ export function CasApp() {
     [openSaved, writeNow],
   );
 
-  /** A new document, starting with the given app; it's in My Documents once it's saved. */
+  /** A new document, starting with the given app; it's in My Documents once it's saved. title: the assistant names its documents. */
   const newDoc = useCallback(
-    async (first: "calculator" | "graphs" | "lists" | "python" | "datastats" | "notes" | "geometry") => {
+    async (first: "calculator" | "graphs" | "lists" | "python" | "datastats" | "notes" | "geometry", title = "Untitled") => {
       if (PTT?.noPython && first === "python") {
         setError("Error: Python is disabled in Press-to-Test");
         return;
       }
-      const doc = newDocument(first, "Untitled");
+      const doc = newDocument(first, title);
       if (first === "python") doc.pages.push(newPage("pyshell"));
       await openSaved({ doc, settings: docDefaults(), definitions: [] }, null);
     },
@@ -5134,10 +5134,10 @@ export function CasApp() {
       setMenu(null);
       runAction(action);
     },
-    newDoc: async (first) => {
+    newDoc: async (first, name) => {
       creatingNew.current = false;
       setMenu(null);
-      await newDoc(first);
+      await newDoc(first, name);
     },
     openFile,
     save: async (name) => {

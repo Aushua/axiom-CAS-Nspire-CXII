@@ -235,7 +235,7 @@ A TI-Nspire on a USB cable, through WebUSB (Chromium only), ported from libnspir
 
 **Add an AI tool.**
 1. Add the tool to `TOOLS` in `ai/tools.ts`: name, description, JSON schema and `run(args, host)`. Errors should say what to do next, and changes should be all or nothing.
-2. Mention it in `prompt.ts` if the model needs to know when to use it.
+2. Name it in `prompt.ts` (# Your tools, and wherever the model needs to know when to use it): `prompt.test.ts` fails until every tool is named there.
 3. Give it an icon, a verb and a subject in `assistant.tsx`.
 
 WebMCP picks it up automatically.

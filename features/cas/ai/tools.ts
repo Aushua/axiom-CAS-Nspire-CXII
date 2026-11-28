@@ -54,7 +54,8 @@ export type AgentHost = {
   /** Several keys folded over one state, as the keypad sends them (no key lost between renders). */
   keys(ks: Key[]): void;
   pick(action: MenuAction): void;
-  newDoc(first: "calculator" | "graphs" | "lists" | "python" | "datastats" | "notes" | "geometry"): Promise<void>;
+  /** name: the document's title (what Save As offers), from docName. */
+  newDoc(first: "calculator" | "graphs" | "lists" | "python" | "datastats" | "notes" | "geometry", name?: string): Promise<void>;
   openFile(path: string): Promise<void>;
   save(name?: string): Promise<void>;
   /** The open document's changes are given up: no Save prompt on leaving it. */
@@ -505,6 +506,16 @@ async function leave(h: AgentHost, unsaved: unknown) {
 }
 
 const describe = (h: AgentHost) => stateOf(h.snapshot());
+
+/** A document name from the agent: one line, no characters a file name can't have (as Save As checks), at most 40 characters. */
+export function docName(raw: unknown): string {
+  const n = String(raw ?? "")
+    .replace(/\.tns$/i, "")
+    .replace(/[/\\:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (n.length > 40 ? n.slice(0, 40).trimEnd() : n) || "Untitled";
+}
 
 export const TOOLS: AgentTool[] = [
   {
@@ -1028,11 +1039,24 @@ export const TOOLS: AgentTool[] = [
   {
     name: "new_document",
     title: "New document",
-    description: "Start a new, unsaved document whose first page is the given app (Python also gets a Shell page).",
-    inputSchema: { type: "object", properties: { first_page: { type: "string", enum: APPS }, unsaved: unsavedArg }, required: ["first_page"] },
+    description:
+      "Start a new, unsaved document whose first page is the given app (Python also gets a Shell page), named after the work: the name shows on the calculator and is what Save offers.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        first_page: { type: "string", enum: APPS },
+        name: {
+          type: "string",
+          description:
+            "A short, readable file name for the work, as a student would name it: the topic in 2 to 5 words, no question words, no file extension (e.g. 'Turning points of x³ − 3x', 'Binomial probabilities', 'Triangle ABC').",
+        },
+        unsaved: unsavedArg,
+      },
+      required: ["first_page", "name"],
+    },
     run: async (a, h) => {
       await leave(h, a.unsaved);
-      await h.newDoc(a.first_page as (typeof APPS)[number]);
+      await h.newDoc(a.first_page as (typeof APPS)[number], docName(a.name));
       await settle(h);
       return describe(h);
     },
