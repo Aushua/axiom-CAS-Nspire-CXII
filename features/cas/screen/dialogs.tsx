@@ -5,8 +5,9 @@
  * (copy, download, clear), the engine's pill, notices, the GPL line, and the
  * dialogs (messages, errors, which sliders to add). Moved out of cas-app.tsx.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { Copy } from "lucide-react";
+import { motion, useAnimate, useReducedMotionConfig } from "motion/react";
 import { toast } from "sonner";
 import { StatefulButton, type ButtonState } from "@/components/motion/button/stateful";
 import { DeleteButton } from "@/components/motion/delete-button";
@@ -16,7 +17,8 @@ import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
 import { useInstall } from "@/src/install";
 import { cn } from "@/shared/lib/utils";
-import type { EngineStatus } from "../engine/client";
+import { EASE_OUT } from "@/lib/ease";
+import type { EngineProgress, EngineStatus } from "../engine/client";
 import { CheckBox } from "../menus/wizard";
 import { download, screenPng } from "./capture";
 
@@ -122,7 +124,11 @@ export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: 
       >
         Copy image
       </StatefulButton>
-      <DownloadButton onDownload={save} labels={{ download: "Download PNG", downloading: "Saving", downloaded: "Saved" }} className={BAR_BUTTON} />
+      <DownloadButton
+        onDownload={save}
+        labels={{ download: "Download PNG", downloading: "Saving", downloaded: "Saved" }}
+        className={BAR_BUTTON}
+      />
       {/* beUI's delete button is a bare bin, so its name shows on hover too. */}
       <Tooltip content="Clear all" side="top">
       <span className="ml-auto">
@@ -148,15 +154,169 @@ const ENGINE_TEXT: Record<EngineStatus, string> = {
   failed: "Engine didn't load. Reload to retry",
 };
 
-/** The engine's state, as a pill: Giac is 19 MB, so the first load takes a moment. */
-export function EnginePill({ status }: { status: EngineStatus }) {
+function PillContent({ status }: { status: EngineStatus }) {
   const dot = status === "failed" ? "bg-signalRed" : status === "loading" ? "bg-neutral-500" : "bg-emerald-400";
   const text = ENGINE_TEXT[status];
   return (
-    <span className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[12px] font-medium text-muted-foreground">
+    <>
       <span aria-hidden className={cn("size-1.5 rounded-full transition-colors duration-200", dot)} />
       {status === "loading" || status === "busy" ? <TextShimmer>{text}</TextShimmer> : text}
+    </>
+  );
+}
+
+/**
+ * The engine's state, as a pill: Giac is 19 MB, so the first load takes a moment.
+ * When a cached engine comes up under it, a ripple says it's ready (the first
+ * visit's loading screen says so by flying into it instead, while it's hidden).
+ */
+export function EnginePill({ status, ref, hidden }: { status: EngineStatus; ref?: Ref<HTMLSpanElement>; hidden?: boolean }) {
+  const reduce = useReducedMotionConfig();
+  const [ripple, setRipple] = useState(false);
+  const seen = useRef(false);
+  const up = status === "ready" || status === "busy";
+  useEffect(() => {
+    // The first load only: switching problems restarts the engine too.
+    if (!up || seen.current) return;
+    seen.current = true;
+    if (!hidden && !reduce) setRipple(true);
+  }, [up, hidden, reduce]);
+  return (
+    <span
+      ref={ref}
+      className={cn(
+        "relative inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[12px] font-medium text-muted-foreground",
+        hidden && "invisible",
+      )}
+    >
+      <PillContent status={status} />
+      {ripple && (
+        <motion.span
+          aria-hidden
+          className="pointer-events-none absolute -inset-px rounded-full"
+          // emerald-400, the ready dot's colour
+          initial={{ boxShadow: "0 0 0 0px rgba(52, 211, 153, 0.45)" }}
+          animate={{ boxShadow: "0 0 0 10px rgba(52, 211, 153, 0)" }}
+          transition={{ duration: 0.9, ease: EASE_OUT }}
+          onAnimationComplete={() => setRipple(false)}
+        />
+      )}
     </span>
+  );
+}
+
+const GIAC_URL = new URL(`${import.meta.env.BASE_URL}cas/giac/1.9.0/giacwasm.js`, location.href).href;
+const mb = (n: number) => (n / 1e6).toFixed(1);
+
+/**
+ * The first visit's loading screen: Giac's 19 MB download, then the screen
+ * shrinks into the engine pill and flies to its place in the header. An engine
+ * already in the offline cache loads in a moment, so it never comes up; nor
+ * does one the browser's own cache hands over at once.
+ */
+export function LoadingScreen({
+  status,
+  progress,
+  pill,
+  onCover,
+}: {
+  status: EngineStatus;
+  progress: EngineProgress | null;
+  /** The header's engine pill, which the screen becomes. */
+  pill: RefObject<HTMLSpanElement | null>;
+  /** Whether the screen stands in for the pill, which hides meanwhile. */
+  onCover: (covering: boolean) => void;
+}) {
+  const [cold, setCold] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+  const [phase, setPhase] = useState<"wait" | "cover" | "leave" | "gone">("wait");
+  const [scope, animate] = useAnimate<HTMLDivElement>();
+  const reduce = useReducedMotionConfig();
+  useEffect(() => {
+    const hit = typeof caches === "undefined" ? Promise.resolve(undefined) : caches.match(GIAC_URL, { ignoreVary: true });
+    hit.then((r) => setCold(!r), () => setCold(true));
+  }, []);
+  const loading = status === "loading";
+  const downloading = progress !== null && progress.loaded < progress.total;
+  if (downloading && !downloaded) setDownloaded(true);
+  // Switching problems restarts the engine too: only the page's first load gets the screen.
+  if (phase === "wait" && !loading) setPhase("gone");
+  // Until the first progress report it's unknown whether the download will be quick.
+  else if (phase === "wait" && cold && (progress === null || downloaded)) setPhase("cover");
+  else if (phase === "cover" && !loading) setPhase("leave");
+  // It came from the browser's cache at once after all: no screen, no flight.
+  else if (phase === "cover" && progress !== null && !downloaded) setPhase("wait");
+  const covering = phase === "cover" || phase === "leave";
+  useEffect(() => onCover(covering), [covering, onCover]);
+
+  useEffect(() => {
+    if (phase !== "leave") return;
+    let stopped = false;
+    const done = () => {
+      if (!stopped) setPhase("gone");
+    };
+    const target = pill.current;
+    const r = target?.getBoundingClientRect();
+    // Reduced motion, or no pill on show (AI mode): a plain fade.
+    const controls =
+      reduce || !target || !r?.width
+        ? animate(scope.current, { opacity: 0 }, { duration: 0.3 })
+        : animate([
+            ["[data-ls=content]", { opacity: 0, scale: 0.96 }, { duration: 0.15, at: 0 }],
+            [
+              scope.current,
+              {
+                top: [0, (innerHeight - r.height) / 2],
+                left: [0, (innerWidth - r.width) / 2],
+                width: [innerWidth, r.width],
+                height: [innerHeight, r.height],
+                borderRadius: [0, r.height / 2],
+                backgroundColor: getComputedStyle(target).backgroundColor,
+                borderColor: getComputedStyle(target).borderTopColor,
+              },
+              { duration: 0.5, ease: EASE_OUT, at: 0 },
+            ],
+            ["[data-ls=pill]", { opacity: 1 }, { duration: 0.2, at: 0.3 }],
+            [scope.current, { top: r.top, left: r.left }, { type: "spring", duration: 0.6, bounce: 0.15, at: 0.55 }],
+          ]);
+    controls.then(done);
+    return () => {
+      stopped = true;
+      controls.stop();
+    };
+  }, [phase, animate, scope, pill, reduce]);
+
+  if (!covering) return null;
+  const fetching = progress === null || downloading;
+  const loaded = progress?.loaded ?? 0;
+  const total = progress?.total ?? 1;
+  return (
+    <div ref={scope} className="fixed inset-0 z-50 overflow-hidden border border-transparent bg-background">
+      <div data-ls="content" className="absolute inset-0 flex flex-col items-center justify-center gap-4">
+        <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
+        <div
+          role="progressbar"
+          aria-label="Downloading the maths engine"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={loaded}
+          aria-valuetext={`${mb(loaded)} of ${mb(total)} MB`}
+          className="h-0.5 w-40 overflow-hidden rounded-full bg-white/10"
+        >
+          <div
+            className="h-full origin-left bg-ink transition-transform duration-150 ease-out"
+            style={{ transform: `scaleX(${fetching ? loaded / total : 1})` }}
+          />
+        </div>
+        <span className="text-[12px] tabular-nums text-muted-foreground">
+          {fetching ? `Downloading engine${progress ? ` ${mb(loaded)} / ${mb(total)} MB` : ""}` : <TextShimmer>Starting engine</TextShimmer>}
+        </span>
+      </div>
+      {/* What the pill says, faded in as the screen reaches its size. */}
+      <div aria-hidden data-ls="pill" className="absolute inset-0 flex items-center justify-center gap-2 whitespace-nowrap text-[12px] font-medium text-muted-foreground opacity-0">
+        <PillContent status={status} />
+      </div>
+    </div>
   );
 }
 

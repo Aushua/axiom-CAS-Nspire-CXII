@@ -9,6 +9,8 @@ import { userName } from "./translate";
  * and replays every definition made so far, so variables survive.
  */
 export type EngineStatus = "loading" | "ready" | "busy" | "failed";
+/** Bytes of Giac downloaded so far, for the loading screen. */
+export type EngineProgress = { loaded: number; total: number };
 
 const TIMEOUT_MS = 20000;
 
@@ -26,6 +28,7 @@ export class CasEngine {
   private definitions: string[] = [];
   private settings: Settings;
   private listeners = new Set<(s: EngineStatus) => void>();
+  private progressListeners = new Set<(p: EngineProgress) => void>();
   status: EngineStatus = "loading";
   /** Why the worker stopped, when it did: shown with "didn't load". */
   lastError = "";
@@ -41,6 +44,11 @@ export class CasEngine {
     return () => this.listeners.delete(fn);
   }
 
+  onProgress(fn: (p: EngineProgress) => void): () => void {
+    this.progressListeners.add(fn);
+    return () => this.progressListeners.delete(fn);
+  }
+
   private setStatus(s: EngineStatus) {
     this.status = s;
     for (const fn of this.listeners) fn(s);
@@ -53,7 +61,11 @@ export class CasEngine {
     this.worker = worker;
     const loaded = new Promise<void>((resolve, reject) => {
       worker.onmessage = (e: MessageEvent) => {
-        const d = e.data as { type?: string; id?: number; out?: string; error?: string };
+        const d = e.data as { type?: string; id?: number; out?: string; error?: string; loaded?: number; total?: number };
+        if (d.type === "progress") {
+          for (const fn of this.progressListeners) fn({ loaded: d.loaded!, total: d.total! });
+          return;
+        }
         if (d.type === "ready") {
           resolve();
           return;

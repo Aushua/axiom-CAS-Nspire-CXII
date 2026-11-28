@@ -26,7 +26,7 @@ import { textBoxKey } from "./text-box";
 import { historySaid, markSaid, menuSaid, pageSaid, toolSaid, wizardSaid } from "./a11y";
 import { calcKey, isTemplateWizard, wizardInsert, wizardLinear } from "./calculator/calc-keys";
 import { CalculatorApp } from "./calculator/calculator-app";
-import { CasEngine, definedFunctions, definedNames, type EngineStatus } from "./engine/client";
+import { CasEngine, definedFunctions, definedNames, type EngineProgress, type EngineStatus } from "./engine/client";
 import { definedSources, readDefinition } from "./engine/program";
 import { fillRegion, groupIndex, groupWithNext, moveSplit, nextRegion, selectLayout, splitWith, swapApp, ungroup, unitOf, units } from "./state/layout";
 import { deletePage, deleteProblem, movePage, renameProblem } from "./state/pages";
@@ -119,7 +119,7 @@ import type { StatResult } from "./engine/stats";
 import { loadStats } from "./engine/eval-stats";
 import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders";
 import { Screen } from "./screen/screen";
-import { EnginePill, ErrorDialog, Legal, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
+import { EnginePill, ErrorDialog, LoadingScreen, Legal, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
 import { AiPanel } from "./ai/ai-panel";
 import { AiMode } from "./ai/ai-mode";
 import { AssistantSettings, useAssistant, type DocActions, type DocBinding } from "./ai/assistant";
@@ -294,7 +294,6 @@ type Cached = { saved: Saved; path: string | null; dirty: boolean };
 const RECENT_MAX = 5;
 /** Handheld Setup's Animations, for Motion; index.css does the same for CSS through data-motion. */
 const MOTION = { System: "user", On: "never", Off: "always" } as const;
-
 /** The Scratchpad always has a Calculator page and a Graphs page (A Calculate, B Graph). */
 function withScratchPages(doc: CasDocument): CasDocument {
   const pages = doc.pages.slice();
@@ -315,6 +314,10 @@ export function CasApp() {
   const [doc, setDoc] = useState<CasDocument>(newDocument);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [status, setStatus] = useState<EngineStatus>("loading");
+  const [progress, setProgress] = useState<EngineProgress | null>(null);
+  // The first visit's loading screen stands in for the engine pill until it flies into its place.
+  const [splash, setSplash] = useState(false);
+  const enginePill = useRef<HTMLSpanElement>(null);
   const [error, setError] = useState<string | null>(null);
   /** The message of the ⚠ last clicked, while its dialog is open. */
   const [warning, setWarning] = useState<string[] | null>(null);
@@ -382,6 +385,7 @@ export function CasApp() {
   /** A Notes page in another region gets its own handle, so the active one's isn't replaced. */
   const otherNotes = useRef<NotesApi | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; lines: string[]; ok: () => void; buttons?: Choice[] } | null>(null);
+
   const [dragging, setDragging] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null);
   /** doc ▸ Insert ▸ Image's file picker (data/image.ts). */
@@ -451,8 +455,10 @@ export function CasApp() {
     skipSave.current = true;
     void refreshFiles();
     const unsubscribe = e.onStatus(setStatus);
+    const unsubscribeProgress = e.onProgress(setProgress);
     return () => {
       unsubscribe();
+      unsubscribeProgress();
       e.dispose();
     };
   }, []);
@@ -5481,7 +5487,7 @@ export function CasApp() {
             <Sparkles size={14} aria-hidden />
             Assistant
           </Button>}
-          <EnginePill status={status} />
+          <EnginePill ref={enginePill} status={status} hidden={splash} />
         </div>
       </header>
       {/* The calculator settles in once, as the page opens. */}
@@ -5978,6 +5984,7 @@ export function CasApp() {
         />
       )}
     </AnimatePresence>
+    <LoadingScreen status={status} progress={progress} pill={enginePill} onCover={setSplash} />
     <AssistantSettings open={aiSettings} onOpenChange={setAiSettings} config={assistant.config} setConfig={assistant.setConfig} onDeleteAll={assistant.removeAll} />
     </MotionConfig>
   );
