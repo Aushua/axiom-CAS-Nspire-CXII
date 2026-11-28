@@ -21,6 +21,7 @@ import {
   ChartSplineIcon,
   ChevronDownIcon,
   CheckIcon,
+  CircleAlertIcon,
   CircleCheckIcon,
   CodeIcon,
   CompassIcon,
@@ -61,7 +62,8 @@ import { AgentActivity } from "@/components/agents/agent-activity";
 import type { AgentActivityItem } from "@/components/agents/agent-activity/types";
 import { ApprovalCard } from "@/components/agents/approval-card";
 import { IconSwap } from "@/components/agents/icon-swap";
-import { ReasoningText } from "@/components/agents/loading-states/reasoning-text";
+import { ThinkingShimmer } from "@/components/agents/loading-states/thinking-shimmer";
+import { AgentDisclosure } from "@/components/agents/agent-disclosure";
 import { Message, MessageBubble, MessageBubbleContent, MessageContent, MessageFooter, MessageScroller } from "@/components/agents/message";
 import { PromptInput, type PromptAction, type PromptCommand, type PromptModel } from "@/components/agents/prompt-input";
 import { ResponseAction, StreamingResponse } from "@/components/agents/streaming-response";
@@ -70,10 +72,9 @@ import { Alert, AlertAction, AlertClose, AlertContent, AlertDescription, AlertIc
 import { Button } from "@/components/motion/button/base";
 import { StatefulButton, type ButtonState } from "@/components/motion/button/stateful";
 import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/center-morph-modal";
-import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList } from "@/components/motion/combobox";
-import { ComboboxInput } from "@/components/motion/combobox/trigger";
 import { CopyButton } from "@/components/motion/copy-button";
 import { DeleteButton } from "@/components/motion/delete-button";
+import { Loader } from "@/components/motion/loader";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -604,6 +605,8 @@ function ToolCall({ part, running }: { part: ToolPart; running: boolean }) {
       }
       status={failed || (!running && !finished) ? "error" : finished ? "success" : "running"}
       copyText={failed ? part.errorText : output}
+      // One line while it runs, as the steps always were; its result opens on a click.
+      defaultOpen={false}
       className="w-full"
     >
       {failed ? (
@@ -733,38 +736,114 @@ function CalculatorCard({
 
 const textOf = (m: CalcMessage) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
 
+/** What the agent is doing now, with beUI's spinner and shimmer: the turn's live line and the wait before it starts. */
+function WorkingStatus({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Loader size={14} speed={0.8} label="Working" className="shrink-0 text-current" />
+      <ThinkingShimmer className="truncate">{children}</ThinkingShimmer>
+    </span>
+  );
+}
+
+/** One step of a turn: what it said, a question, its thinking, or a tool run (a ToolResult you can open). */
+function StepContent({ it, running }: { it: StepItem; running: boolean }) {
+  if (it.kind === "text") return <Markdown streaming={running && it.streaming} className="text-muted-foreground">{it.text}</Markdown>;
+  if (it.kind === "ask") return <AskUser part={it.part} />;
+  if (it.part.type === "reasoning") return it.part.text.trim() ? <p className="whitespace-pre-wrap text-muted-foreground">{it.part.text.trim()}</p> : null;
+  if (isToolUIPart(it.part)) return <ToolCall part={it.part} running={running} />;
+  return null;
+}
+
+const stepItem = (it: StepItem, running: boolean): AgentActivityItem => ({ id: it.key, type: "text", content: <StepContent it={it} running={running} /> });
+
 /**
- * A turn's working, in beUI's AgentActivity: its thinking, each tool run
- * (a ToolResult you can open) and what it said between them. Live while the
- * agent works, with what it's doing now shimmering at the top; folded to a
- * summary once it's done, so the answer stands on its own.
+ * One move: its steps open while it's the one under way, folded to a line
+ * ("Added a page Graphs · 3 steps") once it's done.
+ */
+function MoveFold({ move, running, current }: { move: Move; running: boolean; current: boolean }) {
+  const [open, setOpen] = React.useState<boolean>();
+  const shown = open ?? current;
+  const tools = move.items.flatMap((it) => (it.kind === "part" && isToolUIPart(it.part) ? [it.part] : []));
+  const failed = tools.some((p) => p.state === "output-error");
+  const lead = [...tools].reverse().find((p) => MOVES.has(getToolName(p))) ?? tools[0];
+  const name = lead ? getToolName(lead) : "";
+  const Icon = lead ? (TOOL_ICONS[name] ?? CircleCheckIcon) : BrainIcon;
+  const subject = lead ? toolSubject(name, lead.input as Record<string, unknown>) : "";
+  const verb = lead ? (TOOL_VERBS[name] ?? [name, name])[1] : current ? "Thinking" : "Thought it through";
+  return (
+    <div className="min-w-0">
+      <button
+        type="button"
+        aria-expanded={shown}
+        onClick={() => setOpen(!shown)}
+        className={cn(
+          "group flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+          failed ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        <span aria-hidden className="grid size-4 shrink-0 place-items-center">
+          {current ? <Loader size={14} speed={0.8} label="Working" className="text-current" /> : <Icon className="size-4" />}
+        </span>
+        <span className="min-w-0 truncate">
+          {verb}
+          {subject && <span className="ml-1 font-casmath text-[1.02em] text-foreground/80">{subject}</span>}
+          {tools.length > 1 && <span className="ml-1.5 text-muted-foreground/70">· {tools.length} steps</span>}
+        </span>
+        <ChevronDownIcon aria-hidden className={cn("size-3.5 shrink-0 transition-transform duration-200", shown && "rotate-180")} />
+      </button>
+      <AgentDisclosure open={shown}>
+        <div className="mt-1 ml-[calc(0.375rem+0.5rem-1px)] flex flex-col gap-1 border-l border-border pl-3">
+          {move.items.map((it) => (
+            <StepContent key={it.key} it={it} running={running} />
+          ))}
+        </div>
+      </AgentDisclosure>
+    </div>
+  );
+}
+
+/**
+ * A turn's working, in beUI's AgentActivity: its thinking, each tool run and
+ * what it said between them. Live while the agent works, what it's doing now
+ * spinning and shimmering at the top, and kept as moves, so an earlier move
+ * folds away (rather than jumping) when the next starts; folded to a summary
+ * once it's done, so the answer stands on its own.
  */
 function TurnActivity({ steps, running, parts }: { steps: Group[]; running: boolean; parts: Part[] }) {
   const tools = parts.filter(isToolUIPart);
   const failed = tools.filter((p) => p.state === "output-error").length;
+  const thought = parts.some((p) => p.type === "reasoning");
   const changed = tools.some((p) => !LOOKING.has(getToolName(p)));
   const summary = tools.length
     ? `${changed ? "Worked on the calculator" : "Looked at the calculator"} in ${tools.length} step${tools.length === 1 ? "" : "s"}${failed ? `, ${failed} failed` : ""}`
-    : "Thought it through";
-  const items: AgentActivityItem[] = moves(steps).flatMap((m) =>
-    m.items.flatMap((it): AgentActivityItem[] => {
-      if (it.kind === "text")
-        return [{ id: it.key, type: "text", content: <Markdown streaming={running && it.streaming} className="text-muted-foreground">{it.text}</Markdown> }];
-      if (it.kind === "ask") return [{ id: it.key, type: "text", content: <AskUser part={it.part} /> }];
-      if (it.part.type === "reasoning")
-        return it.part.text.trim() ? [{ id: it.key, type: "text", content: <p className="whitespace-pre-wrap">{it.part.text.trim()}</p> }] : [];
-      if (isToolUIPart(it.part)) return [{ id: it.key, type: "text", content: <ToolCall part={it.part} running={running} /> }];
-      return [];
-    }),
-  );
+    : "Thought";
+  const list = moves(steps);
+  const items: AgentActivityItem[] =
+    list.length === 1 && !running
+      ? list[0]!.items.map((it) => stepItem(it, running))
+      : // While it works only the latest move is in view; done, every move is a fold.
+        list.flatMap((m, i): AgentActivityItem[] =>
+          !running || i === list.length - 1
+            ? [{ id: m.key, type: "text", content: <MoveFold move={m} running={running} current={running && i === list.length - 1} /> }]
+            : [],
+        );
+  const DoneIcon = failed ? CircleAlertIcon : thought && !tools.length ? BrainIcon : CircleCheckIcon;
   return (
     <AgentActivity
       items={items}
       status={running ? "working" : "complete"}
       activeLabel={activity(parts)}
       summary={summary}
+      renderWorkingStatus={({ label }) => <WorkingStatus>{label}</WorkingStatus>}
+      renderCompletedStatus={({ summary: s }) => (
+        <span className={cn("flex min-w-0 items-center gap-2", failed > 0 && "text-destructive")}>
+          <DoneIcon aria-hidden className="size-4 shrink-0" />
+          <span className="truncate">{s}</span>
+        </span>
+      )}
       // Tool results open inside it, so it gets more room than beUI's default.
-      maxHeight={320}
+      maxHeight={360}
     />
   );
 }
@@ -906,7 +985,8 @@ function AssistantTurn({
         <StreamingResponse
           status={running ? "streaming" : "complete"}
           copyText={reply || undefined}
-          onRetry={last ? onRetry : undefined}
+          // As before: the actions only under a reply (or with Undo or Clear highlights), Retry on the latest.
+          onRetry={last && (reply || extra) ? onRetry : undefined}
           actions={extra}
           // Code is beUI's CodeBlock (Markdown), so StreamingResponse's own box for <pre> stands down.
           contentClassName="flex flex-col gap-3 [&_pre]:my-0 [&_pre]:rounded-none [&_pre]:border-0 [&_pre]:bg-transparent [&_pre]:p-0"
@@ -1036,28 +1116,87 @@ function ModeMenu({ config, setConfig, compact = false }: { config: AiConfig; se
 const SERVICE_NAMES: Record<ProviderId, string> = { ...Object.fromEntries((Object.keys(PROVIDERS) as ProviderId[]).map((p) => [p, PROVIDERS[p].label])), custom: "Custom (OpenAI-compatible)" } as Record<ProviderId, string>;
 
 /**
- * The model ID: typed exactly in beUI's Input, and once the service has
- * listed its models, picked from them in beUI's Combobox (which searches and
- * picks, but can't hold an ID the list doesn't have, hence both).
+ * The model ID: typed in beUI's Input, and once the service has listed its
+ * models, those that match what's typed drop down under it to pick from (an
+ * ID the list doesn't have is used as typed). ▲▼ move, Enter picks, Esc closes.
+ * beUI's Combobox can't do this: it searches a list but can't keep text the
+ * list doesn't have, and it clears what was typed when it closes.
  */
 function ModelField({ id, value, list, placeholder, onChange }: { id: string; value: string; list: string[]; placeholder: string; onChange: (v: string) => void }) {
+  const [open, setOpen] = React.useState(false);
+  const [active, setActive] = React.useState(0);
+  const q = value.trim().toLowerCase();
+  const matches = list.filter((m) => m.toLowerCase().includes(q));
+  const show = open && matches.length > 0 && !(matches.length === 1 && matches[0] === value);
+  const pick = (m: string) => {
+    onChange(m);
+    setOpen(false);
+  };
   return (
-    <div className="grid gap-1.5">
-      <Input id={id} spellCheck={false} placeholder={placeholder} value={value} onChange={onChange} />
-      {list.length > 0 && (
-        <Combobox value={list.includes(value) ? value : undefined} onValueChange={onChange}>
-          <ComboboxInput aria-label="Search the service's models" placeholder={`Search ${list.length} listed models`} />
-          <ComboboxContent>
-            <ComboboxList ariaLabel="Listed models">
-              {list.map((m) => (
-                <ComboboxItem key={m} value={m}>
-                  {m}
-                </ComboboxItem>
-              ))}
-            </ComboboxList>
-            <ComboboxEmpty>No listed model matches. Type its ID above.</ComboboxEmpty>
-          </ComboboxContent>
-        </Combobox>
+    <div className="relative">
+      <Input
+        id={id}
+        role="combobox"
+        aria-expanded={show}
+        aria-controls={`${id}-list`}
+        aria-autocomplete="list"
+        aria-activedescendant={show ? `${id}-${active}` : undefined}
+        spellCheck={false}
+        autoComplete="off"
+        placeholder={list.length ? `Search ${list.length} listed models, or type an ID` : placeholder}
+        value={value}
+        onChange={(v) => {
+          onChange(v);
+          setOpen(true);
+          setActive(0);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (!show) {
+            if (e.key === "ArrowDown" && list.length) {
+              e.preventDefault();
+              setOpen(true);
+            }
+            return;
+          }
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive((a) => (a + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            pick(matches[Math.min(active, matches.length - 1)]!);
+          } else if (e.key === "Escape") {
+            // Closes the list only, not the dialog.
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+      />
+      {show && (
+        <ul
+          id={`${id}-list`}
+          role="listbox"
+          aria-label="Listed models"
+          className="absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-popover p-1 shadow-lg"
+        >
+          {matches.map((m, i) => (
+            <li
+              key={m}
+              id={`${id}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              ref={i === active ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined}
+              onPointerDown={(e) => e.preventDefault()}
+              onPointerMove={() => setActive(i)}
+              onClick={() => pick(m)}
+              className={cn("cursor-default truncate rounded-xl px-3 py-1.5 text-sm text-foreground", i === active && "bg-foreground/[0.06]")}
+            >
+              {m}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -1522,7 +1661,9 @@ export function AssistantChat({
             {status === "submitted" && (
               <Message from="assistant" animateIn>
                 <MessageContent>
-                  <ReasoningText phrases={["Reading the calculator", "Thinking", "Working it out"]} className="text-sm" />
+                  <div className="flex h-7 items-center text-sm text-muted-foreground">
+                    <WorkingStatus>Working</WorkingStatus>
+                  </div>
                 </MessageContent>
               </Message>
             )}
@@ -1587,12 +1728,8 @@ export function AssistantChat({
             setConfig({ ...config, mode: c as Mode, tutor: undefined });
             setDraft((d) => d.replace(new RegExp(`(^|\\s)/${c} `), "$1"));
           }}
-          leadingAction={
-            <>
-              <ModeMenu config={config} setConfig={setConfig} compact={!immersive} />
-              {ready && <EffortMenu config={config} setConfig={setConfig} compact={!immersive} />}
-            </>
-          }
+          leadingAction={<ModeMenu config={config} setConfig={setConfig} compact={!immersive} />}
+          trailingAction={ready && <EffortMenu config={config} setConfig={setConfig} compact={!immersive} />}
           loading={busy}
           onStop={() => void stop()}
           onSubmit={(text) => (ready ? send(text) : onSettings())}

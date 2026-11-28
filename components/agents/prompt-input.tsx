@@ -129,6 +129,8 @@ export interface PromptInputProps extends Omit<
   maxRows?: number;
   /** Extra controls placed between the add menu and the model menu. */
   leadingAction?: ReactNode;
+  /** Axiom: controls placed after the model menu. */
+  trailingAction?: ReactNode;
   /** Override any built-in string. */
   labels?: Partial<PromptInputMessages>;
   /** Classes merged onto the form element. */
@@ -153,6 +155,7 @@ export function PromptInput({
   minRows = 2,
   maxRows = 8,
   leadingAction,
+  trailingAction,
   labels,
   className,
   disabled,
@@ -510,6 +513,7 @@ export function PromptInput({
           </DropdownMenu>
         ) : null}
 
+        {trailingAction}
         <span className="relative ml-auto flex">
           <Tooltip content={loading ? t("stop") : t("send")} side="top">
           <Button
