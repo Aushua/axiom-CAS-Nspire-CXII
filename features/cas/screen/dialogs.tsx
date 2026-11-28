@@ -8,8 +8,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Copy, Download, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { GlowButton } from "@/src/components/amicro/glow-button";
-import { TextShimmer } from "@/src/components/amicro/text-shimmer";
+import { Button } from "@/components/motion/button/base";
+import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
 import { useInstall } from "@/src/install";
 import { cn } from "@/shared/lib/utils";
@@ -111,26 +111,28 @@ export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: 
   };
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <GlowButton onClick={() => void copy()}>
+      <Button variant="secondary" className={BAR_BUTTON} onClick={() => void copy()}>
         <Copy aria-hidden="true" className="size-4" />
         Copy image
-      </GlowButton>
-      <GlowButton onClick={() => void save()}>
+      </Button>
+      <Button variant="secondary" className={BAR_BUTTON} onClick={() => void save()}>
         <Download aria-hidden="true" className="size-4" />
         {/* Icon only on phones, so the three tools share one row. */}
         <span className="max-sm:sr-only">Download PNG</span>
-      </GlowButton>
-      <GlowButton
+      </Button>
+      <Button
+        variant="secondary"
         onClick={clear}
-        glowColor={confirming ? "rgba(248, 113, 113, 0.22)" : undefined}
-        className={cn("ml-auto", confirming && "border-signalRed/60 text-signalRed hover:border-signalRed hover:text-signalRed")}
+        className={cn(BAR_BUTTON, "ml-auto", confirming && "border-signalRed/60 text-signalRed hover:border-signalRed hover:text-signalRed")}
       >
         <Trash2 aria-hidden="true" className="size-4" />
         {confirming ? "Clear everything" : "Clear all"}
-      </GlowButton>
+      </Button>
     </div>
   );
 }
+
+const BAR_BUTTON = "px-4 text-[13px] text-neutral-300 hover:border-border-strong hover:text-foreground";
 
 const ENGINE_TEXT: Record<EngineStatus, string> = {
   loading: "Loading engine",
@@ -139,12 +141,12 @@ const ENGINE_TEXT: Record<EngineStatus, string> = {
   failed: "Engine didn't load. Reload to retry",
 };
 
-/** The engine's state, as an amicro pill: Giac is 19 MB, so the first load takes a moment. */
+/** The engine's state, as a pill: Giac is 19 MB, so the first load takes a moment. */
 export function EnginePill({ status }: { status: EngineStatus }) {
   const dot = status === "failed" ? "bg-signalRed" : status === "loading" ? "bg-neutral-500" : "bg-emerald-400";
   const text = ENGINE_TEXT[status];
   return (
-    <span className="inline-flex h-8 items-center gap-2 rounded-full border border-white/5 bg-[#181818] px-3 text-[12px] font-medium text-neutral-400 shadow-inner">
+    <span className="inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[12px] font-medium text-muted-foreground">
       <span aria-hidden className={cn("size-1.5 rounded-full transition-colors duration-200", dot)} />
       {status === "loading" || status === "busy" ? <TextShimmer>{text}</TextShimmer> : text}
     </span>

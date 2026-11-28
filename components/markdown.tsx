@@ -2,7 +2,7 @@
 // While a reply streams, each new word fades in (opacity only, so it never moves or reflows the line)
 // on the strong ease-out; there's no caret, as the arriving words already mark where the reply is.
 // With onPageLink, a page link (#axiom-page-N, made by features/cas/ai/page-links.ts) opens that page;
-// every other link renders as Streamdown's own.
+// every other link renders as Streamdown's own. Code blocks are beUI's CodeBlock, like the tool results.
 import * as React from "react"
 import { createMathPlugin } from "@streamdown/math"
 import { defaultComponents, Streamdown, type Components } from "streamdown"
@@ -10,6 +10,7 @@ import "katex/dist/katex.min.css"
 import "streamdown/styles.css"
 
 import { cn } from "@/lib/utils"
+import { CodeBlock } from "@/components/agents/code-block"
 
 const math = createMathPlugin({ singleDollarTextMath: true })
 
@@ -31,9 +32,23 @@ export function Markdown({
   handler.current = onPageLink
   const components = React.useMemo<Components>(
     () => ({
+      code: (props) => {
+        // Streamdown marks a fenced block with data-block; inline code stays its own.
+        if (!("data-block" in props)) return <defaultComponents.code {...props} />
+        const lang = /language-(\w+)/.exec(props.className ?? "")?.[1]
+        return (
+          <CodeBlock
+            code={String(props.children ?? "").replace(/\n$/, "")}
+            language={lang === "json" || lang === "bash" ? lang : "text"}
+            showLineNumbers={false}
+            wrap
+            className="rounded-xl"
+          />
+        )
+      },
       a: (props) => {
         const m = PAGE.exec(props.href ?? "")
-        if (!m) return <defaultComponents.a {...props} />
+        if (!m || !handler.current) return <defaultComponents.a {...props} />
         return (
           <a
             href={props.href}
@@ -57,7 +72,7 @@ export function Markdown({
         className
       )}
       plugins={{ math }}
-      components={onPageLink ? components : undefined}
+      components={components}
       isAnimating={streaming}
       animated={{ animation: "fadeIn", duration: 280, easing: "cubic-bezier(0.23, 1, 0.32, 1)", sep: "word", stagger: 24 }}
       controls={false}

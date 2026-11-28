@@ -53,7 +53,7 @@ node scripts/make-icons.mjs                       # the install icons (public/*.
 - **New files** start with `// SPDX-License-Identifier: GPL-3.0-or-later`.
 - **Files that carry `// Copyright (C) 2026 VCE Hub…`** came from VCE Hub's CAS. Keep that line; GPL §4 requires it.
 - **Big changes** need a note in `NOTICE.md` → "Axiom's modifications" (§5a): name the app or area there, not individual files.
-- **Ported code** (TnsTools, amicro) keeps its own header and its entry in `NOTICE.md`.
+- **Ported code** (TnsTools, amicro, beUI) keeps its own header and its entry in `NOTICE.md`.
 - **Personal names** don't go in NOTICE; use "the Axiom contributors".
 
 ## Layout
@@ -61,7 +61,9 @@ node scripts/make-icons.mjs                       # the install icons (public/*.
 ```
 index.html, src/main.tsx      entry: fonts, global CSS, <CasApp/>, toasts
 src/index.css                 Tailwind v4 theme (cas* colours, fonts, motion)
-src/components/amicro/        small motion components ported from amicro (MIT)
+components/motion/, components/agents/
+                              beUI components (MIT, beui.dev): buttons, text shimmer, loader, tooltip,
+                              copy button, code block; their helpers sit in lib/
 features/cas/                 the calculator (almost everything)
 components/ui/, components/markdown.tsx, lib/, hooks/
                               shadcn/Base UI components used by the assistant's chat
@@ -246,6 +248,7 @@ WebMCP picks it up automatically.
 - **Comments** explain why, in plain English, often by pointing to the handheld ("as the handheld does"). Each file opens with a short comment saying what it is.
 - **Pure models and thin views.** Key and click handlers return a new page, or an effect for the shell to run, so they can be tested with vitest without a DOM.
 - **React StrictMode is on.** State updaters run twice in development, so updaters must have no side effects. Side effects inside an updater are deferred (`setTimeout(() => onError(...))`), and undo recording guards against the double run.
+- **UI components come from beUI** (https://beui.dev): add one with `npx shadcn@latest add https://beui.dev/r/<slug>.json`, answer **no** to overwriting `lib/utils.ts`, then fix what `npx tsc --noEmit` reports (the repo checks indexed access strictly). The copy is ours: mark changes with an `Axiom:` comment.
 - **Styling.** Use Tailwind v4 with the theme in `src/index.css`. On the calculator screen use the `cas*` colours and `cqw` units; take hex values from `shared/lib/tokens.ts`.
 - **Line endings.** Keep each file's existing line endings (the repo is LF).
 - **Tests** sit beside the code (`*.test.ts`). There are no browser tests in the repo; check UI changes by running the app.

@@ -10,7 +10,7 @@ import * as React from "react";
 import { Chat, useChat } from "@ai-sdk/react";
 import { getToolName, isToolUIPart, lastAssistantMessageIsCompleteWithToolCalls, type FileUIPart } from "ai";
 import { Combobox } from "@base-ui/react/combobox";
-import { AnimatePresence, motion, useReducedMotionConfig } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import {
   MousePointerClickIcon,
   SlidersHorizontalIcon,
@@ -21,12 +21,10 @@ import {
   CalculatorIcon,
   ChartScatterIcon,
   ChartSplineIcon,
-  CheckIcon,
   ChevronDownIcon,
   CircleCheckIcon,
   CodeIcon,
   CompassIcon,
-  CopyIcon,
   CrosshairIcon,
   DownloadIcon,
   EraserIcon,
@@ -40,7 +38,6 @@ import {
   KeyRoundIcon,
   LayersIcon,
   ListChecksIcon,
-  LoaderCircleIcon,
   MenuIcon,
   MessageSquareIcon,
   MessageCircleQuestionIcon,
@@ -66,7 +63,9 @@ import { Attachment, AttachmentMedia } from "@/components/ui/attachment";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible";
-import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
+import { CodeBlock } from "@/components/agents/code-block";
+import { CopyButton } from "@/components/motion/copy-button";
+import { Loader } from "@/components/motion/loader";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -638,11 +637,7 @@ function ToolStep({ part, running }: { part: ToolPart; running: boolean }) {
               className="max-h-56 w-auto max-w-full rounded-lg border"
             />
           ) : (
-            <CodeBlock size="sm">
-              <CodeBlockContent wrap className="max-h-64">
-                {failed ? part.errorText : toolOutput(name, part.output)}
-              </CodeBlockContent>
-            </CodeBlock>
+            failed ? <p className="whitespace-pre-wrap text-destructive">{part.errorText}</p> : <ToolOutput text={toolOutput(name, part.output)} />
           )}
         </TraceCollapsibleContent>
       </TraceCollapsible>
@@ -650,11 +645,20 @@ function ToolStep({ part, running }: { part: ToolPart; running: boolean }) {
   }
   return (
     <TraceLine status={running ? "running" : "error"}>
-      <TraceIcon>{running ? <LoaderCircleIcon className="animate-spin" /> : <Icon />}</TraceIcon>
+      <TraceIcon>{running ? <Spin /> : <Icon />}</TraceIcon>
       <TraceTitle className="truncate">{running ? title : <>Stopped: {title}</>}</TraceTitle>
     </TraceLine>
   );
 }
+
+/** A tool's result in beUI's code block: JSON highlighted, Calculator lines as text. */
+function ToolOutput({ text }: { text: string }) {
+  const json = /^[[{]/.test(text);
+  return <CodeBlock code={text} language={json ? "json" : "text"} showLineNumbers={false} wrap maxHeight={256} className="rounded-xl" labels={{ ready: "Result" }} />;
+}
+
+/** beUI's spinner, sized for a trace line or a small button. */
+const Spin = () => <Loader size={16} speed={0.8} label="Working" className="text-current" />;
 
 function ReasoningStep({ text, running }: { text: string; running: boolean }) {
   const [open, setOpen] = React.useState<boolean>();
@@ -860,7 +864,7 @@ function MoveFold({ move, running, current, shown }: { move: Move; running: bool
           <TraceCollapsible open={open ?? current} onOpenChange={setOpen}>
             <TraceCollapsibleTrigger>
               <TraceLine status={current ? "running" : failed ? "error" : undefined}>
-                <TraceIcon>{current ? <LoaderCircleIcon className="animate-spin" /> : <Icon />}</TraceIcon>
+                <TraceIcon>{current ? <Spin /> : <Icon />}</TraceIcon>
                 <TraceTitle className="truncate">
                   {verb}
                   {subject && <span className="ml-1 font-casmath text-[1.02em] text-foreground/80">{subject}</span>}
@@ -902,7 +906,7 @@ function ChainOfThought({ steps, running, parts }: { steps: Group[]; running: bo
       <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
         <TraceCollapsibleTrigger>
           <TraceLine status={status}>
-            <TraceIcon>{running ? <LoaderCircleIcon className="animate-spin" /> : thought && !tools.length ? <BrainIcon /> : <CircleCheckIcon />}</TraceIcon>
+            <TraceIcon>{running ? <Spin /> : thought && !tools.length ? <BrainIcon /> : <CircleCheckIcon />}</TraceIcon>
             <TraceTitle key={running ? "running" : "done"} className={cn(!running && worked.current && "ui-fade")}>
               {running ? activity(parts) : summary}
             </TraceTitle>
@@ -991,19 +995,15 @@ function ModeChip({ mode }: { mode: Mode }) {
   );
 }
 
+/** beUI's copy button, as a quiet icon beside the other message actions. */
 function CopyAction({ text }: { text: string }) {
-  const [copied, setCopied] = React.useState(false);
   return (
-    <MessageAction
-      label={copied ? "Copied" : "Copy"}
-      onClick={() => {
-        void navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }}
-    >
-      {copied ? <CheckIcon /> : <CopyIcon />}
-    </MessageAction>
+    <Tooltip>
+      <TooltipTrigger render={<CopyButton value={text} className="size-7 justify-center border-transparent px-0" />} />
+      <TooltipContent>
+        <p>Copy</p>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -1454,7 +1454,7 @@ export function AssistantSettings({
                 Model
               </label>
               <Button type="button" variant="ghost" size="xs" disabled={fetching || !(p === "custom" ? draft.baseUrl : draft.keys[p])} onClick={() => void fetchModels()}>
-                {fetching ? <LoaderCircleIcon className="animate-spin" data-icon="inline-start" /> : <RefreshCcwIcon data-icon="inline-start" />}
+                {fetching ? <Spin /> : <RefreshCcwIcon data-icon="inline-start" />}
                 Fetch models
               </Button>
             </div>
@@ -1781,7 +1781,7 @@ export function AssistantChat({
                       <MessageContent>
                         <TraceLine status="running">
                           <TraceIcon>
-                            <LoaderCircleIcon className="animate-spin" />
+                            <Spin />
                           </TraceIcon>
                           <TraceTitle>Working</TraceTitle>
                         </TraceLine>

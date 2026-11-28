@@ -4,7 +4,7 @@
  * calculator stays in view (it moves aside on wide windows), so there's no
  * live view here; AI mode (the expand button) has it.
  */
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "motion/react";
 import { Maximize2Icon, Settings2Icon, SquarePenIcon, XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";

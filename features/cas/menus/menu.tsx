@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { useLayoutEffect, useRef } from "react";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { cn } from "@/shared/lib/utils";
 import { presets } from "@/src/lib/presets";
 import { AppIcon } from "../files/home";
 import type { Key } from "../keys";
 import { isEnabled, menuIndexForKey, menuKey, type Menu, type MenuAction, type MenuItem } from "./types";
 
-/** amicro motion: lists open in 200ms from their top-left corner, close in 140ms. */
+/** Menu motion: lists open in 200ms from their top-left corner, close in 140ms. */
 const EASE = [0.16, 1, 0.3, 1] as const;
 const OPEN = { initial: { opacity: 0, scale: 0.96 }, animate: { opacity: 1, scale: 1 }, transition: { duration: 0.2, ease: EASE } };
 // Clicks go through a closing menu to the page under it (it's still fading for a moment).

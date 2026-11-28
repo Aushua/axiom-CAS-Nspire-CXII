@@ -7,7 +7,7 @@
 import * as React from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Popover } from "@base-ui/react/popover";
-import { AnimatePresence, motion, useReducedMotionConfig } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
 import { HistoryIcon, PencilIcon, SquarePenIcon, Trash2Icon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";

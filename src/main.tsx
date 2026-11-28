@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { MotionConfig } from "framer-motion";
+import { MotionConfig } from "motion/react";
 import { Toaster } from "sonner";
 import "@fontsource-variable/stix-two-text";
 import "@fontsource-variable/source-sans-3";
@@ -16,7 +16,7 @@ listenForInstall();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {/* amicro: every animation follows the system's reduced-motion setting. */}
+    {/* Every animation follows the system's reduced-motion setting. */}
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
       <main className="relative flex min-h-dvh flex-col items-center justify-center px-3 py-5 sm:px-6">

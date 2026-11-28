@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, File, FolderClosed, FolderPlus, RefreshCw, Upload, Usb } from "lucide-react";
+import { Button as MotionButton } from "@/components/motion/button/base";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -357,20 +358,24 @@ export function HandheldPanel({
 }
 
 /** The header's Handheld button: connected or not, at a glance. */
+/** The header's buttons (Handheld, Assistant): beUI's outline button as a quiet pill. */
+export const HEADER_PILL = "text-[13px] text-muted-foreground hover:text-foreground aria-expanded:bg-muted/60 aria-expanded:text-foreground";
+
 export function HandheldButton({ onClick }: { onClick: () => void }) {
   const link = useLink();
   if (link.status === "unsupported") return null;
   const on = link.status === "connected";
   return (
-    <button
-      type="button"
+    <MotionButton
+      variant="outline"
+      size="sm"
       onClick={onClick}
       aria-label={on ? `Handheld connected: ${link.handheld.info.name}` : "Handheld"}
-      className="flex h-8 items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.02] px-3 text-[13px] font-medium text-neutral-400 transition-[color,background-color,border-color,scale] duration-150 ease-out outline-none hover:border-white/15 hover:bg-white/[0.05] hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-focus/60 active:scale-[0.97]"
+      className={HEADER_PILL}
     >
       <Usb size={14} aria-hidden />
       Handheld
       {on && <span aria-hidden className="size-1.5 rounded-full bg-emerald-400" />}
-    </button>
+    </MotionButton>
   );
 }

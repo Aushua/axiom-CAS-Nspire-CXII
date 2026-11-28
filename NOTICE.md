@@ -5,7 +5,7 @@
 Axiom is an independent project derived from VCE Hub's open-source CAS, https://github.com/vcehub/cas (Copyright (C) 2026 VCE Hub, GPL-3.0-or-later). Axiom's source is at https://github.com/notnooob/axiom.
 
 - The original calculator: Copyright (C) 2026 VCE Hub.
-- Axiom's modifications: Copyright (C) 2026 the Axiom contributors. Changed from November 2026: the Home screen, My Documents and the document model; `.tns` import and export (Graphs & Geometry pages read into Graphs and Geometry); the Lists & Spreadsheet, Data & Statistics, Notes, Geometry and Python apps; the assistant, AI mode and WebMCP tools; working offline and installing as an app (the service worker, its build step, the web app manifest and its icons); the Calculator's χ² and F distributions, cubic, quartic and median-median regressions, t procedures, 1-Prop z Test and cash-flow functions; the two-sample, two-proportion, χ², F, regression t, ANOVA and multiple-regression procedures, sinusoidal and logistic regressions and the correlation matrix; functions and programs (Func, Prgm and their control, transfer, I/O and Mode commands), the Program Editor dialogs, libraries, Lock and Recall Definition; LU and QR, cylindrical and spherical vectors, and dbd; the radian and gradian marks; the doc menu's Edit, View (Page Sorter), Problem and Page Layout (split-screen pages); in Graphs, polar curves, sequences, equation templates, bounded area, the zooms and traces, the actions menu, analyze conics, 3D graphing, path plot and the geometry tools; the Geometry app's point on, tangent, vector, arc, rectangle, regular polygon, conic, locus, compass and measurement transfer constructions; the settings (Handheld Setup's keypad layout, keypad, start-up and animation options, Document Settings' Make Default, and the assistant's behaviour settings); copying maths as LaTeX or MathML and pasting LaTeX; share links, saving back to an opened file and the share target; Press-to-Test; Data & Statistics' Hide Text and background images; Python's `ti_image`; the connected handheld (WebUSB); the apps' context menus; the Program Editor page; the Axiom name and branding.
+- Axiom's modifications: Copyright (C) 2026 the Axiom contributors. Changed from November 2026: the Home screen, My Documents and the document model; `.tns` import and export (Graphs & Geometry pages read into Graphs and Geometry); the Lists & Spreadsheet, Data & Statistics, Notes, Geometry and Python apps; the assistant, AI mode and WebMCP tools; working offline and installing as an app (the service worker, its build step, the web app manifest and its icons); the Calculator's χ² and F distributions, cubic, quartic and median-median regressions, t procedures, 1-Prop z Test and cash-flow functions; the two-sample, two-proportion, χ², F, regression t, ANOVA and multiple-regression procedures, sinusoidal and logistic regressions and the correlation matrix; functions and programs (Func, Prgm and their control, transfer, I/O and Mode commands), the Program Editor dialogs, libraries, Lock and Recall Definition; LU and QR, cylindrical and spherical vectors, and dbd; the radian and gradian marks; the doc menu's Edit, View (Page Sorter), Problem and Page Layout (split-screen pages); in Graphs, polar curves, sequences, equation templates, bounded area, the zooms and traces, the actions menu, analyze conics, 3D graphing, path plot and the geometry tools; the Geometry app's point on, tangent, vector, arc, rectangle, regular polygon, conic, locus, compass and measurement transfer constructions; the settings (Handheld Setup's keypad layout, keypad, start-up and animation options, Document Settings' Make Default, and the assistant's behaviour settings); copying maths as LaTeX or MathML and pasting LaTeX; share links, saving back to an opened file and the share target; Press-to-Test; Data & Statistics' Hide Text and background images; Python's `ti_image`; the connected handheld (WebUSB); the apps' context menus; the Program Editor page; the interface around the screen and the assistant's chat, moved onto beUI's components; the Axiom name and branding.
 
 Everything in this repository is licensed under the GNU General Public License, version 3 or later (`LICENSE`), except where a file says otherwise. This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
@@ -15,7 +15,7 @@ Giac, by Bernard Parisse and Renée De Graeve, Institut Fourier, Université Gre
 
 ## Used by the calculator, under their own licences
 
-- React, Vite, Tailwind CSS, Framer Motion, Sonner, fflate, crypto-js, clsx, tailwind-merge: MIT
+- React, Vite, Tailwind CSS, Motion, Floating UI, Sonner, fflate, crypto-js, clsx, tailwind-merge: MIT
 - idb-keyval, class-variance-authority: Apache 2.0
 - Lucide icons: ISC
 - Fonts: see Fonts, below
@@ -24,9 +24,37 @@ Giac, by Bernard Parisse and Renée De Graeve, Institut Fourier, Université Gre
 
 TI-Nspire is a trademark of Texas Instruments. Neither Axiom nor VCE Hub is affiliated with Texas Instruments. VCE is a registered trademark of the VCAA, which does not endorse this calculator. "Axiom" names this derived, independent project; it is not VCE Hub's product, and VCE Hub does not endorse it.
 
+## beUI
+
+`components/motion/`, `components/agents/` and their helpers in `lib/` (`ease.ts`, `i18n.tsx`, `layers.ts`, `merge-refs.ts`, `text-shimmer.ts`, `touch.ts`, `audio-context.ts`, `sound.tsx`, `sounds/`, `hooks/`), and the beUI tokens in `src/index.css`, come from beUI, https://beui.dev (https://github.com/starc007/ui-components), under the MIT licence. Axiom's changes are marked `Axiom:` in comments or are typing fixes.
+
+```
+MIT License
+
+Copyright (c) 2026 Saurabh Chauhan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## amicro
 
-`src/components/amicro/`, `src/hooks/use-web-haptics.ts` and `src/lib/presets.ts` come from amicro, https://github.com/Subhan-code/Amicro--Micro-transitions-, under the MIT licence:
+`src/hooks/use-web-haptics.ts` and `src/lib/presets.ts` come from amicro, https://github.com/Subhan-code/Amicro--Micro-transitions-, under the MIT licence:
 
 ```
 MIT License

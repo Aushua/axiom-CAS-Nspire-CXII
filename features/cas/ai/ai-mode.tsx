@@ -6,7 +6,7 @@
  * calculator from here.
  */
 import * as React from "react";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { CalculatorIcon, ChevronDownIcon, DownloadIcon, FileIcon, LoaderCircleIcon, PanelLeftIcon, SaveIcon, Settings2Icon, SquarePenIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";

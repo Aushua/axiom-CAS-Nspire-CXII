@@ -14,11 +14,12 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, MotionConfig } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { EASE_OUT } from "@/lib/ease";
 import { Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { ScaleIn } from "@/src/components/amicro/scale-in";
-import { TextShimmer } from "@/src/components/amicro/text-shimmer";
+import { Button } from "@/components/motion/button/base";
+import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
 import { cn } from "@/shared/lib/utils";
 import { textBoxKey } from "./text-box";
@@ -131,7 +132,7 @@ import { blockedCommands, parsePtt, PTT, PTT_OPTIONS, pttLines, setPtt, type Pre
 import { setBlocked } from "./engine/restrict";
 import { PttPill } from "./screen/ptt-pill";
 import { placeImage, shrinkImage } from "./data/image";
-import { HandheldButton, HandheldPanel, type Outgoing } from "./link/handheld-panel";
+import { HandheldButton, HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { connected as connectedHandheld } from "./link/manager";
 import { baseName as handheldName } from "./link/handheld";
 import { docDefaults, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
@@ -291,7 +292,7 @@ type View = "home" | "browse" | "doc" | "new";
 /** The open document, kept in this browser between Saves (and while the Scratchpad is shown). */
 type Cached = { saved: Saved; path: string | null; dirty: boolean };
 const RECENT_MAX = 5;
-/** Handheld Setup's Animations, for framer-motion; index.css does the same for CSS through data-motion. */
+/** Handheld Setup's Animations, for Motion; index.css does the same for CSS through data-motion. */
 const MOTION = { System: "user", On: "never", Off: "always" } as const;
 
 /** The Scratchpad always has a Calculator page and a Graphs page (A Calculate, B Graph). */
@@ -5470,19 +5471,21 @@ export function CasApp() {
         <div className="flex items-center gap-2">
           {PTT && <PttPill test={PTT} />}
           {!PTT && <HandheldButton onClick={() => setHandheldOpen(true)} />}
-          {!noAssistant && <button
-            type="button"
+          {!noAssistant && <Button
+            variant="outline"
+            size="sm"
             onClick={() => setAi((a) => (a === "panel" ? "off" : "panel"))}
             aria-expanded={aiOpen}
-            className="flex h-8 items-center gap-1.5 rounded-full border border-white/[0.07] bg-white/[0.02] px-3 text-[13px] font-medium text-neutral-400 transition-[color,background-color,border-color,scale] duration-150 ease-out outline-none hover:border-white/15 hover:bg-white/[0.05] hover:text-neutral-100 focus-visible:ring-2 focus-visible:ring-focus/60 active:scale-[0.97] aria-expanded:border-white/15 aria-expanded:bg-white/[0.06] aria-expanded:text-neutral-100"
+            className={HEADER_PILL}
           >
             <Sparkles size={14} aria-hidden />
             Assistant
-          </button>}
+          </Button>}
           <EnginePill status={status} />
         </div>
       </header>
-      <ScaleIn>
+      {/* The calculator settles in once, as the page opens. */}
+      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.28, ease: EASE_OUT }}>
       <div
         ref={root}
         tabIndex={0}
@@ -5908,7 +5911,7 @@ export function CasApp() {
           </div>
         </DefinedNames.Provider>
       </div>
-      </ScaleIn>
+      </motion.div>
       <div className="mt-4 flex flex-col gap-3 px-1">
         <ScreenBar
           screen={() => screenHost.firstElementChild as HTMLElement | null}
