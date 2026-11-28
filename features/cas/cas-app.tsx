@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/motion/button/base";
 import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
+import { cue, setSounds, unlockSounds } from "./sound";
 import { cn } from "@/shared/lib/utils";
 import { textBoxKey } from "./text-box";
 import { historySaid, markSaid, menuSaid, pageSaid, toolSaid, wizardSaid } from "./a11y";
@@ -294,6 +295,16 @@ type Cached = { saved: Saved; path: string | null; dirty: boolean };
 const RECENT_MAX = 5;
 /** Handheld Setup's Animations, for Motion; index.css does the same for CSS through data-motion. */
 const MOTION = { System: "user", On: "never", Off: "always" } as const;
+/** Keypad keys whose type sound differs from a character's. */
+const KEY_ROLE: Partial<Record<Key["k"], "enter" | "delete" | "space">> = { enter: "enter", backspace: "delete", delete: "delete" };
+
+/** A keypad key's sound: the arrows move a selection, the rest type, and Enter carries more weight than a character. */
+function keypadCue(k: Key) {
+  if (k.k === "up" || k.k === "down" || k.k === "left" || k.k === "right")
+    return cue("select", { direction: k.k === "up" || k.k === "left" ? "back" : "forward", emphasis: "subtle" });
+  cue("type", { key: KEY_ROLE[k.k] ?? "printable", emphasis: k.k === "enter" ? "normal" : "subtle" });
+}
+
 /** The Scratchpad always has a Calculator page and a Graphs page (A Calculate, B Graph). */
 function withScratchPages(doc: CasDocument): CasDocument {
   const pages = doc.pages.slice();
@@ -373,6 +384,7 @@ export function CasApp() {
   const afterSave = useRef<(() => void) | null>(null);
   const scratchWarned = useRef(false);
   const [setup, setSetupState] = useState<Setup>(loadSetup);
+  useEffect(() => setSounds(setup.sounds), [setup.sounds]);
   const [recent, setRecent] = useState<string[]>(() => pref<string[]>("recent", []));
   /** The Page Sorter's chosen page, while it's open. */
   const [sorter, setSorter] = useState<number | null>(null);
@@ -386,6 +398,46 @@ export function CasApp() {
   const otherNotes = useRef<NotesApi | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; lines: string[]; ok: () => void; buttons?: Choice[] } | null>(null);
 
+  // Sounds for what the whole shell sees: the engine coming up (once: switching
+  // problems restarts it too) or failing, an error box, and menus and dialogs opening and closing.
+  const engineUp = useRef(false);
+  useEffect(() => {
+    if (status === "failed") cue("error", { emphasis: "strong" });
+    else if (status !== "loading" && !engineUp.current) {
+      engineUp.current = true;
+      cue("ready", { emphasis: "strong" });
+    }
+  }, [status]);
+  // A long computation: a soft loading cue once it has taken a moment, then ready when it's done.
+  const slow = useRef(false);
+  useEffect(() => {
+    if (status !== "busy") {
+      if (slow.current && status === "ready") cue("ready", { emphasis: "subtle" });
+      slow.current = false;
+      return;
+    }
+    const t = setTimeout(() => {
+      slow.current = true;
+      cue("loading", { emphasis: "subtle" });
+    }, 800);
+    return () => clearTimeout(t);
+  }, [status]);
+  useEffect(() => {
+    if (error) cue("error");
+  }, [error]);
+  const overlay = Boolean(menu || wizard || confirm || catalog || palette !== null);
+  const overlayWas = useRef(overlay);
+  useEffect(() => {
+    if (overlay === overlayWas.current) return;
+    overlayWas.current = overlay;
+    cue(overlay ? "open" : "close", { emphasis: "subtle" });
+  }, [overlay]);
+  // Moving between pages, the way they're numbered.
+  const pageWas = useRef(doc.active);
+  useEffect(() => {
+    if (doc.active !== pageWas.current) cue("navigate", { direction: doc.active < pageWas.current ? "back" : "forward", emphasis: "subtle" });
+    pageWas.current = doc.active;
+  }, [doc.active]);
   const [dragging, setDragging] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null);
   /** doc ▸ Insert ▸ Image's file picker (data/image.ts). */
@@ -683,6 +735,7 @@ export function CasApp() {
   /** Ctrl+Z (back) and Ctrl+Shift+Z or Ctrl+Y (forward) on the active page. */
   const lastStep = useRef<{ from: CasDocument; to: CasDocument } | null>(null);
   const stepUndo = useCallback((back: boolean) => {
+    cue("navigate", { direction: back ? "back" : "forward", emphasis: "subtle" });
     setDoc((d) => {
       // React runs this twice in development; the second run must not take a second step.
       if (lastStep.current?.from === d) return lastStep.current.to;
@@ -886,6 +939,7 @@ export function CasApp() {
       setDefined(definedNames(e.saved));
       const name = prg.nameOf(p.source) ?? p.name;
       setProgram((q) => ({ ...q, name, stored: p.source, status: `"${name}" stored successfully` }));
+      cue("success");
       return true;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- selectProgramLine only reads the editor's ref
@@ -3057,8 +3111,9 @@ export function CasApp() {
               { label: "Show Keypad", value: setup.showKeypad ? "Yes" : "No", check: true },
               { label: "Start Up In:", value: setup.start, options: [...SETUP_OPTIONS.start] },
               { label: "Animations:", value: setup.motion, options: [...SETUP_OPTIONS.motion] },
+              { label: "Sounds", value: setup.sounds ? "Yes" : "No", check: true },
             ],
-            build: "setup:{0}:{1}:{2}:{3}:{4}:{5}",
+            build: "setup:{0}:{1}:{2}:{3}:{4}:{5}:{6}",
           }),
         );
       else if (action.id === "status") void showStatus();
@@ -3991,6 +4046,15 @@ export function CasApp() {
       }
       if (built.startsWith("setup:")) {
         const next = parseSetup(built);
+        // The Enter that closed Setup is a gesture, which some browsers need before they play anything.
+        // Sounds just turned on say so.
+        const wasOn = loadSetup().sounds;
+        if (next.sounds)
+          void unlockSounds().then((ok) => {
+            if (!ok || wasOn) return;
+            setSounds(true);
+            cue("toggle");
+          });
         setSetupState(next);
         setPref("setup", next);
         return;
@@ -5481,6 +5545,7 @@ export function CasApp() {
             variant="outline"
             size="sm"
             onClick={() => setAi((a) => (a === "panel" ? "off" : "panel"))}
+            data-cuelume-toggle
             aria-expanded={aiOpen}
             className={HEADER_PILL}
           >
@@ -5897,10 +5962,12 @@ export function CasApp() {
             <Keypad
               onKey={(k) => {
                 hap(k.k === "enter" ? "medium" : "light");
+                keypadCue(k);
                 handleKey(k);
               }}
               onKeys={(ks) => {
                 hap("light");
+                cue("type", { emphasis: "subtle" });
                 handleKeys(ks);
               }}
               onPanel={(p) => {

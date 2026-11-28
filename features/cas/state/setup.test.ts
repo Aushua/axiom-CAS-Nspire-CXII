@@ -16,13 +16,14 @@ afterEach(() => store.clear());
 
 describe("parseSetup", () => {
   it("reads every field", () => {
-    expect(parseSetup("setup:Large:No:QWERTY:No:Last Document:Off")).toEqual({
+    expect(parseSetup("setup:Large:No:QWERTY:No:Last Document:Off:No")).toEqual({
       text: "Large",
       haptics: false,
       keypad: "QWERTY",
       showKeypad: false,
       start: "Last Document",
       motion: "Off",
+      sounds: false,
     });
     expect(parseSetup("setup:Small:Yes:ABC:Yes:Home:On")).toEqual({ ...DEFAULT_SETUP, text: "Small", motion: "On" });
   });

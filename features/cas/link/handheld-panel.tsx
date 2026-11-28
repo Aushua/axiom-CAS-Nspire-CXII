@@ -369,6 +369,7 @@ export function HandheldButton({ onClick }: { onClick: () => void }) {
       variant="outline"
       size="sm"
       onClick={onClick}
+      data-cuelume-open
       aria-label={on ? `Handheld connected: ${link.handheld.info.name}` : "Handheld"}
       className={HEADER_PILL}
     >

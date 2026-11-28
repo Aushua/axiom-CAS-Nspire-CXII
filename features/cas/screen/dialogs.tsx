@@ -18,6 +18,7 @@ import { useWebHaptics } from "@/src/hooks/use-web-haptics";
 import { useInstall } from "@/src/install";
 import { cn } from "@/shared/lib/utils";
 import { EASE_OUT } from "@/lib/ease";
+import { cue } from "../sound";
 import type { EngineProgress, EngineStatus } from "../engine/client";
 import { CheckBox } from "../menus/wizard";
 import { download, screenPng } from "./capture";
@@ -89,9 +90,11 @@ export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: 
       const blob = await take();
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       haptic("success");
+      cue("success");
       setCopied("success");
     } catch {
       haptic("error");
+      cue("error");
       setCopied("error");
     }
   };
@@ -103,6 +106,7 @@ export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: 
       report(0.9);
       download(png, `cas-${label}-${stamp}.png`);
       haptic("success");
+      cue("success");
     } catch (e) {
       // The button only falls back to Download, so the reason is said here.
       haptic("error");
@@ -120,6 +124,9 @@ export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: 
         successText="Copied"
         errorText="Couldn't copy"
         className={BAR_BUTTON}
+        // A soft tap as it's pressed; success or error once the image is (or isn't) on the clipboard.
+        data-cuelume-tap
+        data-cuelume-emphasis="subtle"
         onClick={() => void copy()}
       >
         Copy image
@@ -128,13 +135,17 @@ export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: 
         onDownload={save}
         labels={{ download: "Download PNG", downloading: "Saving", downloaded: "Saved" }}
         className={BAR_BUTTON}
+        data-cuelume-tap
+        data-cuelume-emphasis="subtle"
       />
       {/* beUI's delete button is a bare bin, so its name shows on hover too. */}
       <Tooltip content="Clear all" side="top">
-      <span className="ml-auto">
+      {/* Each step taps (open, cancel, confirm); the confirm then closes everything, heavily. */}
+      <span className="ml-auto" data-cuelume-tap>
       <DeleteButton
         onDelete={() => {
           haptic("warning");
+          cue("close", { emphasis: "strong" });
           onClear();
         }}
         labels={{ delete: "Clear all", confirm: "Clear every page and variable", cancel: "Keep them", deleting: "Clearing", deleted: "Cleared" }}

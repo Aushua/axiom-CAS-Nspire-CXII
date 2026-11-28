@@ -104,6 +104,7 @@ The `@/` import alias is the repo root (`vite.config.ts`, `tsconfig.json`).
 | `graphs/definitions.ts` | A Graphs page's curves as engine definitions (`pageDefinitions`). |
 | `keypad/keypad.tsx` | The on-screen keypad (our own drawing). |
 | `a11y.ts` | What screen readers hear. |
+| `sound.ts` | Interaction sounds (cuelume, Bubble theme): `cue(name)`; success, error and warning toasts sound by themselves. Handheld Setup's Sounds turns them off. |
 
 ### Menus and dialogs: `menus/`
 
