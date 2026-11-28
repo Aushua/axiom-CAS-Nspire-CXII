@@ -134,6 +134,8 @@ export function ScreenBar({ screen, label, onClear, haptics = true, children }: 
       <DownloadButton
         onDownload={save}
         labels={{ download: "Download PNG", downloading: "Saving", downloaded: "Saved" }}
+        // Its label's width (and "Saving 100%"), like the buttons beside it.
+        width={148}
         className={BAR_BUTTON}
         data-cuelume-tap
         data-cuelume-emphasis="subtle"

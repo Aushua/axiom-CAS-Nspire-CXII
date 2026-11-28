@@ -45,6 +45,8 @@ export interface DownloadButtonProps
   labels?: Partial<DownloadButtonMessages>;
   /** Play a tap on start and a success chime when done. Off by default; a `SoundProvider` can mute it app-wide. */
   sound?: boolean;
+  /** Axiom: the pill's width in px, to sit with shorter buttons. Default: 192 */
+  width?: number;
 }
 
 // The pill, and the round badge it folds into when the download is done.
@@ -78,6 +80,7 @@ export function DownloadButton({
   onDownload,
   labels,
   sound = false,
+  width = WIDE,
   className,
   onClick,
   ...rest
@@ -219,7 +222,7 @@ export function DownloadButton({
         whileTap={reduce || phase !== "idle" ? undefined : { scale: 0.96 }}
         initial={false}
         // Folds into a round badge when done, and opens back out after.
-        animate={{ width: done ? ROUND : WIDE }}
+        animate={{ width: done ? ROUND : width }}
         transition={{ width: reduce ? instant : SPRING_SWAP, scale: SPRING_PRESS }}
         onClick={(event) => {
           onClick?.(event);
