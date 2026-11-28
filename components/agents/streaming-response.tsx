@@ -194,6 +194,7 @@ export function StreamingResponse({
       <AnimatePresence initial={false}>
         {shouldShowActions ? (
           <motion.div
+            key="actions"
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
@@ -288,6 +289,9 @@ export function StreamingResponse({
               </AgentDisclosure>
             ) : null}
           </motion.div>
+        ) : streaming && showActions ? (
+          // Axiom: the actions' row is held (empty) while the reply streams, so it doesn't push what's below down as it ends.
+          <div key="held" aria-hidden className="mt-3 h-7" />
         ) : null}
       </AnimatePresence>
     </div>

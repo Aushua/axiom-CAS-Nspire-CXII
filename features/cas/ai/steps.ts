@@ -49,3 +49,50 @@ export function moves(steps: Group[]): Move[] {
   }
   return out;
 }
+
+/** A document the agent worked on in a chat, for AI mode's calculator cards. */
+export type DocCard = {
+  /** Which document: "open" for the one open when the chat began, otherwise the call that started or opened it. */
+  doc: string;
+  /** The reply its card goes under: the latest one that changed it. */
+  at: string;
+  /** Its name, when a call gave one (new_document's name, open_document's file). */
+  name?: string;
+};
+
+/** Calls that put a different document on the calculator. */
+const SWITCHES = new Set(["new_document", "open_document", "close_document"]);
+
+/**
+ * Where AI mode's calculator cards go: one per document the agent changed, under the latest reply that
+ * changed it, so a card stays with its reply when the chat moves on (a question answered without touching
+ * the calculator, another document), and moves on only when a later reply works on the same document again.
+ * A change counts from when it runs (its input is in), so the card moves as the work starts; a call that
+ * puts another document up counts once it has, since one that fails (unsaved changes, say) leaves the
+ * calculator as it was; a failed call changed nothing. looking: the tools that only look. current: the document on the calculator now.
+ */
+export function docCards(messages: CalcMessage[], looking: Set<string>): { cards: DocCard[]; current: string } {
+  let current = "open";
+  const cards = new Map<string, DocCard>();
+  const names = new Map<string, string>();
+  for (const m of messages) {
+    if (m.role !== "assistant") continue;
+    for (const p of m.parts) {
+      if (!isToolUIPart(p) || (p.state !== "input-available" && p.state !== "output-available")) continue;
+      const name = getToolName(p);
+      if (SWITCHES.has(name) && p.state !== "output-available") continue;
+      const input = (p.input ?? {}) as { name?: unknown; path?: unknown };
+      if (SWITCHES.has(name)) {
+        // With the reply's id too: some services number calls afresh in each reply (call_0, call_1 …).
+        current = `${m.id}/${p.toolCallId}`;
+        const given = name === "new_document" ? input.name : name === "open_document" ? String(input.path ?? "").split("/").pop() : undefined;
+        if (typeof given === "string" && given) names.set(current, given.replace(/\.tns$/i, ""));
+        if (name === "close_document") continue;
+      }
+      if (looking.has(name)) continue;
+      cards.delete(current);
+      cards.set(current, { doc: current, at: m.id, name: names.get(current) });
+    }
+  }
+  return { cards: [...cards.values()], current };
+}

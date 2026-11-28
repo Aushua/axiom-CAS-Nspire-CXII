@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { groups, moves, type Part } from "./steps";
+import type { CalcMessage } from "./agent";
+import { docCards, groups, moves, type Part } from "./steps";
 
 let n = 0;
 const tool = (name: string): Part => ({ type: `tool-${name}`, toolCallId: `${name}-${n++}`, state: "output-available", input: {}, output: "ok" }) as Part;
@@ -28,5 +29,46 @@ describe("moves", () => {
       ["new_document", "text"],
       ["add_page", "plot_function"],
     ]);
+  });
+});
+
+describe("docCards", () => {
+  const reply = (id: string, ...parts: Part[]) => ({ id, role: "assistant", parts }) as CalcMessage;
+  const ask = (id: string) => ({ id, role: "user", parts: [{ type: "text", text: "?" }] }) as CalcMessage;
+  const doc = (name: string, input: object): Part => ({ ...tool(name), input }) as Part;
+  const looking = new Set(["read_page", "look_at_screen"]);
+  const at = (ms: CalcMessage[]) => docCards(ms, looking).cards.map((c) => `${c.at}:${c.name ?? c.doc}`);
+
+  it("keeps a card with the reply that worked on it when the next reply doesn't", () => {
+    const ms = [ask("u1"), reply("a1", doc("new_document", { name: "Turning points" }), tool("calculate")), ask("u2"), reply("a2", tool("read_page"), say("x = 1"))];
+    expect(at(ms)).toEqual(["a1:Turning points"]);
+  });
+  it("moves it on when a later reply changes the same document", () => {
+    const ms = [ask("u1"), reply("a1", doc("new_document", { name: "Turning points" }), tool("calculate")), ask("u2"), reply("a2", tool("plot_function"))];
+    expect(at(ms)).toEqual(["a2:Turning points"]);
+  });
+  it("gives a new document its own card, leaving the first where it was", () => {
+    const ms = [
+      ask("u1"),
+      reply("a1", doc("new_document", { name: "Turning points" }), tool("calculate")),
+      ask("u2"),
+      reply("a2", doc("open_document", { path: "Methods/SAC 2.tns" }), tool("calculate")),
+    ];
+    const { cards, current } = docCards(ms, looking);
+    expect(cards.map((c) => `${c.at}:${c.name}`)).toEqual(["a1:Turning points", "a2:SAC 2"]);
+    expect(current).toBe(cards[1]!.doc);
+  });
+  it("starts a new document's card only once the document is up", () => {
+    const running = { ...doc("new_document", { name: "B" }), state: "input-available" } as Part;
+    const failed = { ...doc("new_document", { name: "B" }), state: "output-error", errorText: "unsaved" } as Part;
+    const first = [ask("u1"), reply("a1", doc("new_document", { name: "A" }), tool("calculate")), ask("u2")];
+    expect(at([...first, reply("a2", running)])).toEqual(["a1:A"]);
+    // The switch failed, so what follows works on A: its card moves on, and no card for B.
+    expect(at([...first, reply("a2", failed, tool("calculate"))])).toEqual(["a2:A"]);
+  });
+  it("doesn't move it for a call that failed", () => {
+    const failed = { ...tool("calculate"), state: "output-error", errorText: "bad" } as Part;
+    const ms = [ask("u1"), reply("a1", doc("new_document", { name: "A" }), tool("calculate")), ask("u2"), reply("a2", failed)];
+    expect(at(ms)).toEqual(["a1:A"]);
   });
 });

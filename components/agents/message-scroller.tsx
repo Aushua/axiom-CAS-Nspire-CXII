@@ -362,14 +362,21 @@ export function MessageScroller({
     [releaseAfterScroll],
   );
 
+  // Axiom: following stops only when the view moved up (the reader scrolling away). Content that grew before a
+  // scroll event arrived, or a view clamped as content shrank, isn't the reader leaving; and any scroll that ends at
+  // the newest line, by the reader or by code, starts following again.
+  const lastTopRef = useRef(0);
   const handleScroll = useCallback(() => {
     const viewport = viewportRef.current;
-    if (!viewport || programmaticScrollRef.current) return;
-
+    if (!viewport) return;
+    const top = viewport.scrollTop;
+    const movedUp = top < lastTopRef.current - 1;
+    lastTopRef.current = top;
     const distance =
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    setFollowing(distance <= followThreshold);
-    updateActiveRailItem();
+    if (distance <= followThreshold) setFollowing(true);
+    else if (movedUp && !programmaticScrollRef.current) setFollowing(false);
+    if (!programmaticScrollRef.current) updateActiveRailItem();
   }, [followThreshold, setFollowing, updateActiveRailItem]);
 
   const leaveLiveEdge = useCallback(() => {

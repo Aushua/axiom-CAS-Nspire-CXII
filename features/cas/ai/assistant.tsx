@@ -118,7 +118,7 @@ import { MODE_IDS, MODES, modeOf, type Mode } from "./modes";
 import { linkPages } from "./page-links";
 import { contextBlock } from "./prompt";
 import { pageContent, stateOf, TOOLS, type AgentHost } from "./tools";
-import { groups, moves, MOVES, type Group, type Move, type Part, type StepItem, type ToolPart } from "./steps";
+import { docCards, groups, moves, MOVES, type Group, type Move, type Part, type StepItem, type ToolPart } from "./steps";
 import { visionKey } from "./vision";
 import { modelContext } from "./webmcp";
 import { ACTIVE_KEY, cleanTitle, deleteThread, fallbackTitle, listThreads, newestFirst, newThread, putThread, type Checkpoint, type Thread } from "./threads";
@@ -255,9 +255,20 @@ function threadStore(config: () => AiConfig, host: () => AgentHost, binding: () 
         onTextOnly: textOnly,
       })),
       sendAutomaticallyWhen: answeredAsk,
-      onFinish: () => {
+      onFinish: ({ message }) => {
         clearTimeout(timer);
         keep(chat, true);
+        // A reply that changed the calculator keeps a picture of the screen as it left it, for its card in AI mode
+        // once the calculator shows another document. It stays in the message's metadata, which the model never sees.
+        if (!message.parts.some((p) => isToolUIPart(p) && p.state === "output-available" && !LOOKING.has(getToolName(p)))) return;
+        void host()
+          .screenshot()
+          .then((data) => {
+            if (!data || cur.chat !== chat) return;
+            chat.messages = chat.messages.map((m) => (m.id === message.id ? { ...m, metadata: { ...m.metadata, screen: `data:image/png;base64,${data}` } } : m));
+            keep(chat, false);
+          })
+          .catch(() => undefined);
       },
     });
     // While it streams it's saved a second after the last change, so a reload picks up where it was.
@@ -647,6 +658,23 @@ function activity(parts: Part[]): string {
   return "Working";
 }
 
+/** A card from earlier in the chat, for a document no longer on the calculator: its screen as its reply left it. */
+function PastCard({ name, screen }: { name?: string; screen: string }) {
+  return (
+    // The live card's frame, bar for bar, so a live card turning into its picture doesn't change the chat's height.
+    <figure className="relative w-full max-w-xl overflow-hidden rounded-2xl bg-border p-px">
+      <div className="overflow-hidden rounded-[15px] bg-card">
+        <figcaption className="flex h-9 items-center gap-2 border-b border-border/60 px-3 text-xs">
+          <CalculatorIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="truncate font-medium">{name ?? "Earlier document"}</span>
+        </figcaption>
+        <img src={screen} alt={`The calculator screen for ${name ?? "an earlier document"}, as this reply left it`} className="block aspect-4/3 w-full" />
+        <div className="flex h-11 items-center border-t px-3 text-xs text-muted-foreground">As this reply left it. The calculator has moved on to another document.</div>
+      </div>
+    </figure>
+  );
+}
+
 /** highlights: how many of the assistant's highlights are on the calculator now. */
 export type DocInfo = { open: boolean; title: string; pages: string[]; dirty: boolean; saved: boolean; highlights?: number };
 
@@ -676,7 +704,8 @@ function CalculatorCard({
   return (
     <motion.div
       key="card"
-      initial={enter ? { opacity: 0, y: 12, scale: 0.98 } : false}
+      // A fade only: it may be moving on from an earlier reply, and anything that travels would nudge the chat.
+      initial={enter ? { opacity: 0 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
       transition={{ type: "spring", duration: 0.5, bounce: 0 }}
@@ -707,7 +736,8 @@ function CalculatorCard({
         </div>
         <div className="relative">
           {/* The calculator's own screen is put in here: seen, never touched. */}
-          <div ref={onSlot} inert className="pointer-events-none select-none" />
+          {/* The screen's shape before the screen is moved in (a frame later), so the card is never briefly short. */}
+          <div ref={onSlot} inert className="pointer-events-none aspect-4/3 select-none" />
           <div aria-hidden className="live-sweep pointer-events-none absolute inset-0" />
         </div>
         <div inert={live} className={cn("flex h-11 items-center justify-end gap-1 border-t px-2 transition-opacity duration-300 ease-out", live && "opacity-40")}>
@@ -810,7 +840,10 @@ function MoveFold({ move, running, current }: { move: Move; running: boolean; cu
  * folds away (rather than jumping) when the next starts; folded to a summary
  * once it's done, so the answer stands on its own.
  */
-function TurnActivity({ steps, running, parts }: { steps: Group[]; running: boolean; parts: Part[] }) {
+function TurnActivity({ steps, running, last, parts }: { steps: Group[]; running: boolean; last: boolean; parts: Part[] }) {
+  // Open while it works and after, while it's the latest reply: folding it then would move the chat as the answer lands.
+  // It folds once the student sends their next message (the chat moves on to that anyway), unless they opened or shut it.
+  const [open, setOpen] = React.useState<boolean>();
   const tools = parts.filter(isToolUIPart);
   const failed = tools.filter((p) => p.state === "output-error").length;
   const thought = parts.some((p) => p.type === "reasoning");
@@ -835,6 +868,9 @@ function TurnActivity({ steps, running, parts }: { steps: Group[]; running: bool
       status={running ? "working" : "complete"}
       activeLabel={activity(parts)}
       summary={summary}
+      open={running || (open ?? last)}
+      onOpenChange={setOpen}
+      collapseOnComplete={false}
       renderWorkingStatus={({ label }) => <WorkingStatus>{label}</WorkingStatus>}
       renderCompletedStatus={({ summary: s }) => (
         <span className={cn("flex min-w-0 items-center gap-2", failed > 0 && "text-destructive")}>
@@ -932,6 +968,7 @@ function AssistantTurn({
   message,
   busy,
   last,
+  latest,
   fresh,
   onRetry,
   onAnswer,
@@ -944,6 +981,8 @@ function AssistantTurn({
   message: CalcMessage;
   busy: boolean;
   last: boolean;
+  /** The last message of the chat: its working stays open; it folds as the student sends the next (in that same frame). */
+  latest: boolean;
   /** Sent while this view was open: it rises in. */
   fresh: boolean;
   onRetry: () => void;
@@ -967,6 +1006,23 @@ function AssistantTurn({
   const steps = all.slice(0, lastStep + 1);
   const answer = all.slice(lastStep + 1).filter((g) => g.kind !== "steps");
   const paused = Boolean(message.metadata?.limit) && !running;
+  // While it runs the reply never gets shorter (text moving into the steps, a step folding): the chat under the
+  // newest line would drop back each time. Set on the element before the frame is painted, and let go at the end.
+  const box = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !running) return;
+    let floor = 0;
+    const ro = new ResizeObserver(() => {
+      floor = Math.max(floor, el.offsetHeight);
+      el.style.minHeight = `${floor}px`;
+    });
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      el.style.minHeight = "";
+    };
+  }, [running]);
   const extra =
     onUndo || onClearHighlights ? (
       <>
@@ -979,9 +1035,10 @@ function AssistantTurn({
       </>
     ) : undefined;
   return (
-    <Message from="assistant" animateIn={fresh}>
+    <Message ref={box} from="assistant" animateIn={fresh}>
       <MessageContent className="gap-3">
-        {steps.length > 0 && <TurnActivity steps={steps} running={running && !answer.length} parts={message.parts} />}
+        {/* Open until the whole turn ends, answer and all, so the chat settles once rather than when the answer starts. */}
+        {steps.length > 0 && <TurnActivity steps={steps} running={running} last={latest} parts={message.parts} />}
         <StreamingResponse
           status={running ? "streaming" : "complete"}
           copyText={reply || undefined}
@@ -1527,6 +1584,7 @@ export function AssistantChat({
   const [draft, setDraft] = React.useState("");
   const [files, setFiles] = React.useState<FileUIPart[]>([]);
   const picker = React.useRef<HTMLInputElement>(null);
+  const viewport = React.useRef<HTMLElement>(null);
   const busy = status === "submitted" || status === "streaming";
   const ready = configured(config);
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
@@ -1542,11 +1600,21 @@ export function AssistantChat({
   if (shown.current?.chat !== chat) shown.current = { chat, ids: new Set(messages.map((m) => m.id)) };
   const opened = shown.current.ids;
 
-  // AI mode's calculator card, always last: live while the agent changes things, otherwise the document as it stands.
-  // Only this chat's own document: a new chat has none until the agent makes or opens one.
-  const card = immersive && info?.open && onLiveSlot && (
-    <CalculatorCard onSlot={onLiveSlot} live={busy && working} status={lastAssistant ? activity(lastAssistant.parts) : "Working"} info={info} doc={doc} />
-  );
+  // AI mode's calculator cards (docCards): one per document the agent changed, under the latest reply that changed it,
+  // so a card stays with its reply as the chat goes on. The document on the calculator now is the live one (the real
+  // screen, lent through onLiveSlot) while it's this chat's own; the others show the picture kept when their reply ended.
+  const places = immersive ? docCards(messages, LOOKING) : null;
+  const liveDoc = info?.open && onLiveSlot ? places?.current : undefined;
+  const live = () =>
+    info && onLiveSlot ? <CalculatorCard key="live" onSlot={onLiveSlot} live={busy && working} status={lastAssistant ? activity(lastAssistant.parts) : "Working"} info={info} doc={doc} /> : null;
+  // A reply that changed two documents has a picture of the second only.
+  const lastAt = new Map(places?.cards.map((c) => [c.at, c.doc]));
+  const cardsAt = (m: CalcMessage) =>
+    places?.cards
+      .filter((c) => c.at === m.id)
+      .map((c) => (c.doc === liveDoc ? live() : lastAt.get(m.id) === c.doc && m.metadata?.screen ? <PastCard key={c.doc} name={c.name} screen={m.metadata.screen} /> : null));
+  // This chat's document with no reply that changed it (a chat from before cards were placed): its card goes last.
+  const card = liveDoc !== undefined && !places?.cards.some((c) => c.doc === liveDoc) ? live() : null;
 
   const send = (text: string) => {
     if (busy || !ready || (!text.trim() && !files.length)) return;
@@ -1566,6 +1634,8 @@ export function AssistantChat({
     const context = contextBlock(state, s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues) : null);
     clearError();
     void sendMessage({ text: text.trim(), files, metadata: { context, ...(mode !== "solve" ? { mode } : {}) } });
+    // Their message comes into view, and the chat follows the reply from there, even if they'd scrolled up.
+    requestAnimationFrame(() => requestAnimationFrame(() => viewport.current?.scrollTo({ top: viewport.current.scrollHeight })));
     setDraft("");
     setFiles([]);
   };
@@ -1615,6 +1685,12 @@ export function AssistantChat({
             busy={busy}
             // AI mode has room for beUI's rail of message previews down the side.
             navigation={immersive ? "rail" : undefined}
+            // Kept at the newest line without a glide: a glide restarted on every change made the chat chase and wobble.
+            smooth={false}
+            viewportRef={viewport}
+            // The scroller keeps the newest line in view itself. The browser's own scroll anchoring would shift the view
+            // when a card moves on from an earlier reply, which reads as the student scrolling away, and following stops.
+            viewportClassName="[overflow-anchor:none]"
             className="h-full"
             contentClassName={cn("flex flex-col gap-6 py-4", immersive ? "mx-auto w-full max-w-3xl px-6 pb-8" : "px-4")}
           >
@@ -1641,11 +1717,12 @@ export function AssistantChat({
                   </MessageContent>
                 </Message>
               ) : (
+                <React.Fragment key={m.id}>
                 <AssistantTurn
-                  key={m.id}
                   message={m}
                   busy={busy}
                   last={m === lastAssistant}
+                  latest={m === messages.at(-1)}
                   fresh={!opened.has(m.id)}
                   onRetry={() => void regenerate({ messageId: m.id })}
                   onAnswer={m === messages.at(-1) ? (toolCallId, output) => void addToolOutput({ tool: "ask_user", toolCallId, output }) : undefined}
@@ -1655,6 +1732,9 @@ export function AssistantChat({
                   pages={pages}
                   onPageLink={doc.openPage}
                 />
+                {/* No exit fade: a card moving on, or turning into its picture, swaps in one frame, so the chat never holds both. */}
+                {cardsAt(m)}
+                </React.Fragment>
               ),
             )}
             <AnimatePresence initial={false}>{card}</AnimatePresence>
