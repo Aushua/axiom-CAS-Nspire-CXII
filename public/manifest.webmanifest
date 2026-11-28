@@ -17,7 +17,7 @@
   "file_handlers": [
     {
       "action": "./",
-      "accept": { "application/x-tns": [".tns"], "text/x-python": [".py"] }
+      "accept": { "application/x-tns": [".tns"], "text/x-python": [".py"], "application/x-axiom": [".axiom"] }
     }
   ],
   "share_target": {
@@ -28,7 +28,7 @@
       "files": [
         {
           "name": "files",
-          "accept": [".tns", ".py", ".zip", "application/x-tns", "text/x-python", "application/zip", "application/octet-stream"]
+          "accept": [".tns", ".py", ".zip", ".axiom", "application/x-tns", "text/x-python", "application/zip", "application/octet-stream"]
         }
       ]
     }

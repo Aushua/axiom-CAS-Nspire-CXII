@@ -64,12 +64,12 @@ export function Legal() {
 
 /**
  * Under the screen: copy or download a picture of it, for worked solutions,
- * and clear everything. The image is 3× the screen's size on the page, so it
+ * `children` (the Share menu), and clear everything. The image is 3× the screen's size on the page, so it
  * stays sharp when printed. Each button answers in itself (beUI): Copy turns
  * to Copied, Download fills as it saves, and Clear all opens into a cross
  * and a tick to confirm, since the document is saved and undo doesn't reach it.
  */
-export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: () => HTMLElement | null; label: string; onClear: () => void; haptics?: boolean }) {
+export function ScreenBar({ screen, label, onClear, haptics = true, children }: { screen: () => HTMLElement | null; label: string; onClear: () => void; haptics?: boolean; children?: ReactNode }) {
   const [copied, setCopied] = useState<ButtonState>("idle");
   const { trigger } = useWebHaptics();
   // Handheld Setup's Haptics: off means none at all, here too.
@@ -138,6 +138,7 @@ export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: 
         data-cuelume-tap
         data-cuelume-emphasis="subtle"
       />
+      {children}
       {/* beUI's delete button is a bare bin, so its name shows on hover too. */}
       <Tooltip content="Clear all" side="top">
       {/* Each step taps (open, cancel, confirm); the confirm then closes everything, heavily. */}
@@ -156,7 +157,7 @@ export function ScreenBar({ screen, label, onClear, haptics = true }: { screen: 
   );
 }
 
-const BAR_BUTTON = "px-4 text-[13px] text-neutral-300 hover:border-border-strong hover:text-foreground";
+export const BAR_BUTTON = "px-4 text-[13px] text-neutral-300 hover:border-border-strong hover:text-foreground";
 
 const ENGINE_TEXT: Record<EngineStatus, string> = {
   loading: "Loading engine",

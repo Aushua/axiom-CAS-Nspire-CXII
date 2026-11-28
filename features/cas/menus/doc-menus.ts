@@ -29,7 +29,6 @@ export const DOC_MENU: Menu = [
     rule(app("Save Document", "fileSave")),
     app("Save As...", "fileSaveAs"),
     rule(app("Download .tns (experimental)", "fileDownload")),
-    app("Copy Share Link", "fileShareLink"),
   ]),
   sub("Edit", [
     { ...app("Undo", "editUndo"), hint: "Ctrl+Z" },
@@ -95,4 +94,7 @@ export const BROWSE_MENU: Menu = [
   rule(sub("Sort", [app("By Name", "browseSortName"), app("By Size", "browseSortSize")])),
   // A TI-Nspire on the USB cable (link/), after the handheld's own items.
   rule(app("Send to Handheld", "browseSendHandheld")),
+  // Axiom's own, last so the items above keep their keys: everything, nothing lost
+  // (.axiom inside), to restore by dropping the zip back on Axiom.
+  rule(app("Back Up Everything (zip)", "browseBackup")),
 ];

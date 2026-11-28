@@ -9,6 +9,7 @@ import { createStore, del, delMany, entries, get, set, setMany } from "idb-keyva
 import { strToU8, zipSync } from "fflate";
 import type { Saved } from "../state/persist";
 import { PTT } from "../state/ptt";
+import { axiomFile, axiomMember } from "./share";
 
 export const ROOT = "My Documents";
 
@@ -167,5 +168,27 @@ export async function exportAll(toTns: (r: FileRecord) => Uint8Array | null): Pr
     const bytes = r.bytes && !r.edited ? r.bytes : toTns(r);
     files[rel] = bytes ?? strToU8(JSON.stringify(r.doc));
   }
+  return zipSync(files);
+}
+
+/**
+ * Everything, with nothing lost, for a backup or a move to another computer:
+ * originals as they were uploaded, and documents made or changed here as
+ * .axiom files (Axiom's own form, files/share.ts), plus `extra` (the
+ * Scratchpad) at the top. `open` is the open document's newest state, saved
+ * or not. Dropped back onto Axiom, the zip restores them (files/upload.ts).
+ */
+export async function backupAll(extra: Record<string, Saved>, open?: { path: string; saved: Saved }): Promise<Uint8Array> {
+  const files: Record<string, Uint8Array> = {};
+  for (const r of await all()) {
+    if (r.type !== "file") continue;
+    const rel = r.path.slice(ROOT.length + 1);
+    const doc = open?.path === r.path ? open.saved : r.doc;
+    if (r.bytes && !r.edited && open?.path !== r.path) files[rel] = r.bytes;
+    else if (doc) files[axiomMember(rel)] = strToU8(axiomFile(doc));
+    else if (r.bytes) files[rel] = r.bytes;
+  }
+  // A saved document can share an extra's name ("Scratchpad"); neither is dropped.
+  for (const [name, saved] of Object.entries(extra)) files[name in files ? name.replace(/(\.axiom)$/, " (2)$1") : name] = strToU8(axiomFile(saved));
   return zipSync(files);
 }

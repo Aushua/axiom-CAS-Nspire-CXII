@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Share, under the screen: one panel for the open document. The link comes
+ * first, as it's what most students want; sending a file is second. Not on
+ * the handheld, so it lives beside the screen rather than in the doc menu.
+ * Nothing is uploaded anywhere: the link carries the document in its
+ * #fragment (files/share.ts), and files are made in the browser. A backup of
+ * everything isn't sharing, so it lives in My Documents' menu instead.
+ */
+import { useState, type ReactNode } from "react";
+import { Download, FileDown, Link, Mail, Share2 } from "lucide-react";
+import { Button } from "@/components/motion/button/base";
+import { CopyButton } from "@/components/motion/copy-button";
+import { Input } from "@/components/motion/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/motion/popover";
+import { useWebHaptics } from "@/src/hooks/use-web-haptics";
+import { cue } from "../sound";
+import type { Saved } from "../state/persist";
+import { AXIOM_EXT, axiomFile, LONG_LINK, shareFragment } from "../files/share";
+import { download } from "./capture";
+
+/** Mail apps cut a mailto: link around here, so a longer one isn't offered by email. */
+const MAIL_LIMIT = 1800;
+
+export function ShareMenu({
+  snapshot,
+  onDownloadTns,
+  say,
+  haptics = true,
+  className,
+}: {
+  snapshot: () => Saved;
+  onDownloadTns: () => void;
+  /** The screen reader's live region. */
+  say: (text: string) => void;
+  haptics?: boolean;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [doc, setDoc] = useState<{ title: string; link: string } | null>(null);
+  const { trigger } = useWebHaptics();
+
+  // Worked out as the panel opens, not on every render: deflating a big document takes a moment.
+  const toggle = (on: boolean) => {
+    setOpen(on);
+    if (!on) return;
+    const s = snapshot();
+    setDoc({ title: s.doc.title, link: `${location.origin}${location.pathname}${shareFragment(s)}` });
+  };
+  const done = (said: string) => {
+    if (haptics) trigger("success");
+    cue("success");
+    say(said);
+  };
+  const share = typeof navigator !== "undefined" && "share" in navigator;
+  const long = doc && doc.link.length > LONG_LINK;
+  const mailable = doc && doc.link.length <= MAIL_LIMIT;
+
+  return (
+    <Popover open={open} onOpenChange={toggle} side="top" align="start" sideOffset={8}>
+      <PopoverTrigger>
+        <Button variant="secondary" className={className} data-cuelume-tap data-cuelume-emphasis="subtle">
+          <Share2 aria-hidden="true" className="size-4" />
+          Share
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="dark w-[min(22rem,calc(100vw-2rem))] p-4 font-sans text-foreground">
+        {doc && (
+          <div className="flex flex-col gap-4">
+            <div>
+              <h2 className="m-0 truncate text-[15px] font-medium">Share “{doc.title}”</h2>
+              <p className="m-0 mt-1 text-[12px] leading-snug text-neutral-400">
+                Anyone with the link opens their own copy. Nothing is uploaded: the document is inside the link.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <Input
+                  readOnly
+                  aria-label="Share link"
+                  value={doc.link}
+                  onFocus={(e) => e.currentTarget.select()}
+                  leftIcon={<Link className="size-3.5" />}
+                  className="min-w-0 flex-1"
+                  classNames={{ input: "text-[12px] text-neutral-400" }}
+                />
+                <CopyButton
+                  value={doc.link}
+                  showLabel
+                  labels={{ copy: "Copy", copied: "Copied" }}
+                  onCopy={() => done("Link copied")}
+                  className="shrink-0 gap-1.5 px-3"
+                />
+              </div>
+              {long && (
+                <p className="m-0 text-[11px] leading-snug text-amber-300/80">
+                  This link is long ({Math.round(doc.link.length / 1000)} KB), so some apps may cut it short. If it won't open, send a file instead.
+                </p>
+              )}
+              {(share || mailable) && (
+                <div className="flex gap-2">
+                  {share && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="gap-1.5 text-neutral-300"
+                      onClick={() =>
+                        void navigator.share({ title: doc.title, url: doc.link }).then(
+                          () => setOpen(false),
+                          // Closing the share sheet isn't a failure.
+                          (err: Error) => err.name !== "AbortError" && say("Couldn't open the share sheet"),
+                        )
+                      }
+                    >
+                      <Share2 className="size-4" />
+                      Send with…
+                    </Button>
+                  )}
+                  {mailable && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="gap-1.5 text-neutral-300"
+                      onClick={() => {
+                        const a = document.createElement("a");
+                        a.href = `mailto:?subject=${encodeURIComponent(doc.title)}&body=${encodeURIComponent(`${doc.title} in Axiom:\n${doc.link}`)}`;
+                        a.click();
+                      }}
+                    >
+                      <Mail className="size-4" />
+                      Email
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-border pt-3">
+              <p className="m-0 mb-2 text-[12px] text-neutral-400">Or send it as a file</p>
+              <div className="grid grid-cols-2 gap-2">
+                <FileTile
+                  icon={<FileDown className="size-4" />}
+                  title="Axiom file"
+                  note="Keeps everything"
+                  onClick={() => {
+                    download(new Blob([axiomFile(snapshot())], { type: "application/json" }), `${doc.title}${AXIOM_EXT}`);
+                    done("Axiom file downloaded");
+                    setOpen(false);
+                  }}
+                />
+                <FileTile
+                  icon={<Download className="size-4" />}
+                  title=".tns file"
+                  note="For TI's software (experimental)"
+                  onClick={() => {
+                    onDownloadTns();
+                    setOpen(false);
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function FileTile({ icon, title, note, onClick }: { icon: ReactNode; title: string; note: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex cursor-pointer flex-col items-start gap-1 rounded-xl border border-border px-3 py-2.5 text-left transition-colors duration-150 hover:border-border-strong hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+    >
+      <span className="flex items-center gap-1.5 text-[13px] text-neutral-200">
+        {icon}
+        {title}
+      </span>
+      <span className="text-[11px] leading-snug text-neutral-500">{note}</span>
+    </button>
+  );
+}

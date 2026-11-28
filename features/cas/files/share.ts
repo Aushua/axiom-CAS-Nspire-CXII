@@ -37,8 +37,7 @@ export const isShareFragment = (hash: string) => hash.startsWith(PREFIX);
 
 /**
  * The document in a #doc= fragment, or null when it isn't one or can't be
- * read (cut short, say). Only the document's shape is checked: what's in it
- * is the student's to open, as an uploaded file is.
+ * read (cut short, say).
  */
 export function readShareFragment(hash: string): Saved | null {
   if (!isShareFragment(hash)) return null;
@@ -46,13 +45,43 @@ export function readShareFragment(hash: string): Saved | null {
   const dot = body.indexOf(".");
   if (dot < 0 || body.slice(0, dot) !== VERSION) return null;
   try {
-    const saved = JSON.parse(strFromU8(inflateSync(fromBase64Url(decodeURIComponent(body.slice(dot + 1)))))) as Saved;
-    const doc = saved?.doc;
-    if (!doc || !Array.isArray(doc.pages) || !doc.pages.length || typeof doc.active !== "number" || !saved.settings) return null;
-    if (doc.active < 0 || doc.active >= doc.pages.length) doc.active = 0;
-    if (typeof doc.title !== "string" || !doc.title) doc.title = "Shared";
-    return { doc, settings: saved.settings, definitions: Array.isArray(saved.definitions) ? saved.definitions.filter((d) => typeof d === "string") : [] };
+    return checkSaved(JSON.parse(strFromU8(inflateSync(fromBase64Url(decodeURIComponent(body.slice(dot + 1)))))));
   } catch {
     return null;
   }
 }
+
+/**
+ * A document from outside (a link, an .axiom file), or null when it isn't one.
+ * Only its shape is checked: what's in it is the student's to open, as an
+ * uploaded file is.
+ */
+export function checkSaved(value: unknown): Saved | null {
+  const saved = value as Saved | null;
+  const doc = saved?.doc;
+  if (!doc || !Array.isArray(doc.pages) || !doc.pages.length || typeof doc.active !== "number" || !saved.settings) return null;
+  if (doc.active < 0 || doc.active >= doc.pages.length) doc.active = 0;
+  if (typeof doc.title !== "string" || !doc.title) doc.title = "Shared";
+  return { doc, settings: saved.settings, definitions: Array.isArray(saved.definitions) ? saved.definitions.filter((d) => typeof d === "string") : [] };
+}
+
+/**
+ * An .axiom file: a document exactly as Axiom keeps it (JSON), so nothing is
+ * lost the way it can be in a .tns (Axiom's .tns writing is experimental).
+ */
+export const AXIOM_EXT = ".axiom";
+export const axiomFile = (saved: Saved) => JSON.stringify(saved);
+export const readAxiom = (text: string): Saved | null => {
+  try {
+    return checkSaved(JSON.parse(text));
+  } catch {
+    return null;
+  }
+};
+/** What an .axiom file is called in My Documents: Quiz.axiom → Quiz.tns, as a document saved here is; Game.py.axiom → Game.py. */
+export const axiomName = (name: string) => {
+  const stem = name.replace(/\.axiom$/i, "");
+  return /\.(tns|py)$/i.test(stem) ? stem : `${stem}.tns`;
+};
+/** The reverse, for a backup: Quiz.tns → Quiz.axiom, Game.py → Game.py.axiom. */
+export const axiomMember = (name: string) => `${name.replace(/\.tns$/i, "")}${AXIOM_EXT}`;

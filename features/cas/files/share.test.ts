@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../engine/evaluate";
 import { newDocument } from "../state/document";
-import { isShareFragment, readShareFragment, shareFragment } from "./share";
+import { axiomFile, axiomMember, axiomName, isShareFragment, readAxiom, readShareFragment, shareFragment } from "./share";
 
 const saved = () => ({ doc: { ...newDocument("calculator", "Homework 3") }, settings: DEFAULT_SETTINGS, definitions: ["a:=5", "f(x):=x^2"] });
 
@@ -25,5 +25,18 @@ describe("share links", () => {
     expect(readShareFragment(hash.slice(0, hash.length - 10))).toBeNull();
     expect(readShareFragment("#doc=2.abc")).toBeNull();
     expect(readShareFragment("#top")).toBeNull();
+  });
+});
+
+describe(".axiom files", () => {
+  it("round-trips an .axiom file and names it as a saved document", () => {
+    const s = saved();
+    expect(readAxiom(axiomFile(s))).toEqual(s);
+    expect(readAxiom("{}")).toBeNull();
+    expect(readAxiom("not json")).toBeNull();
+    expect(axiomName("Quiz.axiom")).toBe("Quiz.tns");
+    expect(axiomName("Game.py.axiom")).toBe("Game.py");
+    expect(axiomName(axiomMember("Unit 1/Quiz.tns"))).toBe("Unit 1/Quiz.tns");
+    expect(axiomName(axiomMember("Game.py"))).toBe("Game.py");
   });
 });

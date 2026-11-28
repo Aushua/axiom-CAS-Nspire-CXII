@@ -92,11 +92,12 @@ import { app as menuApp } from "./menus/types";
 import { BROWSE_START, BrowseScreen, browseKeyPress, targetFolder, visibleRows, type BrowseState } from "./files/browse";
 import { HOME_START, HomeScreen, homeKeyPress, type HomeAction, type HomeSel } from "./files/home";
 import * as files from "./files/store";
-import { addFiles } from "./files/upload";
+import { addFiles, record } from "./files/upload";
 import { classify, decodeTns } from "./tns/decode";
 import { droppedMessage, exportTns } from "./tns/export";
 import { writeToDisk } from "./files/disk";
-import { isShareFragment, LONG_LINK, readShareFragment, shareFragment } from "./files/share";
+import { isShareFragment, readShareFragment } from "./files/share";
+import { ShareMenu } from "./screen/share-menu";
 import { importTns } from "./tns/import";
 import { ListsApp } from "./lists/lists-app";
 import { listsContextMenu, listsMenu, PALETTE as COLOUR_PALETTE, type ListsMenuInfo } from "./lists/lists-menu";
@@ -120,7 +121,7 @@ import type { StatResult } from "./engine/stats";
 import { loadStats } from "./engine/eval-stats";
 import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders";
 import { Screen } from "./screen/screen";
-import { EnginePill, ErrorDialog, LoadingScreen, Legal, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
+import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, Legal, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
 import { AiPanel } from "./ai/ai-panel";
 import { AiMode } from "./ai/ai-mode";
 import { AssistantSettings, useAssistant, type DocActions, type DocBinding } from "./ai/assistant";
@@ -540,6 +541,12 @@ export function CasApp() {
     const { doc: d, settings: st } = current.current;
     return { doc: d, settings: st, definitions: engine.current?.saved ?? [] };
   }, []);
+  // My Documents ▸ Back Up Everything: every document and the Scratchpad, the open one as it is now, saved or not.
+  const backupAll = useCallback(() => {
+    const c = current.current;
+    const scratch = c.isScratch ? snapshot() : load();
+    return files.backupAll(scratch ? { "Scratchpad.axiom": scratch } : {}, !c.isScratch && c.dirty && c.openPath ? { path: c.openPath, saved: snapshot() } : undefined);
+  }, [snapshot]);
   const writeNow = useCallback(async () => {
     const c = current.current;
     if (c.isScratch) {
@@ -3107,13 +3114,6 @@ export function CasApp() {
         download(new Blob([r.bytes as BlobPart]), `${doc.title}.tns`);
         const warn = droppedMessage(r);
         if (warn) toast(warn);
-      } else if (action.id === "fileShareLink") {
-        const link = `${location.origin}${location.pathname}${shareFragment(snapshot())}`;
-        const long = link.length > LONG_LINK ? ` It's long (${Math.round(link.length / 1000)} KB), so some apps may cut it short; download the .tns instead if it won't open.` : "";
-        void navigator.clipboard
-          ?.writeText(link)
-          .then(() => toast.success(`Link copied. Anyone who opens it gets a copy of this document; nothing is uploaded.${long}`))
-          .catch(() => setError("Error: The browser didn't allow writing to the clipboard."));
       } else if (action.id === "handheldSetup")
         setWizard(
           openWizard({
@@ -3205,6 +3205,10 @@ export function CasApp() {
             })
             .catch((err: unknown) => toast.error(`Couldn't export: ${(err as Error).message}`));
         }
+        else if (action.id === "browseBackup")
+          void backupAll()
+            .then((zip) => download(new Blob([zip as BlobPart], { type: "application/zip" }), `Axiom backup ${new Date().toLocaleDateString("en-CA")}.zip`))
+            .catch((err: unknown) => toast.error(`Couldn't make the backup: ${(err as Error).message}`));
         else if (action.id === "browseSendHandheld") {
           if (!r || r.folder) return;
           const h = connectedHandheld();
@@ -3759,7 +3763,7 @@ export function CasApp() {
           });
       } else graphAction(action.id);
     },
-    [prepWizard, addPage, graphAction, pageKey, setCalc, settings, doc, setup, rows, browse, page, newDoc, writeNow, refreshFiles, showStatus, openFile, downloadFile, tnsOf, setLists, recalcLists, runPython, updatePage, startNew, closeDocument, saveDocument, isScratch, refreshLibraries], // eslint-disable-line react-hooks/exhaustive-deps
+    [prepWizard, addPage, graphAction, pageKey, setCalc, settings, doc, setup, rows, browse, page, newDoc, writeNow, refreshFiles, showStatus, openFile, downloadFile, tnsOf, setLists, recalcLists, runPython, updatePage, startNew, closeDocument, saveDocument, isScratch, refreshLibraries, backupAll], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   function askDelete(path: string) {
@@ -5045,6 +5049,14 @@ export function CasApp() {
         return;
       }
       const f = list[0];
+      // A shared .axiom document opens as a copy, under a free name, as a share link does.
+      if (list.length === 1 && f && /\.axiom$/i.test(f.name)) {
+        const rec = record(files.join(files.ROOT, f.name), new Uint8Array(await f.arrayBuffer()));
+        const path = files.join(files.ROOT, await files.freeName(files.ROOT, files.nameOf(rec.path)));
+        await files.put({ ...rec, path });
+        await refreshFiles();
+        return openFile(path);
+      }
       if (list.length !== 1 || !f || !/\.(tns|py)$/i.test(f.name)) return upload(list);
       const bytes = new Uint8Array(await f.arrayBuffer());
       let path = files.join(files.ROOT, f.name);
@@ -6010,7 +6022,18 @@ export function CasApp() {
           label={pageLabel(doc, doc.active)}
           onClear={clearAll}
           haptics={setup.haptics}
-        />
+        >
+          {/* Press-to-Test: nothing goes in or out, as on the handheld. */}
+          {!PTT && (
+            <ShareMenu
+              snapshot={snapshot}
+              onDownloadTns={() => runAction({ kind: "app", id: "fileDownload" })}
+              say={say}
+              haptics={setup.haptics}
+              className={BAR_BUTTON}
+            />
+          )}
+        </ScreenBar>
         <Legal />
       </div>
       <input
@@ -6035,7 +6058,7 @@ export function CasApp() {
         ref={uploadInput}
         type="file"
         multiple
-        accept=".tns,.zip,.py"
+        accept=".tns,.zip,.py,.axiom"
         className="hidden"
         onChange={(e) => {
           void upload(Array.from(e.target.files ?? []));
@@ -6046,7 +6069,7 @@ export function CasApp() {
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs">
           <div className="rounded-3xl border border-white/18 bg-[#181818] px-8 py-6 text-center text-[15px] font-medium text-neutral-200 shadow-[0_4px_24px_-4px_rgba(0,0,0,0.5)]">
             Drop files to add them to My Documents
-            <div className="mt-1 text-[13px] text-neutral-500">.tns documents, .py programs, or a zip of a whole folder</div>
+            <div className="mt-1 text-[13px] text-neutral-500">.tns and .axiom documents, .py programs, or a zip of a whole folder or a backup</div>
           </div>
         </div>
       )}
