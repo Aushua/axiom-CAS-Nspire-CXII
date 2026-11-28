@@ -107,7 +107,9 @@ export function ListsApp({
   const line = cellLine(page);
   return (
     <div className="absolute inset-0 flex flex-col bg-casScreen font-casui text-[calc(4cqw*var(--axiom-text,1))] text-casInk">
-    <div ref={box} onScroll={measure} onWheel={() => (heading.current = null)} className="relative isolate min-h-0 flex-1 overflow-auto scrollbar-thin">
+    {/* Scroll padding the size of the sticky header row and row numbers, so bringing a cell into view
+        never leaves it under them (going back to column A, or up to the formula row, left both hidden). */}
+    <div ref={box} onScroll={measure} onWheel={() => (heading.current = null)} className="relative isolate min-h-0 flex-1 scroll-pt-[6.4cqw] scroll-pl-[8cqw] overflow-auto scrollbar-thin">
       <div className="w-max">
         <div className="sticky top-0 z-10 flex bg-[#e8e8e8]">
           <div className="sticky left-0 z-10 h-[6.4cqw] w-[8cqw] shrink-0 border-b border-r border-casRule bg-[#e8e8e8]" />
