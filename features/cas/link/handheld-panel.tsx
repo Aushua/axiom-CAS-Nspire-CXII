@@ -374,7 +374,8 @@ export function HandheldButton({ onClick }: { onClick: () => void }) {
       className={HEADER_PILL}
     >
       <Usb size={14} aria-hidden />
-      Handheld
+      {/* A phone's header has room for the word on Assistant only. */}
+      <span aria-hidden className="max-sm:hidden">Handheld</span>
       {on && <span aria-hidden className="size-1.5 rounded-full bg-emerald-400" />}
     </Button>
   );

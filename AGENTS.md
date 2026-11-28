@@ -100,6 +100,7 @@ The `@/` import alias is the repo root (`vite.config.ts`, `tsconfig.json`).
 | `screen/screen.tsx` | The 4:3 screen frame and its top bar. All sizes are in `cqw` units, so the screen scales as one piece. |
 | `screen/capture.ts` | PNG screenshots. |
 | `screen/dialogs.tsx` | The bar under the screen, the engine pill, notices, the GPL line and the message, error and slider dialogs. |
+| `screen/settings-panel.tsx` | The page's Settings (the header's gear): Handheld Setup's fields plus volume, keeping My Documents (`navigator.storage.persist`) and the keyboard shortcuts. Changes go through `applySetup` in `cas-app.tsx`. |
 | `state/undo.ts` | Per-page undo stacks: `recordStep` and `undoStep` (pure, tested). |
 | `graphs/definitions.ts` | A Graphs page's curves as engine definitions (`pageDefinitions`). |
 | `keypad/keypad.tsx` | The on-screen keypad (our own drawing). |

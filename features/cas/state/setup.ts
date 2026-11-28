@@ -20,9 +20,11 @@ export type Setup = {
   motion: "System" | "On" | "Off";
   /** Interaction sounds (sound.ts). */
   sounds: boolean;
+  /** Their loudness, 0 to 1: only in the page's Settings, not Handheld Setup. */
+  volume: number;
 };
 
-export const DEFAULT_SETUP: Setup = { text: "Medium", haptics: true, keypad: "ABC", showKeypad: true, start: "Home", motion: "System", sounds: true };
+export const DEFAULT_SETUP: Setup = { text: "Medium", haptics: true, keypad: "ABC", showKeypad: true, start: "Home", motion: "System", sounds: true, volume: 1 };
 
 export const TEXT_SCALE: Record<Setup["text"], number> = { Small: 0.88, Medium: 1, Large: 1.18 };
 
@@ -40,8 +42,11 @@ export function loadSetup(): Setup {
   return { ...DEFAULT_SETUP, ...pref<Partial<Setup>>("setup", {}) };
 }
 
-/** The Handheld Setup wizard's answer, `setup:{text}:{haptics}:{keypad}:{showKeypad}:{start}:{motion}:{sounds}`; anything unknown stays at its default. */
-export function parseSetup(built: string): Setup {
+/**
+ * The Handheld Setup wizard's answer, `setup:{text}:{haptics}:{keypad}:{showKeypad}:{start}:{motion}:{sounds}`;
+ * anything unknown stays at its default, and the volume (not in the wizard) stays as it was.
+ */
+export function parseSetup(built: string, volume = DEFAULT_SETUP.volume): Setup {
   const [text, haptics, keypad, showKeypad, start, motion, sounds] = built.replace(/^setup:/, "").split(":");
   return {
     text: pick(SETUP_OPTIONS.text, text, DEFAULT_SETUP.text),
@@ -51,6 +56,7 @@ export function parseSetup(built: string): Setup {
     start: pick(SETUP_OPTIONS.start, start, DEFAULT_SETUP.start),
     motion: pick(SETUP_OPTIONS.motion, motion, DEFAULT_SETUP.motion),
     sounds: sounds === undefined ? DEFAULT_SETUP.sounds : sounds === "Yes",
+    volume,
   };
 }
 

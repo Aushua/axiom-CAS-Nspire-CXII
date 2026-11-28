@@ -16,12 +16,12 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
-import { Sparkles } from "lucide-react";
+import { Settings2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/motion/button/base";
 import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
-import { cue, setSounds, unlockSounds } from "./sound";
+import { cue, setSounds, setVolume, unlockSounds } from "./sound";
 import { cn } from "@/shared/lib/utils";
 import { textBoxKey } from "./text-box";
 import { historySaid, markSaid, menuSaid, pageSaid, toolSaid, wizardSaid } from "./a11y";
@@ -134,6 +134,7 @@ import { setBlocked } from "./engine/restrict";
 import { PttPill } from "./screen/ptt-pill";
 import { placeImage, shrinkImage } from "./data/image";
 import { HandheldButton, HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
+import { SettingsPanel } from "./screen/settings-panel";
 import { connected as connectedHandheld } from "./link/manager";
 import { baseName as handheldName } from "./link/handheld";
 import { docDefaults, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
@@ -167,11 +168,11 @@ import * as prg from "./program/model";
 
 /**
  * The device's width: the page's column on phones; on wide screens the
- * keypad, the gap, the screen and the body's padding at their largest, the
- * screen as tall as the window leaves room for (--cas-h).
+ * keypad and its gap (--cas-kp), the screen and the body's padding at their
+ * largest, the screen as tall as the window leaves room for (--cas-h).
  */
 const DEVICE_WIDTH =
-  "w-full max-w-136 [--cas-h:calc(100dvh-12.5rem)] lg:max-w-[calc(min(24rem,var(--cas-h)/2.1)+1.25rem+var(--cas-h)*4/3+2.5rem)]";
+  "w-full max-w-136 [--cas-h:calc(100dvh-12.5rem)] [--cas-kp:calc(min(24rem,var(--cas-h)/2.1)+1.25rem)] lg:max-w-[calc(var(--cas-kp)+var(--cas-h)*4/3+2.5rem)]";
 
 /**
  * The last answer on the page, for ans when this visit has none yet (after a
@@ -385,6 +386,21 @@ export function CasApp() {
   const scratchWarned = useRef(false);
   const [setup, setSetupState] = useState<Setup>(loadSetup);
   useEffect(() => setSounds(setup.sounds), [setup.sounds]);
+  useEffect(() => setVolume(setup.volume), [setup.volume]);
+  /** Handheld Setup's answer, or a change in the page's Settings: saved at once. */
+  const applySetup = useCallback((next: Setup) => {
+    // The Enter or click that made the change is a gesture, which some browsers need before they play anything.
+    // Sounds just turned on say so.
+    const wasOn = loadSetup().sounds;
+    if (next.sounds)
+      void unlockSounds().then((ok) => {
+        if (!ok || wasOn) return;
+        setSounds(true);
+        cue("toggle");
+      });
+    setSetupState(next);
+    setPref("setup", next);
+  }, []);
   const [recent, setRecent] = useState<string[]>(() => pref<string[]>("recent", []));
   /** The Page Sorter's chosen page, while it's open. */
   const [sorter, setSorter] = useState<number | null>(null);
@@ -4045,18 +4061,7 @@ export function CasApp() {
         return;
       }
       if (built.startsWith("setup:")) {
-        const next = parseSetup(built);
-        // The Enter that closed Setup is a gesture, which some browsers need before they play anything.
-        // Sounds just turned on say so.
-        const wasOn = loadSetup().sounds;
-        if (next.sounds)
-          void unlockSounds().then((ok) => {
-            if (!ok || wasOn) return;
-            setSounds(true);
-            cue("toggle");
-          });
-        setSetupState(next);
-        setPref("setup", next);
+        applySetup(parseSetup(built, loadSetup().volume));
         return;
       }
       if (built.startsWith("pynew:")) {
@@ -5138,6 +5143,7 @@ export function CasApp() {
   const [aiSettings, setAiSettings] = useState(false);
   /** The connected handheld's documents (link/handheld-panel.tsx). */
   const [handheldOpen, setHandheldOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   /** A document from the handheld: into My Documents/Handheld, linked so Save writes it back. */
   const openFromHandheld = async (devPath: string, bytes: Uint8Array) => {
     const path = files.join(files.join(files.ROOT, "Handheld"), devPath.replace(/^\/+/, ""));
@@ -5535,7 +5541,7 @@ export function CasApp() {
   return (
     <MotionConfig reducedMotion={MOTION[setup.motion]}>
     {/* On a wide window the calculator moves aside for the assistant rather than sitting under it; AI mode puts it away. */}
-    <div className={cn(DEVICE_WIDTH, aiOpen && "ai-open", ai === "immersive" && "hidden")}>
+    <div className={cn(DEVICE_WIDTH, !setup.showKeypad && "[--cas-kp:0px]", aiOpen && "ai-open", ai === "immersive" && "hidden")}>
       <header className="mb-4 flex items-center justify-between gap-3 px-1">
         <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
         <div className="flex items-center gap-2">
@@ -5552,6 +5558,19 @@ export function CasApp() {
             <Sparkles size={14} aria-hidden />
             Assistant
           </Button>}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setSettingsOpen(true)}
+            data-cuelume-open
+            aria-haspopup="dialog"
+            aria-label="Settings"
+            className={HEADER_PILL}
+          >
+            <Settings2 size={14} aria-hidden />
+            {/* A phone's header has no room for the word. */}
+            <span aria-hidden className="max-sm:hidden">Settings</span>
+          </Button>
           <EnginePill ref={enginePill} status={status} hidden={splash} />
         </div>
       </header>
@@ -6032,6 +6051,7 @@ export function CasApp() {
         </div>
       )}
     </div>
+    <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} />
     {!PTT && <HandheldPanel open={handheldOpen} onOpenChange={setHandheldOpen} onOpenDoc={openFromHandheld} onCopyDoc={copyFromHandheld} current={currentOutgoing} />}
     <AiPanel open={aiOpen && !noAssistant} onClose={() => setAi("off")} onImmersive={() => setAi("immersive")} onSettings={() => setAiSettings(true)} assistant={assistant} doc={docActions} info={docInfo} />
     <AnimatePresence>
