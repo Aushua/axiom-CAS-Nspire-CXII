@@ -117,6 +117,7 @@ export function DataStatsApp({
   page,
   giac,
   ready,
+  defined,
   toGiac,
   onAxis,
   onPage,
@@ -130,6 +131,8 @@ export function DataStatsApp({
   page: DataStatsPage;
   giac: Giac | null;
   ready: boolean;
+  /** The problem's variable names, a new set each time a definition changes, so the lists are fetched again then. */
+  defined: ReadonlySet<string>;
   /** A typed expression (TI syntax) as the engine's own. */
   toGiac: (text: string) => string;
   onAxis: (axis: "x" | "y") => void;
@@ -175,7 +178,7 @@ export function DataStatsApp({
     return () => ro.disconnect();
   }, []);
 
-  // The lists' values, fetched afresh when the page's variables change (edits on a Lists page show when this page next opens).
+  // The lists' values, fetched afresh when the page's variables change: an opened document's are replayed after the page shows.
   useEffect(() => {
     if (!giac || !ready) return;
     let cancelled = false;
@@ -201,7 +204,7 @@ export function DataStatsApp({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toGiac changes each render; the bins' text stands for it
-  }, [giac, ready, page.x, page.y, page.xSummary, page.ySummary, page.split, page.binEdges]);
+  }, [giac, ready, defined, page.x, page.y, page.xSummary, page.ySummary, page.split, page.binEdges]);
 
   // Force Numeric / Force Categorical, then which list is plotted: x along, or y up (drawn turned).
   const xv = useMemo(() => (raw.x ? forceValues(raw.x, page.forceX) : null), [raw.x, page.forceX]);

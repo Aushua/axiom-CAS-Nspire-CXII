@@ -4931,7 +4931,7 @@ export function CasApp() {
       case "notes":
         return <NotesApp page={p} apiRef={otherNotes} onChange={none} evaluate={notesEvaluate} />;
       case "datastats":
-        return <DataStatsApp page={p} giac={engine.current?.giac ?? null} ready={ready} toGiac={(text) => translate(parse(text), settings).giac} onAxis={none} onPage={none} onWindow={none} />;
+        return <DataStatsApp page={p} giac={engine.current?.giac ?? null} ready={ready} defined={defined} toGiac={(text) => translate(parse(text), settings).giac} onAxis={none} onPage={none} onWindow={none} />;
       case "geometry":
         return <GeometryApp page={p} onChange={none} onError={none} onAsk={none} />;
       case "python":
@@ -5848,6 +5848,7 @@ export function CasApp() {
                   page={page}
                   giac={engine.current?.giac ?? null}
                   ready={status === "ready" || status === "busy"}
+                  defined={defined}
                   toGiac={(text) => translate(parse(text), settings).giac}
                   onAxis={(axis) => runAction({ kind: "app", id: `dsAxis:${axis}` })}
                   onPage={setData}
