@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/shared/lib/utils";
 import { MathView } from "../math/render";
 import type { Row } from "../math/tree";
@@ -10,6 +10,36 @@ import { cellLine, COLS, displayRow, fillRange, heightOf, letter, rowsUsed, styl
 
 /** Maths two or more lines tall (a fraction, a matrix …) is drawn smaller in a cell so it fits the row; the cell line shows it full size. */
 const tall = (row: Row) => /"t":"(frac|matrix|piecewise|system|integral|bigop|limit|deriv)"/.test(JSON.stringify(row));
+
+/**
+ * A cell's maths, shrunk to fit the cell's width and height so nothing is ever clipped
+ * (a transform, so its own size, which offsetWidth reads, stays the natural one to measure).
+ */
+function Fit({ children, right, className }: { children: ReactNode; right: boolean; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [k, setK] = useState(1);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const cell = el?.parentElement;
+    if (!el || !cell) return;
+    const fit = () => {
+      const s = getComputedStyle(cell);
+      const w = cell.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+      setK(Math.min(1, w / (el.offsetWidth || 1), cell.clientHeight / (el.offsetHeight || 1)));
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    ro.observe(cell);
+    return () => ro.disconnect();
+  }, []);
+  // The right padding is room for an italic last letter's slant, so it counts as width.
+  return (
+    <span ref={ref} style={{ transform: k < 1 ? `scale(${k})` : undefined }} className={cn("shrink-0 pr-[0.15em]", right ? "origin-right" : "origin-left", className)}>
+      {children}
+    </span>
+  );
+}
 
 /**
  * The spreadsheet as the handheld draws it: column letters with the list
@@ -89,9 +119,9 @@ export function ListsApp({
         {text !== null ? (
           <span className="truncate">{text}</span>
         ) : (
-          <span className={cn(tall(editing ? page.edit!.row : displayRow(page, row, col)) && "text-[0.62em]")}>
+          <Fit right={row >= 2} className={cn(tall(editing ? page.edit!.row : displayRow(page, row, col)) && "text-[0.62em]")}>
             {editing ? <MathView row={page.edit!.row} cursor={page.edit!.cursor} className="font-casmath" /> : <MathView row={displayRow(page, row, col)} className="font-casmath" />}
-          </span>
+          </Fit>
         )}
         {flag && (
           <>
