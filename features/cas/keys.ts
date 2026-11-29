@@ -60,7 +60,8 @@ export function keyFromEvent(e: KeyboardEvent | ReactKeyboardEvent): Key | null 
       case "m":
         return e.shiftKey ? { k: "ctxmenu" } : { k: "menu" };
       case "k":
-        return { k: "doc" };
+        // Ctrl+Shift+K is the command palette's (cas-app.tsx), not the doc menu's.
+        return e.shiftKey ? null : { k: "doc" };
       case "i":
         return { k: "insertPage" };
       case "tab":

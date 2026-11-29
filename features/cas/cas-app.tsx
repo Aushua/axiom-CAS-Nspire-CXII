@@ -3,6 +3,7 @@
 "use client";
 
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -16,7 +17,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
-import { Settings2, Sparkles } from "lucide-react";
+import { ChevronRight, Settings2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/motion/button/base";
 import { TextShimmer } from "@/components/motion/text-shimmer";
@@ -75,6 +76,8 @@ import { calculatorContextMenu, calculatorMenu } from "./menus/calculator-menu";
 import { graphsContextMenu, graphsMenu } from "./menus/graphs-menu";
 import { MenuOverlay, menuKeyPress, openMenu, type MenuState } from "./menus/menu";
 import { type Menu, type MenuAction, type MenuItem, type WizardField } from "./menus/types";
+import { paletteCommands } from "./menus/command-list";
+import { CommandPalette, type CommandItem } from "@/components/motion/command-palette";
 import {
   CatalogOverlay,
   catalogKeyPress,
@@ -4416,6 +4419,71 @@ export function CasApp() {
   /** The problem's variables as the var key and the context menus list them (names ending _ are the engine's own). */
   const userVars = useMemo(() => [...defined].filter((n) => !/_$/.test(n)).sort(), [defined]);
 
+  /** What the menu key opens on this page; the command palette lists it too. */
+  const pageMenu = useCallback((): Menu => {
+    if (page?.kind === "lists") {
+      // An unnamed column is a[] (column A), as the handheld writes it in the dialogs.
+      const name = (i: number) => page.cols[i]?.name ?? `${sheet.letter(i).toLowerCase()}[]`;
+      // A command Data pastes starts a cell with =; the formula row and an open edit need none.
+      const prefix = page.edit || page.sel.row < 2 ? "" : "=";
+      // y starts on the next column only when it holds data, and results go in the column after the selected one, as on the handheld.
+      const next = page.cols[page.sel.col + 1];
+      const y = next && (next.formula || next.cells.some((c) => c !== "")) ? name(page.sel.col + 1) : "";
+      const result = page.sel.col + 1 < sheet.COLS ? `${sheet.letter(page.sel.col + 1).toLowerCase()}[]` : "";
+      return listsMenu(name(page.sel.col), y, page.table, prefix, result, listsInfo(page));
+    }
+    if (page?.kind === "datastats") {
+      return dataMenu(page, dataInfo.current);
+    }
+    if (page?.kind === "geometry") {
+      return geometryMenu(page);
+    }
+    if (page?.kind === "notes") {
+      return notesMenu(page);
+    }
+    if (page?.kind === "python" || page?.kind === "pyshell") {
+      return page.kind === "python" ? PYTHON_MENU : SHELL_MENU;
+    }
+    if (page?.kind === "program") {
+      return programMenu({ readOnly: Boolean(page.readOnly), back: prgBack.current !== null });
+    }
+    return page?.kind === "graphs"
+      ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale })
+      : calculatorMenu;
+  }, [page, listsInfo]);
+
+  // The command palette (Ctrl+Shift+K, not on the handheld; Ctrl+K is the doc menu): every menu item and Catalog command, found by typing.
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  const commands = useMemo<CommandItem[]>(
+    () =>
+      commandsOpen && view === "doc"
+        ? paletteCommands(pageMenu(), DOC_MENU).map((c) => ({
+            id: c.id,
+            label: c.label,
+            group: c.group,
+            description: c.syntax ?? (
+              <>
+                {c.path.map((label, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && <ChevronRight aria-hidden className="mx-0.5 inline size-3 align-[-2px]" />}
+                    {label}
+                  </Fragment>
+                ))}
+                <span aria-hidden className="mx-2 inline-block size-[3px] rounded-full bg-current align-middle opacity-50" />
+                <span className="opacity-60">{c.keys}</span>
+              </>
+            ),
+            keywords: c.words,
+            hint: c.hint,
+            onSelect: () => {
+              setMenu(null);
+              runAction(c.action);
+            },
+          }))
+        : [],
+    [commandsOpen, view, pageMenu, runAction],
+  );
+
   const handleKey = useCallback(
     (key: Key) => {
       // A program's finished drawing goes at the next key, as the handheld's does.
@@ -4601,45 +4669,7 @@ export function CasApp() {
         }
       }
       if (key.k === "menu" || key.k === "ctxmenu") {
-        if (page?.kind === "lists") {
-          // An unnamed column is a[] (column A), as the handheld writes it in the dialogs.
-          const name = (i: number) => page.cols[i]?.name ?? `${sheet.letter(i).toLowerCase()}[]`;
-          // A command Data pastes starts a cell with =; the formula row and an open edit need none.
-          const prefix = page.edit || page.sel.row < 2 ? "" : "=";
-          // y starts on the next column only when it holds data, and results go in the column after the selected one, as on the handheld.
-          const next = page.cols[page.sel.col + 1];
-          const y = next && (next.formula || next.cells.some((c) => c !== "")) ? name(page.sel.col + 1) : "";
-          const result = page.sel.col + 1 < sheet.COLS ? `${sheet.letter(page.sel.col + 1).toLowerCase()}[]` : "";
-          setMenu({ items: listsMenu(name(page.sel.col), y, page.table, prefix, result, listsInfo(page)), state: openMenu() });
-          return;
-        }
-        if (page?.kind === "datastats") {
-          setMenu({ items: dataMenu(page, dataInfo.current), state: openMenu() });
-          return;
-        }
-        if (page?.kind === "geometry") {
-          setMenu({ items: geometryMenu(page), state: openMenu() });
-          return;
-        }
-        if (page?.kind === "notes") {
-          setMenu({ items: notesMenu(page), state: openMenu() });
-          return;
-        }
-        if (page?.kind === "python" || page?.kind === "pyshell") {
-          setMenu({ items: page.kind === "python" ? PYTHON_MENU : SHELL_MENU, state: openMenu() });
-          return;
-        }
-        if (page?.kind === "program") {
-          setMenu({ items: programMenu({ readOnly: Boolean(page.readOnly), back: prgBack.current !== null }), state: openMenu() });
-          return;
-        }
-        setMenu({
-          items:
-            page?.kind === "graphs"
-              ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale })
-              : calculatorMenu,
-          state: openMenu(),
-        });
+        setMenu({ items: pageMenu(), state: openMenu() });
         return;
       }
       if (key.k === "doc") {
@@ -4708,6 +4738,7 @@ export function CasApp() {
       menu,
       page,
       pageKey,
+      pageMenu,
       runAction,
       wizardDone,
     ],
@@ -6074,6 +6105,8 @@ export function CasApp() {
         </div>
       )}
     </div>
+    {/* On every screen, so the shortcut never does nothing: off a document it says why the list is empty. */}
+    <CommandPalette items={commands} open={commandsOpen} onOpenChange={setCommandsOpen} shortcut="shift+k" placeholder="Search commands and menus…" emptyMessage={view === "doc" ? undefined : "Open a document to search its commands."} recent="axiom-command-palette" />
     <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} />
     {!PTT && <HandheldPanel open={handheldOpen} onOpenChange={setHandheldOpen} onOpenDoc={openFromHandheld} onCopyDoc={copyFromHandheld} current={currentOutgoing} />}
     <AiPanel open={aiOpen && !noAssistant} onClose={() => setAi("off")} onImmersive={() => setAi("immersive")} onSettings={() => setAiSettings(true)} assistant={assistant} doc={docActions} info={docInfo} />

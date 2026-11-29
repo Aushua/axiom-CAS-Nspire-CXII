@@ -24,6 +24,7 @@ const SHORTCUTS: [string[], string][] = [
   [[CTRL, "M"], "Menu"],
   [[CTRL, "Shift", "M"], "Context menu"],
   [[CTRL, "K"], "Document menu"],
+  [[CTRL, "Shift", "K"], "Command palette"],
   [[CTRL, "I"], "Add a page"],
   [[CTRL, "←"], "Previous page"],
   [[CTRL, "→"], "Next page"],
