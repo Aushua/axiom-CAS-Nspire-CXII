@@ -61,7 +61,7 @@ import { recognise } from "./graphs/mathdraw";
 import { Graph3D, surfaceName } from "./graphs/graph3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { parseTerms, SEQ_TERMS, seqDefinition, seqName, seqTermsCommand } from "./graphs/sequence";
-import { autoScale, fnName, parNames, relName, STANDARD, zoomed, type Mark, type Samples } from "./graphs/model";
+import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, zoomed, type Mark, type Samples } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, type Key } from "./keys";
 import { isReservedName, parse, type Ast } from "./math/ast";
@@ -128,7 +128,7 @@ import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Noti
 import { AiPanel } from "./ai/ai-panel";
 import { AiMode } from "./ai/ai-mode";
 import { AssistantSettings, useAssistant, type DocActions, type DocBinding } from "./ai/assistant";
-import { highlightsSaid, liveHighlights, type Highlight } from "./ai/highlights";
+import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./ai/highlights";
 import { ownsOpenDoc, restoreOf } from "./ai/threads";
 import type { AgentDialog, AgentHost } from "./ai/tools";
 import { registerWebMcp } from "./ai/webmcp";
@@ -1096,6 +1096,8 @@ export function CasApp() {
                 ? {
                     ...pg,
                     functions: [...pg.functions.filter((f) => f.n !== n), { n, text, row }].sort((a, b) => a.n - b.n),
+                    marks: marksAfterEdit(pg, n, text),
+                    selected: undefined,
                   }
                 : pg,
             ),
@@ -1245,6 +1247,8 @@ export function CasApp() {
     return () => clearInterval(t);
   }, [animKey, setGraphs, assign]);
 
+  /** The latest Analyze Graph result, for the assistant's analyze_graph (null: nothing found). */
+  const analyzed = useRef<Mark | null>(null);
   const runGraphEffect = useCallback(
     async (p: GraphsPage, effect: GraphEffect) => {
       const e = engine.current;
@@ -1276,7 +1280,8 @@ export function CasApp() {
         offerSliders([text], ["x"], p);
         setGraphs((g) => {
           const rest = g.functions.filter((f) => f.n !== n);
-          return { ...g, functions: [...rest, { n, text, row }].sort((a, b) => a.n - b.n) };
+          const marks = marksAfterEdit(g, n, text);
+          return { ...g, functions: [...rest, { n, text, row }].sort((a, b) => a.n - b.n), marks, ...(marks !== g.marks ? { selected: undefined } : {}) };
         });
       } else if ("relation" in effect) {
         // rel1: x²+y²=4 becomes rel1_(x,y) = left − right, which the graph
@@ -1508,9 +1513,11 @@ export function CasApp() {
           b,
           other,
         );
+        analyzed.current = mark;
         if (!mark) setError("Error: Nothing found between the bounds");
         else {
-          setGraphs((g) => ({ ...g, marks: [...g.marks, mark] }));
+          // The same feature found again isn't marked twice: its label would print a second time beside the first.
+          setGraphs((g) => (g.marks.some((m) => sameMark(m, mark)) ? g : { ...g, marks: [...g.marks, mark] }));
           say(markSaid(mark));
         }
       }
@@ -3796,6 +3803,8 @@ export function CasApp() {
     });
   }
 
+  /** The folder the next Save As goes to (AgentHost.save's folder); My Documents otherwise. */
+  const saveFolder = useRef(files.ROOT);
   const wizardDone = useCallback(
     (built: string) => {
       const field = (prefix: string) => built.slice(prefix.length).trim();
@@ -3999,10 +4008,13 @@ export function CasApp() {
         return;
       }
       if (built.startsWith("saveas:")) {
+        // The assistant keeping its own work saves into its folder; Save As from the student, into My Documents.
+        const folder = saveFolder.current;
+        saveFolder.current = files.ROOT;
         const name = field("saveas:").replace(/\.tns$/i, "");
         if (badName(name)) return setError("Error: Invalid file name");
         void (async () => {
-          const path = files.join(files.ROOT, await files.freeName(files.ROOT, `${name}.tns`));
+          const path = files.join(folder, await files.freeName(folder, `${name}.tns`));
           const s: Saved = { doc: { ...current.current.doc, title: stem(files.nameOf(path)) }, settings: current.current.settings, definitions: engine.current?.saved ?? [] };
           try {
             await files.put({ path, type: "file", doc: s, size: files.sizeOf(s), modified: Date.now() });
@@ -4249,7 +4261,9 @@ export function CasApp() {
           } catch {
             return setError("Error: Syntax error");
           }
-          updatePage(home.id, (q) => (q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === n ? { ...f, text: expr } : f)) } : q));
+          updatePage(home.id, (q) =>
+            q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === n ? { ...f, text: expr } : f)), marks: marksAfterEdit(q, n, expr), selected: undefined } : q,
+          );
         })();
         return;
       }
@@ -5249,6 +5263,8 @@ export function CasApp() {
       python: { status: py.status, prompt: py.prompt },
       geoValues: geoEnv,
       highlights: liveHighlights(doc, highlights),
+      // A chat gives the document up when it's left, so an owner here is the chat the agent is working in.
+      ownDoc: docOwnerRef.current !== null,
     }),
     key: handleKey,
     keys: handleKeys,
@@ -5262,7 +5278,8 @@ export function CasApp() {
       await newDoc(first, name);
     },
     openFile,
-    save: async (name) => {
+    save: async (name, folder) => {
+      if (folder) saveFolder.current = files.join(files.ROOT, folder);
       if (name) return wizardDone(`saveas:${name}`);
       if (!(await saveDocument())) throw new Error("The browser couldn't save the document (its storage may be full); ask the student to free some space or download it instead.");
     },
@@ -5393,7 +5410,9 @@ export function CasApp() {
     analyzeGraph: async (spec) => {
       const d = latestDoc.current;
       const p = d.pages[d.active];
+      analyzed.current = null;
       if (p?.kind === "graphs") await runGraphEffect(p, { analyze: spec });
+      return analyzed.current;
     },
     select: (t) => {
       const p = latestDoc.current.pages[latestDoc.current.active];
@@ -5560,6 +5579,7 @@ export function CasApp() {
   });
   const pageNames = doc.pages.map((p, i) => `${pageLabel(doc, i)} ${PAGE_APPS[p.kind]}`);
   // The chat is memoised (it lagged every keypress), so what it's given only changes when its fields do.
+  // shortcut: citations are checked against the document when the chat redraws, not on every edit; pass a doc version if one goes stale.
   const infoOpen = ownsOpenDoc(docOwner, assistant.thread.id, view === "doc" || !isScratch);
   const infoTitle = isScratch ? "Scratchpad" : doc.title;
   const infoPages = pageNames.join("\n");
@@ -5579,6 +5599,7 @@ export function CasApp() {
       save: () => docActionsRef.current.save(),
       clearHighlights: () => docActionsRef.current.clearHighlights(),
       openPage: (i) => docActionsRef.current.openPage(i),
+      cite: (i, item) => docActionsRef.current.cite(i, item),
     }),
     [],
   );
@@ -5596,6 +5617,13 @@ export function CasApp() {
     },
     // A page named in a reply ("1.2 Graphs"): that page, on the calculator.
     openPage: (i) => {
+      agentHost.current.selectPage(i);
+      setAi("panel");
+    },
+    cite: (i, item) => {
+      // What the reply cites, ringed as the highlight tool would ("look", not a mistake), on its page beside the chat.
+      const r = item ? resolveHighlights(latestDoc.current, [{ ...item, page: i, tone: "look", note: "Cited in the reply" }]) : null;
+      setHighlights(r && "highlights" in r ? r.highlights : []);
       agentHost.current.selectPage(i);
       setAi("panel");
     },

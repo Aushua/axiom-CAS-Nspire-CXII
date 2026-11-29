@@ -65,20 +65,31 @@ export function fallbackTitle(text: string, max = 40): string {
   return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** A model's title, tidied: its first line, no wrapping quotes or closing stop, six words at most. */
+/**
+ * A model's title, tidied: its first line, no wrapping quotes or closing stop,
+ * six words at most. Signs between words (=, −, +) don't count as words, so
+ * "Pages on y = x³ − x" stays whole, and none is left dangling at the end.
+ */
 export function cleanTitle(raw: string): string {
   const first = raw.trim().split("\n")[0] ?? "";
   // A model that echoes the examples' "question → label" keeps only the label.
   const line = first.includes("→") ? first.slice(first.lastIndexOf("→") + 1) : first;
-  return line
+  const tokens = line
     .trim()
     .replace(/^title:\s*/i, "")
     .replace(/^["'“‘`*]+|["'”’`*]+$/g, "")
     .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 6)
-    .join(" ")
-    .replace(/[.!:;]+$/, "");
+    .filter(Boolean);
+  const kept: string[] = [];
+  let words = 0;
+  for (const t of tokens) {
+    const word = /[\p{L}\p{N}]/u.test(t);
+    if (word && words === 6) break;
+    kept.push(t);
+    if (word) words++;
+  }
+  while (kept.length && !/[\p{L}\p{N})\]}]/u.test(kept.at(-1)!)) kept.pop();
+  return kept.join(" ").replace(/[.!:;]+$/, "");
 }
 
 /**

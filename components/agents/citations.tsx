@@ -38,6 +38,8 @@ export interface CitationItem {
    * child is sized to match the favicon; falsy values fall back to the favicon.
    */
   icon?: ReactNode;
+  /** Axiom: a source that isn't a web page (a spot on the calculator) opens through this; the row is a button. */
+  onSelect?: () => void;
 }
 
 export interface CitationsProps {
@@ -73,6 +75,8 @@ export interface CitationProps {
   label?: string;
   /** Classes merged onto the marker link. */
   className?: string;
+  /** Axiom: also called on a click (the list below still opens to the source's row). */
+  onClick?: () => void;
 }
 
 export interface CitationListProps {
@@ -105,11 +109,13 @@ export function Citation({
   idPrefix,
   label,
   className,
+  onClick,
 }: CitationProps) {
   const t = useMessages("citations", citationsMessages);
   return (
     <a
       href={`#${citationTargetId(idPrefix, citationId)}`}
+      onClick={onClick}
       aria-label={label ?? t("viewCitation", { index })}
       className={cn(
         // A foreground tint, not bg-muted: muted is the bubble colour, so a
@@ -237,6 +243,11 @@ function CitationRow({
     >
       {content}
     </a>
+  ) : citation.onSelect ? (
+    // Axiom: a calculator source opens where it is.
+    <button id={id} type="button" onClick={citation.onSelect} className={cn(className, "w-full text-left")}>
+      {content}
+    </button>
   ) : (
     <div id={id} className={className}>
       {content}

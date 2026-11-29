@@ -155,12 +155,9 @@ export function AgentActivity({
     ? getContentType(items)
     : (initialContentType ?? "mixed");
   const cappedHeight = Math.min(contentHeight, Math.max(0, maxHeight));
-  // Axiom: as tall as its content (beUI held the full maxHeight, leaving a gap under a short list), and while open it
-  // never shrinks: a step folding away, or the work ending, would pull the chat up and down.
-  // Nor when the work ends while it's still open: it gives the height up when it's folded.
-  const tallest = useRef(0);
-  tallest.current = expanded ? Math.max(tallest.current, cappedHeight) : 0;
-  const viewportHeight = expanded ? tallest.current : cappedHeight;
+  // Axiom: as tall as its content (beUI held the full maxHeight, leaving a gap under a short list). It used to never
+  // shrink while open, but a folded step then left an ever-growing gap; the chat's scroller keeps following on a shrink.
+  const viewportHeight = cappedHeight;
   const capped = contentHeight > maxHeight;
   const streamOffset = working
     ? Math.min(0, viewportHeight - contentHeight)

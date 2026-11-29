@@ -23,6 +23,7 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
+  CircleStopIcon,
   CodeIcon,
   CompassIcon,
   CrosshairIcon,
@@ -71,8 +72,9 @@ function Markdown(props: React.ComponentProps<typeof LazyMarkdown>) {
 import { AgentActivity } from "@/components/agents/agent-activity";
 import type { AgentActivityItem } from "@/components/agents/agent-activity/types";
 import { ApprovalCard } from "@/components/agents/approval-card";
+import { Citations } from "@/components/agents/citations";
 import { IconSwap } from "@/components/agents/icon-swap";
-import { ThinkingShimmer } from "@/components/agents/loading-states/thinking-shimmer";
+import { ReasoningText } from "@/components/agents/loading-states/reasoning-text";
 import { AgentDisclosure } from "@/components/agents/agent-disclosure";
 import { Message, MessageBubble, MessageBubbleContent, MessageContent, MessageFooter, MessageScroller } from "@/components/agents/message";
 import { PromptInput, type PromptAction, type PromptCommand, type PromptModel } from "@/components/agents/prompt-input";
@@ -99,6 +101,7 @@ import { TextShimmer } from "@/components/motion/text-shimmer";
 import { Tooltip } from "@/components/motion/tooltip";
 import { cn } from "@/lib/utils";
 import { pref, setPref, type Saved } from "../state/persist";
+import type { CasDocument } from "../state/document";
 import {
   CalcTransport,
   configured,
@@ -124,8 +127,10 @@ import {
   type StepLimit,
 } from "./agent";
 import { isScreenOutput } from "./history";
-import { MODE_IDS, MODES, modeOf, type Mode } from "./modes";
+import { MODE_IDS, MODE_REMINDERS, MODES, modeOf, type Mode } from "./modes";
 import { linkPages } from "./page-links";
+import { citeReply, type Cited } from "./citations";
+import type { HighlightInput } from "./highlights";
 import { contextBlock } from "./prompt";
 import { pageContent, stateOf, TOOLS, type AgentHost } from "./tools";
 import { docCards, groups, moves, MOVES, type Group, type Move, type Part, type StepItem, type ToolPart } from "./steps";
@@ -265,8 +270,10 @@ function threadStore(config: () => AiConfig, host: () => AgentHost, binding: () 
         onTextOnly: textOnly,
       })),
       sendAutomaticallyWhen: answeredAsk,
-      onFinish: ({ message }) => {
+      onFinish: ({ message, isAbort }) => {
         clearTimeout(timer);
+        // Stopped by the student: the reply says so, and the next message's context tells the model.
+        if (isAbort) chat.messages = chat.messages.map((m) => (m.id === message.id ? { ...m, metadata: { ...m.metadata, stopped: true } } : m));
         keep(chat, true);
         // A reply that changed the calculator keeps a picture of the screen as it left it, for its card in AI mode
         // once the calculator shows another document. It stays in the message's metadata, which the model never sees.
@@ -314,6 +321,12 @@ function threadStore(config: () => AiConfig, host: () => AgentHost, binding: () 
   }
   const first = { ...newThread(), ...(active ? { id: active } : {}) };
   cur = { thread: first, chat: make(first) };
+  // Remembered from the start, not only on a switch: otherwise a reload after the first chat opens an empty one.
+  try {
+    window.localStorage.setItem(ACTIVE_KEY, first.id);
+  } catch {
+    // As above.
+  }
 
   return {
     get cur() {
@@ -521,6 +534,19 @@ const TOOL_VERBS: Record<string, [string, string]> = {
 
 /** Tools that only look (and asking the student): the rest change what's on screen, so AI mode shows them live. */
 const LOOKING = new Set([...TOOLS.filter((t) => t.readOnly).map((t) => t.name), "ask_user"]);
+
+/** A cited page's app, as its source row's icon. */
+const CITE_ICONS: Partial<Record<CasDocument["pages"][number]["kind"], React.ComponentType>> = {
+  calculator: CalculatorIcon,
+  graphs: ChartSplineIcon,
+  lists: SheetIcon,
+  datastats: ChartScatterIcon,
+  notes: NotebookPenIcon,
+  geometry: TriangleIcon,
+  python: CodeIcon,
+  pyshell: CodeIcon,
+  program: CodeIcon,
+};
 
 const APP_NAMES: Record<string, string> = { calculator: "Calculator", graphs: "Graphs", geometry: "Geometry", lists: "Lists & Spreadsheet", datastats: "Data & Statistics", notes: "Notes", python: "Python", pyshell: "Python Shell" };
 
@@ -781,12 +807,24 @@ function CalculatorCard({
 
 const textOf = (m: CalcMessage) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n\n");
 
-/** What the agent is doing now, with beUI's spinner and shimmer: the turn's live line and the wait before it starts. */
-function WorkingStatus({ children }: { children: React.ReactNode }) {
+/** Before the first step, while the model reads the question: beUI's reasoning text cycles through these. */
+const WAITING = ["Reading the question", "Looking at the calculator", "Working out the steps"];
+
+/**
+ * What the agent is doing now: beUI's spinner and reasoning text, each new
+ * step's line cascading in letter by letter over the last ("Plotting f1(x)…").
+ * phrases: the line now; several cycle (the wait before the first step).
+ */
+function WorkingStatus({ phrases }: { phrases: string[] }) {
+  // A long subject (a whole calculate list) is cut, as the line has one row.
+  const lines = phrases.map((p) => (p.length > 56 ? `${p.slice(0, 55).trimEnd()}` : p));
   return (
-    <span className="flex min-w-0 items-center gap-2">
-      <Loader size={14} speed={0.8} label="Working" className="shrink-0 text-current" />
-      <ThinkingShimmer className="truncate">{children}</ThinkingShimmer>
+    <span className="flex min-w-0 items-center overflow-hidden">
+      {/* The letters are for the eye: the line is read once, plainly, by the status row around it (beUI's own live region would repeat every phrase). */}
+      <span aria-hidden className="flex min-w-0">
+        <ReasoningText phrases={lines} variant="cascade" interval={2200} indicator={<Loader size={12} speed={0.8} label="" className="text-current" />} className="min-w-0 gap-2" />
+      </span>
+      <span className="sr-only">{lines[0]}</span>
     </span>
   );
 }
@@ -799,6 +837,9 @@ function StepContent({ it, running }: { it: StepItem; running: boolean }) {
   if (isToolUIPart(it.part)) return <ToolCall part={it.part} running={running} />;
   return null;
 }
+
+/** A thought's first sentence, for its one-line row. */
+const gist = (text: string) => text.trim().split(/(?<=[.!?])\s|\n/)[0]!.slice(0, 140);
 
 const stepItem = (it: StepItem, running: boolean): AgentActivityItem => ({ id: it.key, type: "text", content: <StepContent it={it} running={running} /> });
 
@@ -859,7 +900,8 @@ function TurnActivity({ steps, running, last, parts }: { steps: Group[]; running
   // Open while it works and after, while it's the latest reply: folding it then would move the chat as the answer lands.
   // It folds once the student sends their next message (the chat moves on to that anyway), unless they opened or shut it.
   const [open, setOpen] = React.useState<boolean>();
-  const tools = parts.filter(isToolUIPart);
+  // A question to the student isn't work on the calculator: a turn that only asked doesn't count it as a step.
+  const tools = parts.filter(isToolUIPart).filter((p) => getToolName(p) !== "ask_user");
   const failed = tools.filter((p) => p.state === "output-error").length;
   const thought = parts.some((p) => p.type === "reasoning");
   const changed = tools.some((p) => !LOOKING.has(getToolName(p)));
@@ -869,7 +911,16 @@ function TurnActivity({ steps, running, last, parts }: { steps: Group[]; running
   const list = moves(steps);
   const items: AgentActivityItem[] =
     list.length === 1 && !running
-      ? list[0]!.items.map((it) => stepItem(it, running))
+      ? // A thought stays folded to a line even here: written out in full, it reads like part of the reply.
+        list[0]!.items.flatMap((it): AgentActivityItem[] =>
+          // A turn that only thought has the one fold ("Thought") around its thinking, not a second inside it.
+          // Between tools, a thought is beUI's one-line trace: "Thought", and its gist.
+          it.kind === "part" && it.part.type === "reasoning" && tools.length
+            ? it.part.text.trim()
+              ? [{ id: it.key, type: "trace", kind: "thinking", label: "Thought", detail: gist(it.part.text) }]
+              : []
+            : [stepItem(it, running)],
+        )
       : // While it works only the latest move is in view; done, every move is a fold.
         list.flatMap((m, i): AgentActivityItem[] =>
           !running || i === list.length - 1
@@ -883,10 +934,11 @@ function TurnActivity({ steps, running, last, parts }: { steps: Group[]; running
       status={running ? "working" : "complete"}
       activeLabel={activity(parts)}
       summary={summary}
-      open={running || (open ?? last)}
+      // A turn that only thought starts folded: its thinking isn't work the student needs to see.
+      open={running || (open ?? (last && tools.length > 0))}
       onOpenChange={setOpen}
       collapseOnComplete={false}
-      renderWorkingStatus={({ label }) => <WorkingStatus>{label}</WorkingStatus>}
+      renderWorkingStatus={({ label }) => <WorkingStatus phrases={[String(label)]} />}
       renderCompletedStatus={({ summary: s }) => (
         <span className={cn("flex min-w-0 items-center gap-2", failed > 0 && "text-destructive")}>
           <DoneIcon aria-hidden className="size-4 shrink-0" />
@@ -992,6 +1044,8 @@ function AssistantTurn({
   onClearHighlights,
   pages,
   onPageLink,
+  citeDoc,
+  onCite,
 }: {
   message: CalcMessage;
   busy: boolean;
@@ -1012,32 +1066,31 @@ function AssistantTurn({
   /** The chat's open document's pages, which page names in the reply link to. */
   pages?: string[];
   onPageLink?: (i: number) => void;
+  /** The chat's open document, which the reply's citations point into, and what opening one does. */
+  citeDoc?: CasDocument;
+  onCite?: (c: Cited) => void;
 }) {
   const running = busy && last;
-  const reply = textOf(message);
+  const citeId = React.useId();
+  // Copied without its citation markers, which only mean something on screen.
+  const reply = citeReply(textOf(message), undefined).text.trim();
   const all = groups(message.parts);
   // The answer is what follows the last step; everything before it is working.
   const lastStep = all.map((g) => g.kind).lastIndexOf("steps");
   const steps = all.slice(0, lastStep + 1);
   const answer = all.slice(lastStep + 1).filter((g) => g.kind !== "steps");
   const paused = Boolean(message.metadata?.limit) && !running;
-  // While it runs the reply never gets shorter (text moving into the steps, a step folding): the chat under the
-  // newest line would drop back each time. Set on the element before the frame is painted, and let go at the end.
-  const box = React.useRef<HTMLElement>(null);
-  React.useLayoutEffect(() => {
-    const el = box.current;
-    if (!el || !running) return;
-    let floor = 0;
-    const ro = new ResizeObserver(() => {
-      floor = Math.max(floor, el.offsetHeight);
-      el.style.minHeight = `${floor}px`;
-    });
-    ro.observe(el);
-    return () => {
-      ro.disconnect();
-      el.style.minHeight = "";
-    };
-  }, [running]);
+  const stopped = Boolean(message.metadata?.stopped) && !running;
+  // Citations ([cite: 1.1 entry 3]) as numbered markers, numbered across the answer's paragraphs, and their sources.
+  let cited: Cited[] = [];
+  const texts = answer.map((g) => {
+    if (g.kind !== "text") return "";
+    const r = citeReply(g.text, onCite ? citeDoc : undefined, cited);
+    cited = r.cited;
+    return r.text;
+  });
+  const citePrefix = `cite-${citeId.replace(/:/g, "")}`;
+  const cites = onCite ? { prefix: citePrefix, titles: cited.map((c) => c.title), open: (k: number) => cited[k] && onCite(cited[k]) } : undefined;
   const extra =
     onUndo || onClearHighlights ? (
       <>
@@ -1050,7 +1103,7 @@ function AssistantTurn({
       </>
     ) : undefined;
   return (
-    <Message ref={box} from="assistant" animateIn={fresh}>
+    <Message from="assistant" animateIn={fresh}>
       <MessageContent className="gap-3">
         {/* Open until the whole turn ends, answer and all, so the chat settles once rather than when the answer starts. */}
         {steps.length > 0 && <TurnActivity steps={steps} running={running} last={latest} parts={message.parts} />}
@@ -1058,7 +1111,7 @@ function AssistantTurn({
           status={running ? "streaming" : "complete"}
           copyText={reply || undefined}
           // As before: the actions only under a reply (or with Undo or Clear highlights), Retry on the latest.
-          onRetry={last && (reply || extra) ? onRetry : undefined}
+          onRetry={last && (reply || extra || stopped) ? onRetry : undefined}
           actions={extra}
           // Code is beUI's CodeBlock (Markdown), so StreamingResponse's own box for <pre> stands down.
           contentClassName="flex flex-col gap-3 [&_pre]:my-0 [&_pre]:rounded-none [&_pre]:border-0 [&_pre]:bg-transparent [&_pre]:p-0"
@@ -1068,10 +1121,29 @@ function AssistantTurn({
             g.kind === "ask" ? (
               <AskUser key={g.part.toolCallId} part={g.part} onAnswer={onAnswer && !busy ? (a) => onAnswer(g.part.toolCallId, a) : undefined} />
             ) : (
-              <Markdown key={i} streaming={running && g.streaming} onPageLink={pages?.length ? onPageLink : undefined}>
-                {pages?.length ? linkPages(g.text, pages) : g.text}
+              <Markdown key={i} streaming={running && g.streaming} onPageLink={pages?.length ? onPageLink : undefined} cites={cites}>
+                {pages?.length ? linkPages(texts[i]!, pages) : texts[i]!}
               </Markdown>
             ),
+          )}
+          {cited.length > 0 && onCite && (
+            <Citations
+              idPrefix={citePrefix}
+              title="On the calculator"
+              citations={cited.map((c, k) => ({
+                id: `c${k}`,
+                title: c.title,
+                domain: c.detail,
+                icon: React.createElement(CITE_ICONS[c.kind] ?? LayersIcon),
+                onSelect: () => onCite(c),
+              }))}
+            />
+          )}
+          {stopped && (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <CircleStopIcon className="size-3.5 shrink-0" aria-hidden />
+              Stopped. What it did so far is on the calculator.
+            </div>
           )}
           {paused && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">
@@ -1573,7 +1645,15 @@ async function imageFile(file: File): Promise<FileUIPart | null> {
 }
 
 /** openPage: show a page of the chat's document on the calculator (a page name clicked in a reply). */
-export type DocActions = { open: () => void; download: () => void; save: () => void; openPage: (i: number) => void; clearHighlights: () => void };
+export type DocActions = {
+  open: () => void;
+  download: () => void;
+  save: () => void;
+  openPage: (i: number) => void;
+  /** A citation: its page on the calculator (the chat beside it), with what it cites ringed. */
+  cite: (page: number, item?: HighlightInput) => void;
+  clearHighlights: () => void;
+};
 
 // Memoised: the shell re-renders on every calculator key, and redrawing every reply (Markdown, KaTeX) each time lagged it.
 export const AssistantChat = React.memo(function AssistantChat({
@@ -1612,6 +1692,8 @@ export const AssistantChat = React.memo(function AssistantChat({
     !busy && Boolean(info?.open) && Boolean(lastUser) && assistant.thread.checkpoint?.after === lastUser!.id && messages.indexOf(lastAssistant!) > messages.indexOf(lastUser!);
   // Page names in replies link to the chat's document, while it's open.
   const pages = info?.open ? info.pages : undefined;
+  // Citations point into the same document, so they resolve only while it's the one open.
+  const citeDoc = info?.open ? host().snapshot().doc : undefined;
   // The messages a chat already had when it was opened are just shown; only ones sent since rise in.
   const shown = React.useRef<{ chat: Chat<CalcMessage>; ids: Set<string> } | null>(null);
   if (shown.current?.chat !== chat) shown.current = { chat, ids: new Set(messages.map((m) => m.id)) };
@@ -1637,14 +1719,23 @@ export const AssistantChat = React.memo(function AssistantChat({
     if (busy || !ready || (!text.trim() && !files.length)) return;
     const s = host().snapshot();
     const mode = modeOf(config);
-    const note = assistant.takeNote()
+    const undone = assistant.takeNote()
       ? "The student undid your last reply's changes: the calculator is back as it was before that reply (files it saved stay in My Documents)."
       : undefined;
+    const stoppedNote =
+      messages.at(-1)?.role === "assistant" && messages.at(-1)?.metadata?.stopped
+        ? "The student pressed Stop during your last reply, so it ended partway: what it did is on the calculator. Do only what this message asks."
+        : undefined;
+    const note = [undone, stoppedNote].filter(Boolean).join(" ") || undefined;
     const prefs = preferencesOf(config);
+    const base = stateOf(s);
     const state = {
-      ...stateOf(s),
+      ...base,
+      // Whose the open document is, as the message starts (tools' own results leave it out: a document they just made
+      // only becomes the chat's once they return).
+      ...(base.document ? { document: { ...base.document, thisChats: Boolean(s.ownDoc) } } : {}),
       ...(immersive ? { studentView: "AI mode: they see this chat and a live view of the screen while you work, not the calculator itself" } : {}),
-      ...(mode !== "solve" ? { mode } : {}),
+      ...(mode !== "solve" ? { mode, ...(MODE_REMINDERS[mode] ? { modeRule: MODE_REMINDERS[mode] } : {}) } : {}),
       ...(note ? { note } : {}),
       ...(prefs ? { preferences: prefs } : {}),
     };
@@ -1748,6 +1839,8 @@ export const AssistantChat = React.memo(function AssistantChat({
                   onContinue={m === messages.at(-1) && !busy ? () => send("Continue.") : undefined}
                   pages={pages}
                   onPageLink={doc.openPage}
+                  citeDoc={citeDoc}
+                  onCite={citeDoc ? (c) => doc.cite(c.page, c.item) : undefined}
                 />
                 {/* No exit fade: a card moving on, or turning into its picture, swaps in one frame, so the chat never holds both. */}
                 {cardsAt(m)}
@@ -1759,7 +1852,7 @@ export const AssistantChat = React.memo(function AssistantChat({
               <Message from="assistant" animateIn>
                 <MessageContent>
                   <div className="flex h-7 items-center text-sm text-muted-foreground">
-                    <WorkingStatus>Working</WorkingStatus>
+                    <WorkingStatus phrases={WAITING} />
                   </div>
                 </MessageContent>
               </Message>

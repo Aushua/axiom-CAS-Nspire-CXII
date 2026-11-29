@@ -501,9 +501,10 @@ export function ApprovalCard({
                 >
                   <Button
                     size={currentStep === questions.length - 1 ? "sm" : "icon"}
+                    // Axiom: the name it shows (submitLabel), so it's heard and spoken to as what it says.
                     aria-label={
                       currentStep === questions.length - 1
-                        ? t("submit")
+                        ? typeof submitLabel === "string" ? submitLabel : t("submit")
                         : t("nextQuestion")
                     }
                     disabled={busy || !isAnswered(currentAnswer)}

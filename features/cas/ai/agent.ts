@@ -211,7 +211,8 @@ export function errorText(e: unknown): string {
 
 /** context: the calculator's state sent with a student's message; mode: the mode it was sent in; limit: the reply stopped at the step limit (the number; true in older chats, MAX_STEPS). */
 /** screen: a reply that changed the calculator keeps a picture (data URL) of the screen as it left it, for AI mode; never sent to the model. */
-export type CalcMessage = UIMessage<{ context?: string; mode?: Mode; limit?: boolean | number; screen?: string }>;
+/** stopped: the student pressed Stop during the reply. */
+export type CalcMessage = UIMessage<{ context?: string; mode?: Mode; limit?: boolean | number; screen?: string; stopped?: boolean }>;
 
 export const MAX_STEPS = 40;
 /** What the Behaviour settings ask of each reply, sent in the message's context (never the prompt, which stays cached); nothing when all are default. */

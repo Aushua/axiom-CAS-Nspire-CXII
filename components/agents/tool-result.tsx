@@ -245,7 +245,8 @@ export function ToolResult({
     <div
       data-state={status}
       aria-busy={running}
-      className={cn("w-full text-sm", className)}
+      // Axiom: a container, so a narrow row (the side panel, a phone) drops what crowds its title out.
+      className={cn("@container w-full text-sm", className)}
     >
       <button
         id={triggerId}
@@ -274,7 +275,8 @@ export function ToolResult({
               </ActionSwapRollText>
             </span>
           ) : null}
-          <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/55">
+          {/* Axiom: the tool's code name goes first when the row is narrow. */}
+          <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/55 @max-[24rem]:hidden">
             <ActionSwapRollText value={toolKey}>
               {tool}
             </ActionSwapRollText>
@@ -289,7 +291,10 @@ export function ToolResult({
           <IconSwap id={status}>
             <StatusIcon status={status} reduce={reduce} />
           </IconSwap>
-          <ActionSwapRollText value={status}>{statusLabel}</ActionSwapRollText>
+          {/* Axiom: then the status's word (its icon stays; the word is still read out). */}
+          <span className="@max-[20rem]:sr-only">
+            <ActionSwapRollText value={status}>{statusLabel}</ActionSwapRollText>
+          </span>
         </span>
         <motion.span
           aria-hidden="true"

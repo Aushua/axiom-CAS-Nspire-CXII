@@ -54,6 +54,16 @@ export const MODES: Record<Mode, ModeInfo> = {
 
 export const MODE_IDS = Object.keys(MODES) as Mode[];
 
+/**
+ * A line on the mode for each message's context, beside its name: the rule a
+ * model most often lets slip there (the prompt has the full rules, cached).
+ */
+export const MODE_REMINDERS: Partial<Record<Mode, string>> = {
+  exam: "Reply with **On paper** (the lines to write) and **On the CAS** (each command with its menu keys → its result) for each question.",
+  guide: "One step or hint at a time, then wait; don't change the calculator or give the final answer.",
+  check: "Mark the student's work: name the first wrong step, highlight it, and don't redo it.",
+};
+
 /** Never in Exam mode: what a student wouldn't use in an exam, and side checks they can't see. */
 const NOT_IN_EXAM = new Set(["python", "write_notes", "construct_geometry", "evaluate"]);
 

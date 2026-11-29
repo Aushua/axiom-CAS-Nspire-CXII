@@ -13,7 +13,7 @@ import type { Menu, MenuAction, MenuItem } from "../menus/types";
 import { letter } from "../lists/sheet";
 import { pageLabel, type AppKind, type CasDocument, type GeometryPage, type Page } from "../state/document";
 import { addSpec, describe as describeGeometry, remove as removeGeometry, type GeoSpec } from "../geometry/model";
-import type { AnalyzeKind } from "../graphs/model";
+import { sameMark, type AnalyzeKind, type Mark } from "../graphs/model";
 import { runText } from "../notes/model";
 import { badge, highlightsSaid, resolveHighlights, targetSaid, type Highlight, type HighlightInput } from "./highlights";
 import { menuPathOf, outerCommand } from "./menu-paths";
@@ -45,6 +45,8 @@ export type AgentSnapshot = {
   highlights: Highlight[];
   /** The problem's variables that Geometry constructions use (Calculate's "=name", conditions), as numbers. */
   geoValues: Record<string, number>;
+  /** The open document is the current chat's own (the assistant changed it in this chat). */
+  ownDoc?: boolean;
 };
 
 /** What cas-app.tsx lends the tools: its state, read fresh each call, and its own handlers. */
@@ -57,7 +59,8 @@ export type AgentHost = {
   /** name: the document's title (what Save As offers), from docName. */
   newDoc(first: "calculator" | "graphs" | "lists" | "python" | "datastats" | "notes" | "geometry", name?: string): Promise<void>;
   openFile(path: string): Promise<void>;
-  save(name?: string): Promise<void>;
+  /** name: Save As; folder: inside My Documents (the assistant's own work goes in ASSISTANT_FOLDER). */
+  save(name?: string, folder?: string): Promise<void>;
   /** The open document's changes are given up: no Save prompt on leaving it. */
   discard(): void;
   close(): Promise<void>;
@@ -78,7 +81,8 @@ export type AgentHost = {
   /** The calculator screen as a base64 PNG about 960 px wide; null when it isn't laid out (hidden). */
   screenshot(): Promise<string | null>;
   /** Graphs ▸ Analyze Graph on the active Graphs page, between a and b: its mark goes on the graph, as the menu's does. */
-  analyzeGraph(spec: { type: AnalyzeKind; fn: number; other?: number; a: number; b: number }): Promise<void>;
+  /** The mark found (also put on the page, unless it's there already), or null when nothing was found. */
+  analyzeGraph(spec: { type: AnalyzeKind; fn: number; other?: number; a: number; b: number }): Promise<Mark | null>;
   /** Put the assistant's highlights on the calculator (replacing any), or take them off (null). */
   setHighlights(hs: Highlight[] | null): void;
   /** Select on the active page, as a click or the arrows would (for its context menu and Delete); an error, or null. */
@@ -202,6 +206,8 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         relations: (p.relations ?? []).map((r) => ({ name: `rel${r.n}`, expr: r.text })),
         parametrics: (p.parametrics ?? []).map((c) => ({ n: c.n, x: c.x, y: c.y, t: [c.tmin, c.tmax, c.tstep] })),
         differentialEquations: (p.des ?? []).map((d) => ({ n: d.n, [`y${d.y}'`]: d.rhs, ...(d.x0 !== undefined ? { x0: d.x0, y0: d.y0 } : {}) })),
+        ...(p.view === "3d" ? { view: "3D Graphing" } : {}),
+        ...(p.surfaces?.length ? { surfaces: p.surfaces.map((z) => ({ name: `z${z.n}(x,y)`, expr: z.text, ...(z.hidden ? { hidden: true } : {}) })) } : {}),
         scatterPlots: p.scatters ?? [],
         sliders: (p.sliders ?? []).map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max })),
         window: p.window,
@@ -489,20 +495,34 @@ const APPS = ["calculator", "graphs", "lists", "datastats", "notes", "geometry",
 const unsavedArg = {
   type: "string",
   enum: ["save", "discard"],
-  description: "Only if the open document has unsaved changes: what the user chose to do with them. Ask the user; never discard on your own.",
+  description:
+    "Only when a tool said the open document has unsaved changes: what the user chose to do with them. Ask the user; never discard on your own. (This chat's own never-saved documents are kept in My Documents without asking.)",
 };
 
 /** Before the open document is replaced: what the user said to do with its changes. */
-async function leave(h: AgentHost, unsaved: unknown) {
+/** Where a chat keeps the documents it started and moved on from (My Documents/Assistant). */
+export const ASSISTANT_FOLDER = "Assistant";
+
+async function leave(h: AgentHost, unsaved: unknown): Promise<{ kept?: string }> {
   const s = h.snapshot();
-  if (s.scratch || !s.dirty) return;
-  if (unsaved === "discard") return h.discard();
-  if (unsaved === "save") {
-    if (!s.path) throw new Error(`"${s.doc.title}" has never been saved: call save_document with a name first.`);
-    await h.save();
-    return;
+  if (s.scratch || !s.dirty) return {};
+  if (unsaved === "discard") {
+    h.discard();
+    return {};
   }
-  throw new Error(`"${s.doc.title}" has unsaved changes. Ask the user whether to save or discard them, then call again with unsaved.`);
+  // This chat's own work that was never saved is kept rather than asked about: moving on to the next problem (or back
+  // to an earlier one) shouldn't stop the chat for a save-or-discard question, and nothing is lost.
+  const own = s.ownDoc && !s.path && unsaved === undefined;
+  if (unsaved !== "save" && !own) throw new Error(`"${s.doc.title}" has unsaved changes. Ask the user whether to save or discard them, then call again with unsaved.`);
+  if (s.path) {
+    await h.save();
+    return {};
+  }
+  // The chat's own work goes in its own folder, so it doesn't crowd the student's files.
+  await h.save(s.doc.title, own ? ASSISTANT_FOLDER : undefined);
+  const ok = await until(() => Boolean(h.snapshot().path) && !h.snapshot().dirty, 5000);
+  if (!ok) throw new Error(`"${s.doc.title}" couldn't be saved. Ask the user whether to discard it, then call again with unsaved.`);
+  return { kept: `"${s.doc.title}" was saved to My Documents as ${h.snapshot().path}, so it can be opened again; mention this in a clause.` };
 }
 
 const describe = (h: AgentHost) => stateOf(h.snapshot());
@@ -623,7 +643,7 @@ export const TOOLS: AgentTool[] = [
         const where = menuPathOf(outerCommand(text) ?? "");
         out.push(
           e
-            ? { input: e.inputText, output: e.outputText, ...(e.warning ? { warning: e.warning.join(" ") } : {}), ...(where ? { menu: `${where.keys} · ${where.path}` } : {}) }
+            ? { entry: p?.kind === "calculator" ? p.history.length : undefined, input: e.inputText, output: e.outputText, ...(e.warning ? { warning: e.warning.join(" ") } : {}), ...(where ? { menu: `${where.keys} · ${where.path}` } : {}) }
             : { input: text, error: "No result (timed out)" },
         );
       }
@@ -634,7 +654,7 @@ export const TOOLS: AgentTool[] = [
     name: "plot_function",
     title: "Graph a function",
     description:
-      "On the active Graphs page, enter f(x) in the entry line and press Enter, as the student would: it's plotted and defined as f1, f2… for the problem. Give n to replace that function.",
+      "On the active Graphs page, enter f(x) in the entry line and press Enter, as the student would: it's plotted and defined as f1, f2… for the problem. Give n to replace that function (the points and areas marked on its old curve are removed).",
     inputSchema: {
       type: "object",
       properties: {
@@ -716,20 +736,18 @@ export const TOOLS: AgentTool[] = [
         if (other === fn) throw new Error("other must be a different function from fn.");
         if (!shown.some((x) => x.n === other)) throw new Error(`f${other}(x) isn't shown on this page (shown: ${list}).`);
       }
-      const before = p.marks.length;
-      await h.analyzeGraph({ type: kind, fn, ...(other !== undefined ? { other } : {}), a: lo, b: hi });
+      const mark = await h.analyzeGraph({ type: kind, fn, ...(other !== undefined ? { other } : {}), a: lo, b: hi });
+      // Nothing found shows the handheld's error; something found is on the page once it has drawn.
       await until(() => {
         const q = active(h);
-        return Boolean(h.snapshot().dialog) || (q?.kind === "graphs" && q.marks.length > before);
-      }, 15000);
+        return mark ? q?.kind === "graphs" && q.marks.some((m) => sameMark(m, mark)) : Boolean(h.snapshot().dialog);
+      }, 5000);
       const s = h.snapshot();
       if (s.dialog?.kind === "error") {
         const msg = (s.dialog.lines?.join(" ") ?? "Nothing found").replace(/^Error:\s*/, "");
         h.key({ k: "esc" });
         throw new Error(`${msg}. Check the bounds take in the feature (read_page or look_at_screen), then try again.`);
       }
-      const q = active(h);
-      const mark = q?.kind === "graphs" && q.marks.length > before ? q.marks[q.marks.length - 1] : undefined;
       if (!mark) throw new Error("No result came back; try again.");
       const between = { lower: lo, upper: hi };
       if (mark.kind === "line" || mark.kind === "value") throw new Error("No result came back; try again.");
@@ -1055,10 +1073,10 @@ export const TOOLS: AgentTool[] = [
       required: ["first_page", "name"],
     },
     run: async (a, h) => {
-      await leave(h, a.unsaved);
+      const kept = await leave(h, a.unsaved);
       await h.newDoc(a.first_page as (typeof APPS)[number], docName(a.name));
       await settle(h);
-      return describe(h);
+      return { ...kept, ...describe(h) };
     },
   },
   {
@@ -1094,12 +1112,15 @@ export const TOOLS: AgentTool[] = [
     description: "Open a file from My Documents by its path (from list_documents).",
     inputSchema: { type: "object", properties: { path: { type: "string" }, unsaved: unsavedArg }, required: ["path"] },
     run: async (a, h) => {
-      await leave(h, a.unsaved);
+      // The document that's open already: nothing to leave or open (its unsaved changes are the work in progress).
+      const now = h.snapshot();
+      if (now.view === "doc" && !now.scratch && now.path === String(a.path)) return { alreadyOpen: true, ...describe(h) };
+      const kept = await leave(h, a.unsaved);
       await h.openFile(String(a.path));
       await settle(h);
       const s = h.snapshot();
-      if (s.dialog) return { dialog: s.dialog };
-      return describe(h);
+      if (s.dialog) return { ...kept, dialog: s.dialog };
+      return { ...kept, ...describe(h) };
     },
   },
   {
@@ -1108,10 +1129,10 @@ export const TOOLS: AgentTool[] = [
     description: "Close the open document and go to the Home screen.",
     inputSchema: { type: "object", properties: { unsaved: unsavedArg } },
     run: async (a, h) => {
-      await leave(h, a.unsaved);
+      const kept = await leave(h, a.unsaved);
       await h.close();
       await settle(h);
-      return describe(h);
+      return { ...kept, ...describe(h) };
     },
   },
   {
@@ -1283,7 +1304,17 @@ export const TOOLS: AgentTool[] = [
 export type ToolRun = { ok: boolean; text: string; image?: ToolImage };
 
 /** Run a tool by name; errors come back as text, for the model to read and recover from. */
-export async function runTool(name: string, args: Record<string, unknown>, host: AgentHost): Promise<ToolRun> {
+// One calculator: tools run one after another, in the order they're called. A model that calls several at once
+// (parallel tool calls) would otherwise have them press keys over each other and read each other's results.
+let queue: Promise<unknown> = Promise.resolve();
+
+export function runTool(name: string, args: Record<string, unknown>, host: AgentHost): Promise<ToolRun> {
+  const run = queue.then(() => runOne(name, args, host));
+  queue = run;
+  return run;
+}
+
+async function runOne(name: string, args: Record<string, unknown>, host: AgentHost): Promise<ToolRun> {
   const t = TOOLS.find((x) => x.name === name);
   if (!t) return { ok: false, text: `Error: no tool ${name}` };
   try {

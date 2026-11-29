@@ -27,6 +27,9 @@ describe("thread titles", () => {
     expect(cleanTitle("Title: one two three four five six seven")).toBe("one two three four five six");
     expect(cleanTitle("What's the derivative\nmore")).toBe("What's the derivative");
     expect(cleanTitle("What is the turning point of x^2? → Turning point of x²")).toBe("Turning point of x²");
+    // Signs aren't words, and none is left hanging at the end.
+    expect(cleanTitle("Pages on y = x³ − x")).toBe("Pages on y = x³ − x");
+    expect(cleanTitle("Area between y = x² and y = 2x − 1")).toBe("Area between y = x² and y");
   });
 });
 
