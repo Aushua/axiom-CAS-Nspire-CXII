@@ -2155,7 +2155,7 @@ export function CasApp() {
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A shared link (#doc=…, files/share.ts) opens its document as a new, unsaved one:
+  // A shared link (#=…, files/share.ts) opens its document as a new, unsaved one:
   // on start-up once the Scratchpad has loaded, and when a link is opened in a tab that's already here.
   const openShared = useCallback(
     async (hash: string) => {

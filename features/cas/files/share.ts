@@ -1,16 +1,75 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Share by link: the whole document, compressed, in the link's #fragment
- * (#doc=1.…). Browsers never send the fragment to the server, so the
- * document goes from one student's browser to another's without being
- * uploaded anywhere: the link is the file.
+ * (#=…). Browsers never send the fragment to the server, so the document
+ * goes from one student's browser to another's without being uploaded
+ * anywhere: the link is the file.
+ *
+ * There's no server to keep the document and hand out a short code for it,
+ * so everything goes into making the document itself small: `pack` writes
+ * typed maths as text rather than an object per character and drops
+ * definitions that later ones replace, and deflate compresses against
+ * DICTIONARY, the JSON documents keep repeating, which then costs a few
+ * bytes instead of hundreds.
  */
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
+import { addDefinition } from "../engine/client";
 import type { Saved } from "../state/persist";
+import { DICTIONARY } from "./share-dictionary";
 
-const PREFIX = "#doc=";
-/** The format's version, so links made now still open after it changes. */
-const VERSION = "1";
+/** Also the format's version: a new format takes a new prefix, and the old one is still read. */
+const PREFIX = "#=";
+
+/** What marks a string in an array as a string, rather than a run of typed characters. */
+const STR = "'";
+type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
+const isCh = (v: Json): v is { t: "ch"; c: string } =>
+  typeof v === "object" && v !== null && !Array.isArray(v) && v.t === "ch" && typeof v.c === "string" && Object.keys(v).length === 2 && Array.from(v.c).length === 1;
+
+/**
+ * The document with each run of typed characters ({t:"ch",c:"x"} …) in an
+ * array as one string: "solve(" in place of six objects. A string that was
+ * already there starts with STR, so `unpack` can tell them apart. A history
+ * entry's input and output go altogether when they're just their text typed.
+ */
+export function pack(v: Json): Json {
+  if (Array.isArray(v)) {
+    const out: Json[] = [];
+    let run = "";
+    for (const x of v) {
+      // A run can't start with STR, or it would read back as a string: that character stays an object.
+      if (isCh(x) && (run || x.c !== STR)) run += x.c;
+      else {
+        if (run) out.push(run), (run = "");
+        out.push(typeof x === "string" ? STR + x : pack(x));
+      }
+    }
+    if (run) out.push(run);
+    return out;
+  }
+  if (v && typeof v === "object") {
+    const out = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, pack(x)]));
+    for (const k of TYPED) if (typeof v[`${k}Text`] === "string" && JSON.stringify(out[k]) === JSON.stringify(v[`${k}Text`] ? [v[`${k}Text`]] : [])) delete out[k];
+    return out;
+  }
+  return v;
+}
+/** A history entry's rows, kept beside their text (inputText …): no other saved object has those names. */
+const TYPED = ["input", "output"];
+
+export function unpack(v: Json): Json {
+  if (Array.isArray(v))
+    return v.flatMap((x) => (typeof x !== "string" ? [unpack(x)] : x.startsWith(STR) ? [x.slice(STR.length)] : Array.from(x, (c) => ({ t: "ch", c }))));
+  if (v && typeof v === "object") {
+    const out = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unpack(x)]));
+    for (const k of TYPED) {
+      const text = v[`${k}Text`];
+      if (typeof text === "string" && !(k in v)) out[k] = Array.from(text, (c) => ({ t: "ch", c }));
+    }
+    return out;
+  }
+  return v;
+}
 
 /** Links longer than this may be cut short by chat apps and email. */
 export const LONG_LINK = 8000;
@@ -27,25 +86,24 @@ const fromBase64Url = (s: string) => {
   return out;
 };
 
-/** The fragment for a document: #doc=1.<deflated JSON, base64url>. */
+/** The fragment for a document: #=<packed JSON deflated against DICTIONARY, base64url>. */
 export function shareFragment(saved: Saved): string {
-  return `${PREFIX}${VERSION}.${toBase64Url(deflateSync(strToU8(JSON.stringify(saved)), { level: 9 }))}`;
+  const lean = { ...saved, definitions: saved.definitions.reduce(addDefinition, []) };
+  return PREFIX + toBase64Url(deflateSync(strToU8(JSON.stringify(pack(lean as unknown as Json))), { level: 9, dictionary: DICTIONARY }));
 }
 
 /** Whether a URL's hash carries a shared document. */
 export const isShareFragment = (hash: string) => hash.startsWith(PREFIX);
 
 /**
- * The document in a #doc= fragment, or null when it isn't one or can't be
+ * The document in a share fragment, or null when it isn't one or can't be
  * read (cut short, say).
  */
 export function readShareFragment(hash: string): Saved | null {
   if (!isShareFragment(hash)) return null;
-  const body = hash.slice(PREFIX.length);
-  const dot = body.indexOf(".");
-  if (dot < 0 || body.slice(0, dot) !== VERSION) return null;
   try {
-    return checkSaved(JSON.parse(strFromU8(inflateSync(fromBase64Url(decodeURIComponent(body.slice(dot + 1)))))));
+    const bytes = fromBase64Url(decodeURIComponent(hash.slice(PREFIX.length)));
+    return checkSaved(unpack(JSON.parse(strFromU8(inflateSync(bytes, { dictionary: DICTIONARY })))));
   } catch {
     return null;
   }

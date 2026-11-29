@@ -173,7 +173,7 @@ export class CasEngine {
 
   /** Remember a definition so a restart can replay it. */
   remember(cmd: string) {
-    this.definitions.push(cmd);
+    this.definitions = addDefinition(this.definitions, cmd);
   }
 
   /** Definitions so far, for saving; restore() replays a saved list. */
@@ -204,6 +204,27 @@ export class CasEngine {
     this.worker?.terminate();
     this.worker = null;
   }
+}
+
+/** name:=a value with no names in it (a number, a list of numbers): nothing it says depends on anything else. */
+const LITERAL_DEF = /^([A-Za-z]\w*)\s*:=\s*[\d\s.,[\]+\-*/^()]*$/;
+
+/**
+ * A definition added to the list to replay, dropping an earlier one it makes
+ * pointless: a Lists column stores its list again on every cell typed, which
+ * would otherwise pile up in every saved document and share link. Only a
+ * literal value replaces, and only past other literal values, so nothing
+ * replayed in between could have read the dropped one.
+ */
+export function addDefinition(defs: string[], cmd: string): string[] {
+  const name = LITERAL_DEF.exec(cmd.trim())?.[1];
+  if (!name) return [...defs, cmd];
+  for (let j = defs.length - 1; j >= 0; j--) {
+    const d = defs[j]!.trim();
+    if (new RegExp(`^${name}\\s*(\\([^)]*\\))?\\s*:=`).test(d)) return [...defs.slice(0, j), ...defs.slice(j + 1), cmd];
+    if (!LITERAL_DEF.test(d)) break;
+  }
+  return [...defs, cmd];
 }
 
 /**

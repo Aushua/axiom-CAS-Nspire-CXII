@@ -95,7 +95,7 @@ The `@/` import alias is the repo root (`vite.config.ts`, `tsconfig.json`).
 | `state/ptt.ts` | Press-to-Test: read once as the page loads (`PTT`); entering and ending it reload the page. While it's on, `files/store.ts` and `state/persist.ts` use their own test storage, `engine/restrict.ts` refuses the switched-off commands in every `evaluate()`, and files can't be brought in. |
 | `files/store.ts` | My Documents in IndexedDB. |
 | `files/home.tsx`, `files/browse.tsx` | The Home screen and the file browser. |
-| `files/share.ts` | Share links: the whole document, deflated, in the URL's `#doc=` fragment (never sent to the server); opened as a new unsaved document. |
+| `files/share.ts` | Share links: the whole document, packed and deflated against a frozen dictionary (`share-dictionary.ts`: never edit it, a new one needs a new prefix), in the URL's `#=` fragment (never sent to the server); opened as a new unsaved document. |
 | `screen/share-menu.tsx` | The Share panel under the screen (not on the handheld, so not in the doc menu): the document's link with Copy, the share sheet and email, then the document as a file (`.axiom`, Axiom's own JSON with nothing lost, which `files/upload.ts` reads back, or `.tns`). Hidden in Press-to-Test. My Documents ▸ Back Up Everything (`backupAll` in `files/store.ts`) zips every document the same lossless way. |
 | `files/disk.ts` | Writing back to the computer's file the installed app was opened with (a record's `handle`); `public/sw.js` also takes files from the share sheet (`share_target`). |
 | `screen/screen.tsx` | The 4:3 screen frame and its top bar. All sizes are in `cqw` units, so the screen scales as one piece. |
