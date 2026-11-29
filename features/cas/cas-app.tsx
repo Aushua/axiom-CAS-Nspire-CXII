@@ -18,7 +18,7 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
 import { ChevronRight, Settings2, Sparkles } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/features/cas/toast";
 import { Button } from "@/components/motion/button/base";
 import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";

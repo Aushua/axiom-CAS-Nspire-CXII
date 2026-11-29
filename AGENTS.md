@@ -106,7 +106,8 @@ The `@/` import alias is the repo root (`vite.config.ts`, `tsconfig.json`).
 | `graphs/definitions.ts` | A Graphs page's curves as engine definitions (`pageDefinitions`). |
 | `keypad/keypad.tsx` | The on-screen keypad (our own drawing). |
 | `a11y.ts` | What screen readers hear. |
-| `sound.ts` | Interaction sounds (cuelume, Bubble theme): `cue(name)`; success, error and warning toasts sound by themselves. Handheld Setup's Sounds turns them off. |
+| `sound.ts` | Interaction sounds (cuelume, Bubble theme): `cue(name)`; Handheld Setup's Sounds turns them off. |
+| `toast.tsx` | Notifications: `toast(msg)`, `toast.success`, `toast.error`, `toast.loading` (pass `{ id }` to update one in place), drawn by beUI's Animated Toast Stack at the bottom centre. Each sounds its status through cuelume as it arrives or changes, and a long message splits into a title and the rest underneath (`splitMessage`). |
 
 ### Menus and dialogs: `menus/`
 

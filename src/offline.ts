@@ -4,7 +4,7 @@
  * isolation headers itself) and tells the student what it's doing: once
  * everything is kept for offline use, and when a new version is ready.
  */
-import { toast } from "sonner";
+import { toast } from "@/features/cas/toast";
 
 const RELOADED = "axiom-isolation-reload";
 

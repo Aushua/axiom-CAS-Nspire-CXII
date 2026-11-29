@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { Copy } from "lucide-react";
 import { motion, useAnimate, useReducedMotionConfig } from "motion/react";
-import { toast } from "sonner";
+import { toast } from "@/features/cas/toast";
 import { StatefulButton, type ButtonState } from "@/components/motion/button/stateful";
 import { DeleteButton } from "@/components/motion/delete-button";
 import { DownloadButton } from "@/components/motion/download-button";

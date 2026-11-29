@@ -6,6 +6,7 @@
  * clean-ups, the keyboard shortcuts, and the GPL's notices (Legal). Every
  * change is saved at once.
  */
+import { InlineSlider } from "@/components/motion/range-slider-inline";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { StatefulButton, type ButtonState } from "@/components/motion/button/stateful";
@@ -128,21 +129,21 @@ export function SettingsPanel({ open, onOpenChange, setup, onChange }: { open: b
             {() => (
               <>
                 <Checkbox label="Sounds" checked={setup.sounds} onCheckedChange={(v) => set("sounds", v)} />
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={Math.round(setup.volume * 100)}
-                  disabled={!setup.sounds}
-                  aria-label="Volume"
-                  aria-valuetext={`${Math.round(setup.volume * 100)}%`}
-                  onChange={(e) => set("volume", Number(e.target.value) / 100)}
-                  // A sample at the new level once it's let go.
-                  onPointerUp={() => cue("select")}
-                  onKeyUp={() => cue("select")}
-                  className="w-full accent-neutral-200 disabled:opacity-40"
-                />
+                {/* A sample at the new level once it's let go. */}
+                <div onPointerUp={() => cue("select")} onKeyUp={() => cue("select")} className={setup.sounds ? undefined : "opacity-40"}>
+                  <InlineSlider
+                    label="Volume"
+                    aria-label="Volume"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(setup.volume * 100)}
+                    disabled={!setup.sounds}
+                    format={(v) => `${v}%`}
+                    formatValueText={(v) => `${v}%`}
+                    onValueChange={(v) => set("volume", v / 100)}
+                  />
+                </div>
               </>
             )}
           </Section>

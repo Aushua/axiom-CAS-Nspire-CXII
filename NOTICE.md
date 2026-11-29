@@ -15,7 +15,7 @@ Giac, by Bernard Parisse and Renée De Graeve, Institut Fourier, Université Gre
 
 ## Used by the calculator, under their own licences
 
-- React, Vite, Tailwind CSS, Motion, Floating UI, Sonner, TanStack Virtual, fflate, crypto-js, clsx, tailwind-merge: MIT
+- React, Vite, Tailwind CSS, Motion, Floating UI, TanStack Virtual, fflate, crypto-js, clsx, tailwind-merge: MIT
 - idb-keyval: Apache 2.0
 - Lucide icons: ISC
 - Fonts: see Fonts, below

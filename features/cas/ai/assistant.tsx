@@ -55,7 +55,7 @@ import {
   XIcon,
   type LucideIcon,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/features/cas/toast";
 
 // The reply renderer (Streamdown, KaTeX, shiki) loads when the chat opens, not with the page;
 // until it's there a reply shows as plain text.
