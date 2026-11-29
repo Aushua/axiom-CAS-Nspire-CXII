@@ -188,7 +188,7 @@ export function FinanceSolver({
                 )}
               >
                 <span className={cn("flex min-w-0 flex-1 items-center px-[1.2cqw]", spinner && "justify-center")}>
-                  <span className={cn(focused && state.fresh && !(at && state.list) && "bg-casSelectSoft", at && "text-casLabel")}>
+                  <span className={cn(focused && state.fresh && !at && "bg-casSelectSoft", at && "text-casLabel")}>
                     {state.values[i]}
                   </span>
                   {focused && !at && (

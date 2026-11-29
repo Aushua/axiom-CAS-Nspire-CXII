@@ -193,7 +193,8 @@ export function WizardDialog({
                   )}
                 >
                   <span className="flex min-w-0 flex-1 items-center px-[1.2cqw]">
-                    <span className={cn(list?.field === i ? "text-casLabel" : i === state.focus && state.fresh && state.values[i] && "bg-casSelectSoft")}>
+                    {/* Selected text marks a field that typing replaces; a dropdown (no typing) shows only its border, as on the handheld. */}
+                    <span className={cn(list?.field === i ? "text-casLabel" : i === state.focus && state.fresh && state.values[i] && !(f.options && !f.free) && "bg-casSelectSoft")}>
                       {state.values[i] || (f.hint && i !== state.focus && <span className="text-casDim">{f.hint}</span>)}
                     </span>
                     {i === state.focus && !list && !(f.options && !f.free) && (
