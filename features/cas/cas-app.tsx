@@ -5559,15 +5559,31 @@ export function CasApp() {
     if (to && screenHost.parentElement !== to) to.appendChild(screenHost);
   });
   const pageNames = doc.pages.map((p, i) => `${pageLabel(doc, i)} ${PAGE_APPS[p.kind]}`);
-  const docInfo = {
-    open: ownsOpenDoc(docOwner, assistant.thread.id, view === "doc" || !isScratch),
-    title: isScratch ? "Scratchpad" : doc.title,
-    pages: pageNames,
-    dirty: !isScratch && dirty,
-    saved: !isScratch && Boolean(openPath),
-    highlights: view === "doc" ? shownHighlights.length : 0,
-  };
-  const docActions: DocActions = {
+  // The chat is memoised (it lagged every keypress), so what it's given only changes when its fields do.
+  const infoOpen = ownsOpenDoc(docOwner, assistant.thread.id, view === "doc" || !isScratch);
+  const infoTitle = isScratch ? "Scratchpad" : doc.title;
+  const infoPages = pageNames.join("\n");
+  const infoDirty = !isScratch && dirty;
+  const infoSaved = !isScratch && Boolean(openPath);
+  const infoHighlights = view === "doc" ? shownHighlights.length : 0;
+  const docInfo = useMemo(
+    () => ({ open: infoOpen, title: infoTitle, pages: infoPages ? infoPages.split("\n") : [], dirty: infoDirty, saved: infoSaved, highlights: infoHighlights }),
+    [infoOpen, infoTitle, infoPages, infoDirty, infoSaved, infoHighlights],
+  );
+  const docActionsRef = useRef<DocActions>(null!);
+  // Each action calls the latest closure, so a chat that hasn't redrawn never runs a stale one.
+  const docActions = useMemo<DocActions>(
+    () => ({
+      open: () => docActionsRef.current.open(),
+      download: () => docActionsRef.current.download(),
+      save: () => docActionsRef.current.save(),
+      clearHighlights: () => docActionsRef.current.clearHighlights(),
+      openPage: (i) => docActionsRef.current.openPage(i),
+    }),
+    [],
+  );
+  const openAiSettings = useCallback(() => setAiSettings(true), []);
+  docActionsRef.current = {
     open: () => {
       setAi("panel");
       if (view !== "doc") void openCurrent();
@@ -6115,7 +6131,7 @@ export function CasApp() {
     <CommandPalette items={commands} open={commandsOpen} onOpenChange={setCommandsOpen} shortcut="shift+k" placeholder="Search commands and menus…" emptyMessage={view === "doc" ? undefined : "Open a document to search its commands."} recent="axiom-command-palette" />
     <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} />
     {!PTT && <HandheldPanel open={handheldOpen} onOpenChange={setHandheldOpen} onOpenDoc={openFromHandheld} onCopyDoc={copyFromHandheld} current={currentOutgoing} />}
-    <AiPanel open={aiOpen && !noAssistant} onClose={() => setAi("off")} onImmersive={() => setAi("immersive")} onSettings={() => setAiSettings(true)} assistant={assistant} doc={docActions} info={docInfo} />
+    <AiPanel open={aiOpen && !noAssistant} onClose={() => setAi("off")} onImmersive={() => setAi("immersive")} onSettings={openAiSettings} assistant={assistant} doc={docActions} info={docInfo} />
     <AnimatePresence>
       {ai === "immersive" && !noAssistant && (
         <AiMode
@@ -6124,7 +6140,7 @@ export function CasApp() {
           info={docInfo}
           doc={docActions}
           onExit={() => setAi("panel")}
-          onSettings={() => setAiSettings(true)}
+          onSettings={openAiSettings}
           onLiveSlot={onLiveSlot}
           onSaveAs={async (name) => {
             wizardDone(`saveas:${name}`);

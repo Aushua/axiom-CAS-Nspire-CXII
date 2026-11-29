@@ -430,21 +430,26 @@ export function useAssistant(host: () => AgentHost, binding: () => DocBinding): 
     setPref("ai", c);
   }, []);
   setRef.current = setConfig;
-  return {
-    chat: store.cur.chat,
-    thread: store.cur.thread,
-    threads: store.list,
-    config,
-    setConfig,
-    host,
-    newChat: store.newChat,
-    switchTo: store.switchTo,
-    rename: store.rename,
-    remove: store.remove,
-    removeAll: store.removeAll,
-    undoLast: store.undoLast,
-    takeNote: store.takeNote,
-  };
+  // Stable between the calculator's renders, so the memoised chat doesn't redraw on every keypress.
+  const { cur, list } = store;
+  return React.useMemo(
+    () => ({
+      chat: cur.chat,
+      thread: cur.thread,
+      threads: list,
+      config,
+      setConfig,
+      host,
+      newChat: store.newChat,
+      switchTo: store.switchTo,
+      rename: store.rename,
+      remove: store.remove,
+      removeAll: store.removeAll,
+      undoLast: store.undoLast,
+      takeNote: store.takeNote,
+    }),
+    [cur, list, config, setConfig, host, store],
+  );
 }
 
 // ---- Tool and thinking steps (the Tool and Reasoning patterns, on Trace)
@@ -1570,7 +1575,8 @@ async function imageFile(file: File): Promise<FileUIPart | null> {
 /** openPage: show a page of the chat's document on the calculator (a page name clicked in a reply). */
 export type DocActions = { open: () => void; download: () => void; save: () => void; openPage: (i: number) => void; clearHighlights: () => void };
 
-export function AssistantChat({
+// Memoised: the shell re-renders on every calculator key, and redrawing every reply (Markdown, KaTeX) each time lagged it.
+export const AssistantChat = React.memo(function AssistantChat({
   assistant,
   immersive = false,
   onSettings,
@@ -1847,4 +1853,4 @@ export function AssistantChat({
       </div>
     </div>
   );
-}
+});

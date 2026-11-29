@@ -43,14 +43,17 @@ export function AiMode({
   const [chats, setChats] = React.useState(() => window.matchMedia("(min-width: 768px)").matches);
   const { chat } = assistant;
   const busy = chatBusy(chat);
-  const save = () => {
-    if (info.saved) doc.save();
-    else {
-      setName(info.title === "Untitled" ? "" : info.title);
-      setNaming(true);
-    }
-  };
-  const actions: DocActions = { ...doc, save };
+  // Memoised so the chat (memoised too) doesn't redraw on every calculator key.
+  const actions = React.useMemo<DocActions>(() => {
+    const save = () => {
+      if (info.saved) doc.save();
+      else {
+        setName(info.title === "Untitled" ? "" : info.title);
+        setNaming(true);
+      }
+    };
+    return { ...doc, save };
+  }, [doc, info.saved, info.title]);
   return (
     <motion.div
       // The page comes forward a touch as it fades in, and steps back faster as it goes. Its content is
@@ -89,7 +92,7 @@ export function AiMode({
                 <CalculatorIcon className="size-4" />
                 Open in the calculator
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={save} disabled={busy}>
+              <DropdownMenuItem onSelect={actions.save} disabled={busy}>
                 <SaveIcon className="size-4" />
                 {info.saved ? "Save" : "Save to My Documents…"}
               </DropdownMenuItem>
