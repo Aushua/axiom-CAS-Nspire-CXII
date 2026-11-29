@@ -173,7 +173,8 @@ function Clipped({ children, scroll, active, right }: { children: ReactNode; scr
     const measure = () => {
       const style = getComputedStyle(row);
       const avail = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const width = (el.firstElementChild as HTMLElement | null)?.scrollWidth ?? 0;
+      // The padding is room for an italic last letter's slant, so it counts as width.
+      const width = ((el.firstElementChild as HTMLElement | null)?.scrollWidth ?? 0) + parseFloat(getComputedStyle(el).paddingRight);
       const step = Math.max(1, avail * SCROLL_STEP);
       const wide = width > avail + 1;
       setM({ wide, max: wide ? Math.ceil((width - avail) / step) : 0, step });
@@ -192,7 +193,7 @@ function Clipped({ children, scroll, active, right }: { children: ReactNode; scr
   const mark = "pointer-events-none absolute top-1/2 -translate-y-1/2 bg-inherit px-[0.6cqw] font-casui text-[3cqw]";
   return (
     <span className={cn("relative max-w-full bg-inherit", right && !m.wide && "ml-auto", m.wide && "w-full")}>
-      <span ref={box} data-cas-max-scroll={active ? m.max : undefined} className="block overflow-hidden whitespace-nowrap">
+      <span ref={box} data-cas-max-scroll={active ? m.max : undefined} className="block overflow-hidden whitespace-nowrap pr-[0.15em]">
         {children}
       </span>
       {m.wide && at < m.max && (
