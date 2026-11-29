@@ -119,6 +119,9 @@ export function keyFromEvent(e: KeyboardEvent | ReactKeyboardEvent): Key | null 
       return { k: "esc" };
     case "ContextMenu":
       return { k: "ctxmenu" };
+    // Shift+F10: the context menu key on keyboards without one. Chromium keeps Ctrl+Shift+M for its profile menu.
+    case "F10":
+      if (e.shiftKey) return { k: "ctxmenu" };
   }
   if (e.key.length === 1 && !e.altKey) return { k: "char", c: e.key };
   return null;

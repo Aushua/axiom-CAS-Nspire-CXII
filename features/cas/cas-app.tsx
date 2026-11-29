@@ -4783,7 +4783,7 @@ export function CasApp() {
     // Notes is a real editable page too: it types, formats (Ctrl+B, Ctrl+U) and undoes natively.
     if ((e.target as HTMLElement).closest?.("[data-notes-editor]")) {
       const ctrl = e.ctrlKey || e.metaKey;
-      const ours = ctrl ? ["m", "k", "i", "h", "s", "arrowleft", "arrowright"].includes(e.key.toLowerCase()) : ["Escape", "ContextMenu"].includes(e.key);
+      const ours = ctrl ? ["m", "k", "i", "h", "s", "arrowleft", "arrowright"].includes(e.key.toLowerCase()) : ["Escape", "ContextMenu", "F10"].includes(e.key);
       if (!ours) return;
     }
     // The Program Editor is a real text box too; its own shortcuts (Ctrl+B store, Ctrl+R run, Ctrl+T comment,
@@ -4797,7 +4797,7 @@ export function CasApp() {
         runAction({ kind: "app", id: shortcut });
         return;
       }
-      const ours = ctrl ? ["m", "k", "i", "h", "s", "arrowleft", "arrowright"].includes(k) : ["Escape", "ContextMenu", "Tab"].includes(e.key);
+      const ours = ctrl ? ["m", "k", "i", "h", "s", "arrowleft", "arrowright"].includes(k) : ["Escape", "ContextMenu", "F10", "Tab"].includes(e.key);
       if (!ours) return;
     }
     if ((e.target as HTMLElement).dataset.pyEditor !== undefined) {
@@ -4805,7 +4805,7 @@ export function CasApp() {
       // Enter too, so a new line keeps its indent (and indents after a colon), as the handheld's editor does.
       const ours = ctrl
         ? ["r", "m", "k", "i", "h", "s", "arrowleft", "arrowright"].includes(e.key.toLowerCase())
-        : ["Escape", "ContextMenu", "Tab", "Enter"].includes(e.key);
+        : ["Escape", "ContextMenu", "F10", "Tab", "Enter"].includes(e.key);
       if (!ours) return;
     }
     // Ctrl+V reaches onPaste below; let the browser deliver it.

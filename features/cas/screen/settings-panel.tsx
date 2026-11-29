@@ -22,7 +22,7 @@ const SHORTCUTS: [string[], string][] = [
   [["Enter"], "Evaluate"],
   [[CTRL, "Enter"], "Evaluate as a decimal"],
   [[CTRL, "M"], "Menu"],
-  [[CTRL, "Shift", "M"], "Context menu"],
+  [["Shift", "F10"], "Context menu"],
   [[CTRL, "K"], "Document menu"],
   [[CTRL, "Shift", "K"], "Command palette"],
   [[CTRL, "I"], "Add a page"],
