@@ -82,19 +82,24 @@ function TopBar({
   onToggleAngle?: () => void;
   onClose?: () => void;
 }) {
-  // At most three tabs show at once; the window moves only when the active
-  // page would leave it, as the handheld's tab strip does.
-  const [first, setFirst] = useState(0);
-  const lo = Math.max(0, Math.min(first, pageLabels.length - TABS_SHOWN));
-  const start = active < lo ? active : active >= lo + TABS_SHOWN ? active - TABS_SHOWN + 1 : lo;
-  if (start !== first) setFirst(start);
+  // At most three tabs show at once. The arrows scroll the strip a tab at a time without changing page, and a
+  // change of page brings its tab back into view, as the handheld's tab strip does.
+  const [strip, setStrip] = useState({ first: 0, active });
+  const last = Math.max(0, pageLabels.length - TABS_SHOWN);
+  const clamp = (n: number) => Math.min(Math.max(0, n), last);
+  let start = strip.first;
+  if (strip.active !== active) start = active < start ? active : active >= start + TABS_SHOWN ? active - TABS_SHOWN + 1 : start;
+  start = clamp(start);
+  if (start !== strip.first || active !== strip.active) setStrip({ first: start, active });
+  const scroll = (by: number) => setStrip({ first: clamp(start + by), active });
 
-  // Equal side columns keep the title centred however many tabs there are.
+  // Equal side columns keep the title centred; a side never shrinks below its contents, so three tabs push the
+  // title right (and truncate it) instead of running under it.
   return (
-    <div className="grid h-[8.4cqw] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end bg-casBar text-[3.4cqw] text-casScreen">
+    <div className="grid h-[8.4cqw] shrink-0 grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-end bg-casBar text-[3.4cqw] text-casScreen">
       <div className="flex h-full min-w-0 items-end pl-[0.8cqw]">
         {variant === "home" && <HomeGlyph />}
-        {variant === "doc" && <Arrow dir="left" dim={active === 0} />}
+        {variant === "doc" && <Arrow dir="left" dim={start === 0} onClick={() => scroll(-1)} />}
         {pageLabels.slice(start, start + TABS_SHOWN).map((label, j) => {
           const i = start + j;
           return (
@@ -114,7 +119,7 @@ function TopBar({
             </button>
           );
         })}
-        {variant === "doc" && <Arrow dir="right" dim={active === pageLabels.length - 1} />}
+        {variant === "doc" && <Arrow dir="right" dim={start === last} onClick={() => scroll(1)} />}
       </div>
       <div className={cn("flex h-full max-w-[40cqw] items-center justify-center truncate px-[1cqw]", variant === "home" && "text-[4.6cqw] font-bold")}>{title}</div>
       <div className="flex h-full items-center justify-end gap-[1.2cqw] pr-[1.4cqw]">
@@ -153,15 +158,21 @@ function HomeGlyph() {
   );
 }
 
-function Arrow({ dir, dim }: { dir: "left" | "right"; dim: boolean }) {
+function Arrow({ dir, dim, onClick }: { dir: "left" | "right"; dim: boolean; onClick: () => void }) {
   return (
-    <svg
-      aria-hidden
-      viewBox="0 0 6 10"
-      className={cn("mb-[2cqw] h-[3.2cqw] w-[1.9cqw] shrink-0", dim ? "text-casDim" : "text-casStrip")}
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={dir === "left" ? "Scroll page tabs left" : "Scroll page tabs right"}
+      disabled={dim}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+      className="mb-[2cqw] shrink-0"
     >
-      <path d={dir === "left" ? "M5.5 0.5 L0.5 5 L5.5 9.5 Z" : "M0.5 0.5 L5.5 5 L0.5 9.5 Z"} fill="currentColor" />
-    </svg>
+      <svg aria-hidden viewBox="0 0 6 10" className={cn("block h-[3.2cqw] w-[1.9cqw]", dim ? "text-casDim" : "text-casStrip")}>
+        <path d={dir === "left" ? "M5.5 0.5 L0.5 5 L5.5 9.5 Z" : "M0.5 0.5 L5.5 5 L0.5 9.5 Z"} fill="currentColor" />
+      </svg>
+    </button>
   );
 }
 
