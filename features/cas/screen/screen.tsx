@@ -82,16 +82,12 @@ function TopBar({
   onToggleAngle?: () => void;
   onClose?: () => void;
 }) {
-  // At most three tabs show at once. The arrows scroll the strip a tab at a time without changing page, and a
-  // change of page brings its tab back into view, as the handheld's tab strip does.
-  const [strip, setStrip] = useState({ first: 0, active });
-  const last = Math.max(0, pageLabels.length - TABS_SHOWN);
-  const clamp = (n: number) => Math.min(Math.max(0, n), last);
-  let start = strip.first;
-  if (strip.active !== active) start = active < start ? active : active >= start + TABS_SHOWN ? active - TABS_SHOWN + 1 : start;
-  start = clamp(start);
-  if (start !== strip.first || active !== strip.active) setStrip({ first: start, active });
-  const scroll = (by: number) => setStrip({ first: clamp(start + by), active });
+  // At most three tabs show at once; the window moves only when the active
+  // page would leave it, as the handheld's tab strip does. The arrows go to the page before or after.
+  const [first, setFirst] = useState(0);
+  const lo = Math.max(0, Math.min(first, pageLabels.length - TABS_SHOWN));
+  const start = active < lo ? active : active >= lo + TABS_SHOWN ? active - TABS_SHOWN + 1 : lo;
+  if (start !== first) setFirst(start);
 
   // Equal side columns keep the title centred; a side never shrinks below its contents, so three tabs push the
   // title right (and truncate it) instead of running under it.
@@ -99,7 +95,7 @@ function TopBar({
     <div className="grid h-[8.4cqw] shrink-0 grid-cols-[minmax(max-content,1fr)_auto_minmax(max-content,1fr)] items-end bg-casBar text-[3.4cqw] text-casScreen">
       <div className="flex h-full min-w-0 items-end pl-[0.8cqw]">
         {variant === "home" && <HomeGlyph />}
-        {variant === "doc" && <Arrow dir="left" dim={start === 0} onClick={() => scroll(-1)} />}
+        {variant === "doc" && <Arrow dir="left" dim={active === 0} onClick={() => onSelectPage(active - 1)} />}
         {pageLabels.slice(start, start + TABS_SHOWN).map((label, j) => {
           const i = start + j;
           return (
@@ -119,12 +115,9 @@ function TopBar({
             </button>
           );
         })}
-        {variant === "doc" && <Arrow dir="right" dim={start === last} onClick={() => scroll(1)} />}
+        {variant === "doc" && <Arrow dir="right" dim={active === pageLabels.length - 1} onClick={() => onSelectPage(active + 1)} />}
       </div>
-      {/* The ellipsis goes on a span: on the centred flex box itself a long title overflowed both ends (its first letter gone). */}
-      <div className={cn("flex h-full min-w-0 max-w-[40cqw] items-center justify-center px-[1cqw]", variant === "home" && "text-[4.6cqw] font-bold")}>
-        <span className="truncate">{title}</span>
-      </div>
+      <div className={cn("flex h-full max-w-[40cqw] items-center justify-center truncate px-[1cqw]", variant === "home" && "text-[4.6cqw] font-bold")}>{title}</div>
       <div className="flex h-full items-center justify-end gap-[1.2cqw] pr-[1.4cqw]">
         {locked && (
           <svg role="img" aria-label="Press-to-Test" viewBox="0 0 10 12" className="h-[3.2cqw] w-[2.7cqw]">
@@ -166,7 +159,7 @@ function Arrow({ dir, dim, onClick }: { dir: "left" | "right"; dim: boolean; onC
     <button
       type="button"
       tabIndex={-1}
-      aria-label={dir === "left" ? "Scroll page tabs left" : "Scroll page tabs right"}
+      aria-label={dir === "left" ? "Previous page" : "Next page"}
       disabled={dim}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
