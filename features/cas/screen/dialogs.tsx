@@ -2,7 +2,8 @@
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 /**
  * The shell's smaller pieces around and over the screen: the bar under it
- * (copy, download, clear), the engine's pill, notices, the GPL line, and the
+ * (copy, download, clear), the engine's pill, notices, the GPL line (shown in
+ * Settings), and the
  * dialogs (messages, errors, which sliders to add). Moved out of cas-app.tsx.
  */
 import { useEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
@@ -30,7 +31,7 @@ export type Choice = { label: string; run: () => void };
 const CAS_SOURCE = "https://github.com/notnooob/axiom";
 const GIAC_SOURCE = "https://www-fourier.univ-grenoble-alpes.fr/~parisse/giac.html";
 
-/** The GPL's notices, kept to one quiet line, and Install app when the browser offers it. */
+/** The GPL's notices, kept to one quiet line at the foot of Settings, and Install app when the browser offers it. */
 export function Legal() {
   const link = "underline decoration-neutral-600 underline-offset-2 transition-colors duration-150 hover:text-neutral-200 hover:decoration-neutral-300";
   const install = useInstall();

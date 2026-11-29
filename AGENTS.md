@@ -29,7 +29,7 @@ node scripts/make-icons.mjs                       # the install icons (public/*.
 - **Work on `dev`.** Commit and push to `dev`, never to `main`. Create `dev` from `main` if it doesn't exist.
 - **`main` is the release branch.** Merge `dev` into `main` and push only when the user says they're ready to release.
 - **Releasing:**
-  1. Bump `version` in `package.json` on `dev` (semver). The page shows it under the screen ("Axiom v…", `Legal` in `screen/dialogs.tsx`, through `__APP_VERSION__` in `vite.config.ts`). Commit it as `chore(release): vX.Y.Z`.
+  1. Bump `version` in `package.json` on `dev` (semver). The page shows it in the header next to "Axiom", in Settings (`Legal` in `screen/dialogs.tsx`) and in Home ▸ Settings ▸ Status, through `__APP_VERSION__` in `vite.config.ts`). Commit it as `chore(release): vX.Y.Z`.
   2. Merge `dev` into `main` with `--no-ff`, tag it `vX.Y.Z`, and push `main` and the tag.
 - **Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):** `type(scope): summary`, written in the imperative and in lower case, with no full stop at the end.
   - Types: `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert`.
@@ -100,8 +100,8 @@ The `@/` import alias is the repo root (`vite.config.ts`, `tsconfig.json`).
 | `files/disk.ts` | Writing back to the computer's file the installed app was opened with (a record's `handle`); `public/sw.js` also takes files from the share sheet (`share_target`). |
 | `screen/screen.tsx` | The 4:3 screen frame and its top bar. All sizes are in `cqw` units, so the screen scales as one piece. |
 | `screen/capture.ts` | PNG screenshots. |
-| `screen/dialogs.tsx` | The bar under the screen, the engine pill, notices, the GPL line and the message, error and slider dialogs. |
-| `screen/settings-panel.tsx` | The page's Settings (the header's gear): Handheld Setup's fields plus volume, keeping My Documents (`navigator.storage.persist`) and the keyboard shortcuts. Changes go through `applySetup` in `cas-app.tsx`. |
+| `screen/dialogs.tsx` | The bar under the screen, the engine pill, notices, the GPL line (shown at the foot of Settings) and the message, error and slider dialogs. |
+| `screen/settings-panel.tsx` | The page's Settings (the header's gear): Handheld Setup's fields plus volume, keeping My Documents (`navigator.storage.persist`), the keyboard shortcuts and the GPL line (`Legal`, with Install app). Changes go through `applySetup` in `cas-app.tsx`. |
 | `state/undo.ts` | Per-page undo stacks: `recordStep` and `undoStep` (pure, tested). |
 | `graphs/definitions.ts` | A Graphs page's curves as engine definitions (`pageDefinitions`). |
 | `keypad/keypad.tsx` | The on-screen keypad (our own drawing). |

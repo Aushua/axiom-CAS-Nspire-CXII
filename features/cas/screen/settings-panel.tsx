@@ -3,7 +3,8 @@
  * The page's Settings (the header's gear): the same per-browser setup as
  * Handheld Setup, reachable without the calculator, plus what only the page
  * has: the sounds' volume, keeping My Documents safe from the browser's
- * clean-ups, and the keyboard shortcuts. Every change is saved at once.
+ * clean-ups, the keyboard shortcuts, and the GPL's notices (Legal). Every
+ * change is saved at once.
  */
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
@@ -12,6 +13,7 @@ import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/c
 import { Checkbox } from "@/components/motion/checkbox";
 import { RadioGroup, RadioGroupItem } from "@/components/motion/radio";
 import { cue } from "../sound";
+import { Legal } from "./dialogs";
 import { SETUP_OPTIONS, type Setup } from "../state/setup";
 
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -183,6 +185,8 @@ export function SettingsPanel({ open, onOpenChange, setup, onChange }: { open: b
               ))}
             </dl>
           </details>
+
+          <Legal />
         </div>
       </CenterMorphModalContent>
     </CenterMorphModal>

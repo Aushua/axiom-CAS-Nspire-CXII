@@ -124,7 +124,7 @@ import type { StatResult } from "./engine/stats";
 import { loadStats } from "./engine/eval-stats";
 import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders";
 import { Screen } from "./screen/screen";
-import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, Legal, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
+import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
 import { AiPanel } from "./ai/ai-panel";
 import { AiMode } from "./ai/ai-mode";
 import { AssistantSettings, useAssistant, type DocActions, type DocBinding } from "./ai/assistant";
@@ -2248,8 +2248,11 @@ export function CasApp() {
     setConfirm({
       title: "Status",
       lines: [
-        "Axiom, a CAS handheld in the browser",
+        `Axiom v${__APP_VERSION__}, a CAS handheld in the browser`,
         "Maths: Giac 1.9.0",
+        "Free software under the GNU GPL v3 or later, with no warranty.",
+        "Source: github.com/notnooob/axiom",
+        "Not affiliated with Texas Instruments.",
         "",
         `Documents: ${u.files}`,
         `My Documents uses ${kb(u.bytes)}`,
@@ -5586,7 +5589,10 @@ export function CasApp() {
     {/* On a wide window the calculator moves aside for the assistant rather than sitting under it; AI mode puts it away. */}
     <div className={cn(DEVICE_WIDTH, !setup.showKeypad && "[--cas-kp:0px]", aiOpen && "ai-open", ai === "immersive" && "hidden")}>
       <header className="mb-4 flex items-center justify-between gap-3 px-1">
-        <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
+        <span className="flex items-baseline gap-2">
+          <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
+          <span className="text-[12px] text-neutral-500">v{__APP_VERSION__}</span>
+        </span>
         <div className="flex items-center gap-2">
           {PTT && <PttPill test={PTT} />}
           {!PTT && <HandheldButton onClick={() => setHandheldOpen(true)} />}
@@ -6065,7 +6071,6 @@ export function CasApp() {
             />
           )}
         </ScreenBar>
-        <Legal />
       </div>
       <input
         ref={imageInput}
