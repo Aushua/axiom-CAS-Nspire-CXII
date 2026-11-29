@@ -117,7 +117,10 @@ function TopBar({
         })}
         {variant === "doc" && <Arrow dir="right" dim={active === pageLabels.length - 1} onClick={() => onSelectPage(active + 1)} />}
       </div>
-      <div className={cn("flex h-full max-w-[40cqw] items-center justify-center truncate px-[1cqw]", variant === "home" && "text-[4.6cqw] font-bold")}>{title}</div>
+      {/* The ellipsis goes on a span: on the centred flex box itself a long title overflowed both ends (its first letter gone). */}
+      <div className={cn("flex h-full min-w-0 max-w-[40cqw] items-center justify-center px-[1cqw]", variant === "home" && "text-[4.6cqw] font-bold")}>
+        <span className="truncate">{title}</span>
+      </div>
       <div className="flex h-full items-center justify-end gap-[1.2cqw] pr-[1.4cqw]">
         {locked && (
           <svg role="img" aria-label="Press-to-Test" viewBox="0 0 10 12" className="h-[3.2cqw] w-[2.7cqw]">
