@@ -36,6 +36,25 @@ export type Mark =
   | { kind: "line"; rel: number; a: number; b: number; c: number; title: string }
   | { kind: "value"; rel: number; title: string; value: number };
 
+/**
+ * A page's marks once function n has a new expression: the points and areas
+ * found on the old one are dropped (they'd sit where the new curve isn't);
+ * unchanged, the marks stay as they are.
+ */
+export function marksAfterEdit(p: { functions: { n: number; text: string }[]; marks: Mark[] }, n: number, text: string): Mark[] {
+  const old = p.functions.find((f) => f.n === n);
+  if (!old || old.text === text) return p.marks;
+  return p.marks.filter((m) => !(m.kind === "point" ? m.rel === undefined && m.fn === n : m.kind === "area" && (m.fn === n || m.other === n)));
+}
+
+/** Whether two marks are the same feature: the same kind on the same graph, at the same place to rounding. */
+export function sameMark(m: Mark, n: Mark): boolean {
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+  if (m.kind === "point" && n.kind === "point") return m.fn === n.fn && m.rel === n.rel && m.title === n.title && near(m.x, n.x) && near(m.y, n.y);
+  if (m.kind === "area" && n.kind === "area") return m.fn === n.fn && m.other === n.other && near(m.a, n.a) && near(m.b, n.b);
+  return false;
+}
+
 /** Plotted values for one function across the window. */
 export type Samples = { n: number; xs: number[]; ys: number[] };
 
@@ -90,6 +109,43 @@ export function fmt3(v: number, digits = 3): string {
   const s = Number(v.toPrecision(digits));
   if (Math.abs(s) >= 1e6 || Math.abs(s) < 1e-3) return s.toExponential(2).replace("e", "E").replace("+", "");
   return String(s);
+}
+
+/**
+ * Where each marked point's coordinate label goes, in screen px: below right of
+ * its point as on the handheld, or else below left, above right or above left,
+ * whichever is on screen and clear of the other labels, every dot and the axes' numbers. Two
+ * points close together (the roots and vertex of a parabola) would otherwise
+ * print their numbers over each other.
+ */
+export function placePointLabels(
+  pts: { x: number; y: number; w: number; h: number }[],
+  W: number,
+  H: number,
+  dot: number,
+  /** Other writing on the graph to keep clear of (the axes' numbers). */
+  avoid: { left: number; top: number; w: number; h: number }[] = [],
+): { left: number; top: number }[] {
+  type Box = { left: number; top: number; w: number; h: number };
+  const overlap = (a: Box, b: Box) =>
+    Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
+  const dots = pts.map((p): Box => ({ left: p.x - dot, top: p.y - dot, w: dot * 2, h: dot * 2 }));
+  const g = dot * 0.6;
+  const spots = pts.map((p) => ([[g, g], [-p.w - g, g], [g, -p.h - g], [-p.w - g, -p.h - g]] as const).map(([dx, dy]): Box => ({ left: p.x + dx, top: p.y + dy, w: p.w, h: p.h })));
+  const pick = spots.map(() => 0);
+  // A few rounds in which each label takes its best spot given where the others are now: one greedy pass can't
+  // move an earlier label out of a later one's way.
+  for (let round = 0; round < 4; round++)
+    spots.forEach((options, i) => {
+      let bestCost = Infinity;
+      options.forEach((box, k) => {
+        let cost = (box.w * box.h - overlap(box, { left: 0, top: 0, w: W, h: H })) * 4;
+        pick.forEach((o, j) => j !== i && (cost += overlap(box, spots[j]![o]!) + overlap(box, dots[j]!)));
+        for (const a of avoid) cost += overlap(box, a);
+        if (cost < bestCost - 0.5) [pick[i], bestCost] = [k, cost];
+      });
+    });
+  return spots.map((options, i) => ({ left: options[pick[i]!]!.left, top: options[pick[i]!]!.top }));
 }
 
 /** A page's Display Digits (Graphs ▸ Settings): Float3 unless chosen. */

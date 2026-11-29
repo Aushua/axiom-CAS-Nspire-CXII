@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { palette } from "@/shared/lib/tokens";
 import { cn } from "@/shared/lib/utils";
 import type { Giac } from "../engine/evaluate";
@@ -29,7 +29,7 @@ import {
 import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { autoScale, deName, fmt3, fnName, pageDigits, parNames, relName, type GraphWindow, type Samples } from "./model";
+import { autoScale, deName, fmt3, fnName, pageDigits, parNames, placePointLabels, relName, type GraphWindow, type Samples } from "./model";
 import { graphSaid } from "../a11y";
 import { parseTerms, SEQ_TERMS, seqName, seqTermsCommand } from "./sequence";
 import type { Highlight } from "../ai/highlights";
@@ -709,8 +709,42 @@ export function GraphsApp({
   };
 
   const fs = Math.max(10, size.sw * 0.04);
-  // Settings and View: plot labels and their tool tips can be hidden, as can the whole analytic window.
+  // The labels' sizes as drawn, read after each render and before it's painted, so they're placed by what they really
+  // take up; an estimate from the text stands in until a label has been drawn once.
+  const labelEls = useRef(new Map<string, HTMLElement>());
+  const [labelSize, setLabelSize] = useState<Record<string, { w: number; h: number }>>({});
+  useLayoutEffect(() => {
+    let next: typeof labelSize | null = null;
+    for (const [k, el] of labelEls.current) {
+      const [w, h] = [el.offsetWidth, el.offsetHeight];
+      const was = labelSize[k];
+      if (!was || Math.abs(was.w - w) > 0.5 || Math.abs(was.h - h) > 0.5) (next ??= { ...labelSize })[k] = { w, h };
+    }
+    if (next) setLabelSize(next);
+  });
+  const measured = (k: string) => (el: HTMLElement | null) => void (el ? labelEls.current.set(k, el) : labelEls.current.delete(k));
+  const axisBoxes = axisNumberBoxes(page, size.w, size.h, size.sw);
+  const pointText = (m: { x: number; y: number }) => `${fmt3(m.x, pageDigits(page))},${fmt3(m.y, pageDigits(page))}`;
+  const points = page.marks.flatMap((m, i) =>
+    m.kind === "point" ? [{ i, x: px(m.x), y: py(m.y), ...(labelSize[`p${i}`] ?? { w: fs * 0.95 * (0.56 * pointText(m).length + 0.9), h: fs * 0.95 * 1.3 }) }] : [],
+  );
+  const overlaps = (a: Box, b: Box) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
+  // The functions' labels first, kept off the curves, the axis numbers and the marked points; then the points' labels,
+  // kept off those.
+  const fnLabels = placeLabels(page.functions.filter((f) => !f.hidden), labelFor, size.w, fs, (f) => labelSize[`f${f.n}`] ?? { w: fs * 0.6 * (6 + f.text.length), h: fs * 1.6 }, (b) => {
+    const inside = (x: number, y: number) => x >= b.left && x <= b.left + b.w && y >= b.top && y <= b.top + b.h;
+    let n = 0;
+    for (const sm of samples) sm.xs.forEach((x, i) => inside(px(x), py(sm.ys[i]!)) && n++);
+    for (const a of axisBoxes) if (overlaps(a, b)) n += 20;
+    for (const q of points) if (inside(q.x, q.y)) n += 40;
+    // Off the graph is worst of all: the label couldn't be read.
+    if (b.left < 0 || b.top < 0 || b.left + b.w > size.w || b.top + b.h > size.h) n += 1000;
+    return n;
+  });
   const showLabels = !page.hideAnalytic && !page.gsettings?.hideLabels;
+  const fnBoxes = showLabels ? fnLabels.map((l) => ({ left: l.left, top: l.top, ...(labelSize[`f${l.f.n}`] ?? { w: fs * 0.6 * (6 + l.f.text.length), h: fs * 1.6 }) })) : [];
+  const pointAt = new Map(placePointLabels(points, size.w, size.h, Math.max(2.5, size.sw * 0.007), [...axisBoxes, ...fnBoxes]).map((at, k) => [points[k]!.i, at]));
+  // Settings and View: plot labels and their tool tips can be hidden, as can the whole analytic window.
   const tips = page.gsettings?.tooltips !== false && !page.hideGuides;
   // While a tool runs, a click on a label goes to the graph under it (a bound
   // set where a label sits); the labels edit on double-click otherwise.
@@ -726,19 +760,16 @@ export function GraphsApp({
         )}
       >
         <canvas ref={canvas} role="img" aria-label={graphSaid(page)} className="absolute inset-0 h-full w-full" />
-        {placeLabels(
-          page.functions.filter((f) => !f.hidden),
-          labelFor,
-          size.w,
-          fs,
-        ).map(({ f, left, top }) => (
+        {fnLabels.map(({ f, left, top }) => (
           <div
             key={f.n}
+            ref={measured(`f${f.n}`)}
             title={tips ? "Double-click to edit" : undefined}
                 hidden={!showLabels}
             onPointerDown={(e) => e.stopPropagation()}
             onDoubleClick={() => onEditFn(f.n)}
-            className={cn("absolute cursor-pointer", passThrough)}
+            // w-max: its own width, not what's left before the edge, so it's measured (and placed) whole.
+            className={cn("absolute w-max cursor-pointer", passThrough)}
             style={{ left, top, color: fnColour(page, f.n), fontSize: fs }}
           >
             <span className="inline-flex items-center font-bold">
@@ -902,11 +933,12 @@ export function GraphsApp({
           m.kind === "line" || m.kind === "value" ? null : m.kind === "point" ? (
             <div
               key={i}
-              className="pointer-events-none absolute flex items-center whitespace-nowrap font-casui text-casInk"
-              style={{ left: px(m.x), top: py(m.y), fontSize: fs * 0.95 }}
+              ref={measured(`p${i}`)}
+              className="pointer-events-none absolute flex h-[1.3em] w-max items-center whitespace-nowrap font-casui text-casInk"
+              style={{ ...pointAt.get(i), fontSize: fs * 0.95 }}
             >
               <span className="font-casmath text-[1.3em] leading-none">(</span>
-              {fmt3(m.x, pageDigits(page))},{fmt3(m.y, pageDigits(page))}
+              {pointText(m)}
               <span className="font-casmath text-[1.3em] leading-none">)</span>
             </div>
           ) : (
@@ -971,26 +1003,41 @@ export function GraphsApp({
   );
 }
 
+type Box = { left: number; top: number; w: number; h: number };
+
 /** Label positions beside each curve, nudged down so no two overlap. */
-function placeLabels<F extends { n: number }>(
+function placeLabels<F extends { n: number; text: string }>(
   fns: F[],
   labelFor: (n: number) => { x: number; y: number } | null,
   width: number,
   fs: number,
+  /** Each label's size as drawn (measured once it has been). */
+  sizeOf: (f: F) => { w: number; h: number },
+  /** How much of the graph (curve points, axis numbers) a box would cover. */
+  crowd: (box: { left: number; top: number; w: number; h: number }) => number = () => 0,
 ): { f: F; left: number; top: number }[] {
-  const out: { f: F; left: number; top: number }[] = [];
-  const lineH = fs * 1.9;
+  const out: { f: F; left: number; top: number; w: number; h: number }[] = [];
   for (const f of fns) {
     const at = labelFor(f.n);
     if (!at) continue;
-    const left = Math.min(at.x, width * 0.62);
-    let top = Math.max(2, at.y - fs * 2.1);
+    const { w, h } = sizeOf(f);
+    // Just right of the curve and above it, as on the handheld, when that's clear; otherwise pulled in from the right
+    // edge, or left of the curve, and above or below it: whichever runs over the least of the graph (another curve,
+    // an axis number, a marked point).
+    const margin = fs * 0.3;
+    const xs = at.x + w + margin <= width ? [at.x] : [Math.min(at.x, width * 0.62), Math.max(0, width - w - margin), Math.max(0, at.x - w - fs * 0.6)];
+    const tops = [Math.max(2, at.y - fs * 2.1), at.y + fs * 0.6];
+    const spots = tops.flatMap((t) => xs.map((x) => ({ left: x, top: t })));
+    const best = spots.reduce((b, sp) => (crowd({ ...sp, w, h }) < crowd({ ...b, w, h }) - 0.5 ? sp : b));
+    const left = best.left;
+    let top = best.top;
+    // Nudged down, a line at a time, past any label already placed where it would go.
     for (let guard = 0; guard < 8; guard++) {
-      const clash = out.some((o) => Math.abs(o.top - top) < lineH && Math.abs(o.left - left) < width * 0.35);
+      const clash = out.some((o) => o.left < left + w && left < o.left + o.w && o.top < top + h && top < o.top + o.h);
       if (!clash) break;
-      top += lineH;
+      top += h + fs * 0.2;
     }
-    out.push({ f, left, top });
+    out.push({ f, left, top, w, h });
   }
   return out;
 }
@@ -1235,6 +1282,44 @@ function niceTicks(lo: number, hi: number, scl: number): number[] {
   const out: number[] = [];
   for (let t = Math.ceil(lo / scl) * scl; t <= hi; t += scl) if (Math.abs(t) > 1e-12) out.push(t);
   return out;
+}
+
+/**
+ * The numbers along the axes, where draw writes them: the window's end values
+ * (x below the axis at each end, y left of it, unless hidden) and the first
+ * tick on each positive half, as on the handheld; not when the ticks are too
+ * dense to draw, or the number would sit on the other axis with no tick under
+ * it. Point labels keep clear of them (placePointLabels).
+ */
+function axisNumbers(page: GraphsPage, W: number, H: number) {
+  type N = { text: string; x: number; y: number; align: "left" | "right" | "center"; baseline: "top" | "bottom" | "middle" };
+  const w = page.window;
+  if (!page.axes || page.hideAnalytic) return [];
+  const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
+  const py = (y: number) => ((w.ymax - y) / (w.ymax - w.ymin)) * H;
+  const ax = Math.min(Math.max(py(0), 0), H);
+  const ay = Math.min(Math.max(px(0), 0), W);
+  const tick = Math.max(2.5, W * 0.008);
+  const out: N[] = [];
+  if (!page.hideEndValues)
+    out.push(
+      { text: trim(w.xmin), x: 2, y: ax + tick + 1, align: "left", baseline: "top" },
+      { text: trim(w.xmax), x: W - 2, y: ax + tick + 1, align: "right", baseline: "top" },
+      { text: trim(w.ymax), x: ay - tick - 2, y: 2, align: "right", baseline: "top" },
+      { text: trim(w.ymin), x: ay - tick - 2, y: H - 2, align: "right", baseline: "bottom" },
+    );
+  if (w.xscl > 0 && w.xscl < w.xmax && niceTicks(w.xmin, w.xmax, w.xscl).length) out.push({ text: trim(w.xscl), x: px(w.xscl), y: ax + tick + 1, align: "center", baseline: "top" });
+  if (w.yscl > 0 && w.yscl < w.ymax && niceTicks(w.ymin, w.ymax, w.yscl).length) out.push({ text: trim(w.yscl), x: ay - tick - 2, y: py(w.yscl), align: "right", baseline: "middle" });
+  return out;
+}
+
+/** axisNumbers as boxes (the canvas's font, Arial digits about 0.56em wide). */
+function axisNumberBoxes(page: GraphsPage, W: number, H: number, SW: number) {
+  const f = Math.max(8, SW * 0.025);
+  return axisNumbers(page, W, H).map((n) => {
+    const w = n.text.length * f * 0.56;
+    return { left: n.align === "left" ? n.x : n.align === "right" ? n.x - w : n.x - w / 2, top: n.baseline === "top" ? n.y : n.baseline === "bottom" ? n.y - f : n.y - f / 2, w, h: f };
+  });
 }
 
 const trim = (v: number) => {
@@ -1823,25 +1908,12 @@ function draw(
     g.lineTo(ay + ah * 0.8, ah * 1.6);
     g.closePath();
     g.fill();
-    // End values: x below the axis at each end, y to the left of the axis (unless hidden).
     g.font = `${fs}px Arial, Helvetica, sans-serif`;
-    if (!page.hideEndValues) {
-      g.textBaseline = "top";
-      g.textAlign = "left";
-      g.fillText(trim(w.xmin), 2, ax + tick + 1);
-      g.textAlign = "right";
-      g.fillText(trim(w.xmax), W - 2, ax + tick + 1);
-      g.fillText(trim(w.ymax), ay - tick - 2, 2);
-      g.textBaseline = "bottom";
-      g.fillText(trim(w.ymin), ay - tick - 2, H - 2);
+    for (const n of axisNumbers(page, W, H)) {
+      g.textAlign = n.align;
+      g.textBaseline = n.baseline;
+      g.fillText(n.text, n.x, n.y);
     }
-    // The first tick on each positive half is numbered, as on the handheld.
-    g.textBaseline = "top";
-    g.textAlign = "center";
-    if (w.xscl > 0 && w.xscl < w.xmax) g.fillText(trim(w.xscl), px(w.xscl), ax + tick + 1);
-    g.textAlign = "right";
-    g.textBaseline = "middle";
-    if (w.yscl > 0 && w.yscl < w.ymax) g.fillText(trim(w.yscl), ay - tick - 2, py(w.yscl));
     g.font = `${fs * 1.05}px Arial, Helvetica, sans-serif`;
     g.textAlign = "right";
     g.textBaseline = "bottom";

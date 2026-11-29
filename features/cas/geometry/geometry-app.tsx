@@ -733,14 +733,15 @@ export function GeometryApp({
               </g>
             );
           })}
-          {[...shapes].map(([id, s]) => {
+          {[...shapes].map(([id, s], _, all) => {
             if (s.t !== "pt") return null;
             const free = page.objects.some((o) => o.id === id && o.kind === "point");
+            const name = nameSpot(s.p, all);
             return (
               <g key={id}>
                 <circle cx={X(s.p.x)} cy={Y(s.p.y)} r={marked.has(id) ? 5 : 3.5 * weightFactor(attrsOf.get(id)?.weight)} fill={marked.has(id) || free ? ink(id) : "#fff"} stroke={ink(id)} strokeWidth={1.3} />
                 {nameOf(id) !== undefined && !(mode?.kind === "label" && mode.id === id) && (
-                  <text x={X(s.p.x) + fs * 0.35} y={Y(s.p.y) - fs * 0.35} fontSize={fs} fontStyle="italic" fontFamily='"STIX Two Text Variable", serif' fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
+                  <text x={X(s.p.x) + name.dx * fs * 0.55} y={Y(s.p.y) - name.dy * fs * 0.55} textAnchor={name.anchor} dominantBaseline={name.baseline} fontSize={fs} fontStyle="italic" fontFamily='"STIX Two Text Variable", serif' fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                     {nameOf(id)!.replace(/'/g, "′")}
                   </text>
                 )}
@@ -894,6 +895,24 @@ function shapePoints(s: Shape): Pt[] {
 }
 
 /** Where an object's label goes: under a line's middle, at a circle's top right, by a shape's first corner. */
+/**
+ * Which side of its point a point's name goes: away from the middle of the
+ * figure's points, so a vertex's name sits outside its shape and off its angle
+ * marks; up and to the right for a lone point. dx and dy are a unit direction
+ * (y up), with the text anchored on the side facing the point.
+ */
+function nameSpot(p: Pt, all: [string, Shape][]): { dx: number; dy: number; anchor: "start" | "middle" | "end"; baseline: "auto" | "central" | "hanging" } {
+  const pts = all.flatMap(([, s]) => (s.t === "pt" ? [s.p] : []));
+  let [dx, dy] = [Math.SQRT1_2, Math.SQRT1_2];
+  if (pts.length > 1) {
+    const vx = p.x - pts.reduce((a, q) => a + q.x, 0) / pts.length;
+    const vy = p.y - pts.reduce((a, q) => a + q.y, 0) / pts.length;
+    const len = Math.hypot(vx, vy);
+    if (len > 1e-9) [dx, dy] = [vx / len, vy / len];
+  }
+  return { dx, dy, anchor: dx > 0.35 ? "start" : dx < -0.35 ? "end" : "middle", baseline: dy > 0.35 ? "auto" : dy < -0.35 ? "hanging" : "central" };
+}
+
 function labelSpot(s: Shape): Pt {
   switch (s.t) {
     case "pt":
