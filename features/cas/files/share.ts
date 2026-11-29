@@ -10,10 +10,15 @@
  * typed maths as text rather than an object per character and drops
  * definitions that later ones replace, and deflate compresses against
  * DICTIONARY, the JSON documents keep repeating, which then costs a few
- * bytes instead of hundreds.
+ * bytes instead of hundreds. Before that, `lean` swaps out what the document
+ * holds twice (a row beside its text, a column's values beside its cells, a
+ * list's definition beside its column) for a mark, but only where `fatten`
+ * gets back exactly what was there.
  */
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import { addDefinition } from "../engine/client";
+import { parse } from "../math/ast";
+import { astToRow } from "../math/tree";
 import type { Saved } from "../state/persist";
 import { DICTIONARY } from "./share-dictionary";
 
@@ -71,6 +76,76 @@ export function unpack(v: Json): Json {
   return v;
 }
 
+/**
+ * Where a row sits beside the text it was made from. `true` (never a row)
+ * marks one left out because parsing the text gives it back exactly; the
+ * history's own entries were made that way (cas-app.tsx), as are many typed rows.
+ */
+const ROW_TEXT: Record<string, string[]> = { input: ["inputText"], output: ["outputText"], row: ["text", "rhs"], xRow: ["x"], yRow: ["y"] };
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const rowOf = (text: string): unknown => {
+  try {
+    return astToRow(parse(text));
+  } catch {
+    return undefined;
+  }
+};
+const textFor = (o: Record<string, Json>, k: string) => ROW_TEXT[k]?.map((t) => o[t]).find((t) => typeof t === "string") as string | undefined;
+/** A named column as its list's definition reads when the engine took the cells as they are. */
+const listDef = (c: { name?: string; values?: string[] }) => c.name && c.values && `${c.name}:=[${c.values.join(",")}]`;
+const listCols = (doc: Saved["doc"]) => doc.pages.flatMap((p) => (p.kind === "lists" ? p.cols : []));
+
+function leanTree(v: Json): Json {
+  if (Array.isArray(v)) return v.map(leanTree);
+  if (!v || typeof v !== "object") return v;
+  const out = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, leanTree(x)]));
+  for (const k of Object.keys(ROW_TEXT)) {
+    const text = textFor(v, k);
+    // pack already drops a history row that's just its text typed.
+    const typed = TYPED.includes(k) && same(v[k], Array.from(text ?? "", (c) => ({ t: "ch", c })));
+    if (Array.isArray(v[k]) && text !== undefined && !typed && same(rowOf(text), v[k])) out[k] = true;
+  }
+  // A cell that shows what was typed: 0 in place of the copy (values are strings, so 0 can't be one).
+  if (Array.isArray(v.cells) && Array.isArray(v.values)) {
+    const cells = v.cells;
+    out.values = v.values.map((x, i) => (x === cells[i] ? 0 : x));
+  }
+  return out;
+}
+function fattenTree(v: Json): Json {
+  if (Array.isArray(v)) return v.map(fattenTree);
+  if (!v || typeof v !== "object") return v;
+  const out = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fattenTree(x)]));
+  for (const k of Object.keys(ROW_TEXT)) {
+    const text = textFor(v, k);
+    if (v[k] === true && text !== undefined) out[k] = (rowOf(text) ?? []) as Json;
+  }
+  if (Array.isArray(v.cells) && Array.isArray(v.values)) {
+    const cells = v.cells;
+    out.values = v.values.map((x, i) => (x === 0 ? cells[i]! : x));
+  }
+  return out;
+}
+
+/** The document with what it holds twice left out; a list's definition that matches its column becomes the column's place among the document's lists. */
+export function lean(saved: Saved): Json {
+  const defs = listCols(saved.doc).map(listDef);
+  const ref = (d: string) => (defs.includes(d) ? defs.indexOf(d) : d);
+  const problems = saved.doc.problems && Object.fromEntries(Object.entries(saved.doc.problems).map(([k, ds]) => [k, ds.map(ref)]));
+  const doc = problems ? { ...saved.doc, problems } : saved.doc;
+  return leanTree({ ...saved, doc, definitions: saved.definitions.map(ref) } as unknown as Json);
+}
+/** The reverse of `lean`. */
+export function fatten(v: Json): unknown {
+  const s = fattenTree(v) as unknown as { doc?: Saved["doc"]; definitions?: unknown[] };
+  if (!s?.doc || !Array.isArray(s.doc.pages)) return s;
+  const defs = listCols(s.doc).map(listDef);
+  const deref = (d: unknown) => (typeof d === "number" ? defs[d] : d);
+  if (Array.isArray(s.definitions)) s.definitions = s.definitions.map(deref);
+  if (s.doc.problems) s.doc.problems = Object.fromEntries(Object.entries(s.doc.problems).map(([k, ds]) => [k, Array.isArray(ds) ? ds.map(deref) : ds])) as Record<string, string[]>;
+  return s;
+}
+
 /** Links longer than this may be cut short by chat apps and email. */
 export const LONG_LINK = 8000;
 
@@ -88,8 +163,8 @@ const fromBase64Url = (s: string) => {
 
 /** The fragment for a document: #=<packed JSON deflated against DICTIONARY, base64url>. */
 export function shareFragment(saved: Saved): string {
-  const lean = { ...saved, definitions: saved.definitions.reduce(addDefinition, []) };
-  return PREFIX + toBase64Url(deflateSync(strToU8(JSON.stringify(pack(lean as unknown as Json))), { level: 9, dictionary: DICTIONARY }));
+  const fewer = { ...saved, definitions: saved.definitions.reduce(addDefinition, []) };
+  return PREFIX + toBase64Url(deflateSync(strToU8(JSON.stringify(pack(lean(fewer)))), { level: 9, dictionary: DICTIONARY }));
 }
 
 /** Whether a URL's hash carries a shared document. */
@@ -103,7 +178,7 @@ export function readShareFragment(hash: string): Saved | null {
   if (!isShareFragment(hash)) return null;
   try {
     const bytes = fromBase64Url(decodeURIComponent(hash.slice(PREFIX.length)));
-    return checkSaved(unpack(JSON.parse(strFromU8(inflateSync(bytes, { dictionary: DICTIONARY })))));
+    return checkSaved(fatten(unpack(JSON.parse(strFromU8(inflateSync(bytes, { dictionary: DICTIONARY }))))));
   } catch {
     return null;
   }

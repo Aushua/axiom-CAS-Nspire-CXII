@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../engine/evaluate";
-import { chars } from "../math/tree";
+import { parse } from "../math/ast";
+import { astToRow, chars } from "../math/tree";
 import { newDocument } from "../state/document";
-import { axiomFile, axiomMember, axiomName, isShareFragment, pack, readAxiom, readShareFragment, shareFragment, unpack } from "./share";
+import { axiomFile, axiomMember, axiomName, fatten, isShareFragment, lean, pack, readAxiom, readShareFragment, shareFragment, unpack } from "./share";
 
 const saved = () => ({ doc: { ...newDocument("calculator", "Homework 3") }, settings: DEFAULT_SETTINGS, definitions: ["a:=5", "f(x):=x^2"] });
 
@@ -45,6 +46,29 @@ describe("share links", () => {
     };
     expect(unpack(JSON.parse(JSON.stringify(pack(tricky))))).toEqual(tricky);
     expect(pack(tricky.entry)).toEqual({ inputText: "1+1", output: [{ t: "sup", exp: ["2"] }], outputText: "^2" });
+  });
+
+  it("leaves out what the document holds twice, and gets it all back", () => {
+    const row = (t: string) => astToRow(parse(t));
+    const w = ["465", "5.5", "3.0"];
+    const doc = newDocument("calculator", "Twice");
+    doc.pages = [
+      { kind: "calculator", id: 1, problem: 1, history: [{ id: 2, input: row("1/2+x^2"), inputText: "1/2+x^2", output: row("x^2+1/2"), outputText: "x^2+1/2" }], edit: { row: [], cursor: { path: [], index: 0 } }, sel: null },
+      // A row that isn't what its text parses to (typed differently) stays as it is.
+      { kind: "graphs", ...newDocument("graphs").pages[0]!, functions: [{ n: 1, text: "x^2", row: row("x^2") }, { n: 2, text: "x/2", row: chars("x/2") }] } as never,
+      { kind: "lists", id: 3, problem: 1, cols: [{ name: "w", cells: w, values: w }, { name: "lw", formula: "=log(w)", cells: ["=1"], values: ["1", "log(5.5)"] }], sel: { row: 0, col: 0 }, edit: null },
+    ];
+    doc.problems = { "2": ["w:=[465,5.5,3.0]", "b:=2"] };
+    const s = { doc, settings: DEFAULT_SETTINGS, definitions: ["w:=[465,5.5,3.0]", "lw:=[1,log10(5.5)]"] };
+    const thin = JSON.stringify(lean(s));
+    expect(thin).toContain('"input":true');
+    expect(thin).toContain('"output":true');
+    expect(thin).toContain('"values":[0,0,0]');
+    expect(thin).toContain('"definitions":[0,"lw:=');
+    expect(thin).toContain('"2":[0,"b:=2"]');
+    expect(thin).toContain('"row":[{"t":"ch","c":"x"},{"t":"ch","c":"/"}');
+    expect(fatten(JSON.parse(thin))).toEqual(s);
+    expect(readShareFragment(shareFragment(s))).toEqual(s);
   });
 
   it("reads a fragment the browser percent-encoded", () => {
