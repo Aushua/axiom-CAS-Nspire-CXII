@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { parsePtt } from "../state/ptt";
+import { ACTIVE_KEY } from "../ai/threads";
+import { activeAddons, ADDONS, CATEGORIES, installedFrom } from "./registry";
+
+describe("add-on registry", () => {
+  it("names each add-on after the folder of its addon.tsx (scripts/precache.mjs splits the build by it)", () => {
+    for (const a of ADDONS) expect(existsSync(fileURLToPath(new URL(`../${a.id}/addon.tsx`, import.meta.url))), a.id).toBe(true);
+  });
+  it("gives every permission a reason, and network a host", () => {
+    for (const a of ADDONS) {
+      for (const x of a.permissions) expect(x.why.length, `${a.id} ${x.p}`).toBeGreaterThan(10);
+      if (a.permissions.some((x) => x.p === "network")) expect(a.hosts?.length, a.id).toBeGreaterThan(0);
+    }
+  });
+  it("gives every add-on what its store page shows", () => {
+    for (const a of ADDONS) {
+      expect(CATEGORIES[a.category], a.id).toBeDefined();
+      expect(a.author && a.tagline && a.tint && a.about, a.id).toBeTruthy();
+      expect(a.features.length, a.id).toBeGreaterThanOrEqual(3);
+      // The overview is short: the Features blocks carry the detail.
+      expect(a.about.length, a.id).toBeLessThan(400);
+    }
+  });
+  it("declares the assistant's chats for removal", () => {
+    expect(ADDONS.find((a) => a.id === "ai")?.data.local).toContain(ACTIVE_KEY);
+  });
+  it("keeps the assistant for a student who set it up before Add-ons", () => {
+    expect(installedFrom(null, { provider: "anthropic" })).toEqual(["ai"]);
+    expect(installedFrom(null, null)).toEqual([]);
+    expect(installedFrom([], { provider: "anthropic" })).toEqual([]);
+    expect(installedFrom(["ai", "gone"], null)).toEqual(["ai"]);
+  });
+  it("leaves out an add-on Press-to-Test switches off", () => {
+    expect(activeAddons(["ai"], null).map((a) => a.id)).toEqual(["ai"]);
+    expect(activeAddons(["ai"], parsePtt("ptt:Radian:No:No:No:No:No"))).toHaveLength(1);
+    expect(activeAddons(["ai"], parsePtt("ptt:Radian:No:No:No:No:Yes"))).toHaveLength(0);
+  });
+});

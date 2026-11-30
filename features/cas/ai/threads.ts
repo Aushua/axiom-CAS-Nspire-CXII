@@ -7,22 +7,8 @@
  */
 import { createStore, del, set, values } from "idb-keyval";
 import type { Saved } from "../state/persist";
+import type { Checkpoint } from "../addons/api";
 import type { CalcMessage } from "./agent";
-
-/**
- * The calculator as it was when a turn began, so the student can take back
- * what that reply did (Undo changes). owner: the thread whose document was
- * open then; view: where the calculator was; cached: Home → Current's document.
- */
-export type Checkpoint = {
-  saved: Saved;
-  path: string | null;
-  scratch: boolean;
-  dirty: boolean;
-  owner: string | null;
-  view: "home" | "browse" | "doc";
-  cached: unknown;
-};
 
 export type Thread = {
   id: string;
@@ -90,19 +76,6 @@ export function cleanTitle(raw: string): string {
   }
   while (kept.length && !/[\p{L}\p{N})\]}]/u.test(kept.at(-1)!)) kept.pop();
   return kept.join(" ").replace(/[.!:;]+$/, "");
-}
-
-/**
- * How a thread's document comes back: with its file in My Documents if it
- * has one (unsaved changes kept), otherwise as an unsaved document. Null for
- * a thread with nothing to bring back.
- */
-export function restoreOf(t: Thread, file: Saved | undefined): { saved: Saved; path: string | null; dirty: boolean } | null {
-  if (t.docPath && file) {
-    const saved = t.doc ?? file;
-    return { saved, path: t.docPath, dirty: JSON.stringify(saved.doc) !== JSON.stringify(file.doc) };
-  }
-  return t.doc ? { saved: t.doc, path: null, dirty: true } : null;
 }
 
 /** The calculator's document shows in the chat only while it's the active thread's own. */

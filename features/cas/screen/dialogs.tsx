@@ -175,7 +175,8 @@ function PillContent({ status }: { status: EngineStatus }) {
   return (
     <>
       <span aria-hidden className={cn("size-1.5 rounded-full transition-colors duration-200", dot)} />
-      {status === "loading" || status === "busy" ? <TextShimmer>{text}</TextShimmer> : text}
+      {/* A phone's header is only as wide as the calculator: the dot says it there. */}
+      <span className="max-sm:sr-only">{status === "loading" || status === "busy" ? <TextShimmer>{text}</TextShimmer> : text}</span>
     </>
   );
 }
@@ -200,7 +201,7 @@ export function EnginePill({ status, ref, hidden }: { status: EngineStatus; ref?
     <span
       ref={ref}
       className={cn(
-        "relative inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[12px] font-medium text-muted-foreground",
+        "relative inline-flex h-8 items-center gap-2 rounded-full border border-border bg-card px-3 text-[12px] font-medium whitespace-nowrap text-muted-foreground",
         hidden && "invisible",
       )}
     >

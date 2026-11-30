@@ -358,7 +358,7 @@ export function HandheldPanel({
 
 /** The header's Handheld button: connected or not, at a glance. */
 /** The header's buttons (Handheld, Assistant): beUI's outline button as a quiet pill. */
-export const HEADER_PILL = "text-[13px] text-muted-foreground hover:text-foreground aria-expanded:bg-muted/60 aria-expanded:text-foreground";
+export const HEADER_PILL = "text-[13px] whitespace-nowrap text-muted-foreground hover:text-foreground aria-expanded:bg-muted/60 aria-expanded:text-foreground";
 
 export function HandheldButton({ onClick }: { onClick: () => void }) {
   const link = useLink();
@@ -374,8 +374,8 @@ export function HandheldButton({ onClick }: { onClick: () => void }) {
       className={HEADER_PILL}
     >
       <Usb size={14} aria-hidden />
-      {/* A phone's header has room for the word on Assistant only. */}
-      <span aria-hidden className="max-sm:hidden">Handheld</span>
+      {/* The header's own width is the device's: below lg only Assistant and Add-ons keep their word. */}
+      <span aria-hidden className="max-lg:hidden">Handheld</span>
       {on && <span aria-hidden className="size-1.5 rounded-full bg-emerald-400" />}
     </Button>
   );

@@ -1,11 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { newDocument } from "../state/document";
-import { DEFAULT_SETTINGS } from "../engine/evaluate";
-import type { Saved } from "../state/persist";
-import { cleanTitle, fallbackTitle, newestFirst, newThread, ownsOpenDoc, restoreOf } from "./threads";
-
-const saved = (title: string): Saved => ({ doc: newDocument("calculator", title), settings: DEFAULT_SETTINGS, definitions: [] });
+import { cleanTitle, fallbackTitle, newestFirst, newThread, ownsOpenDoc } from "./threads";
 
 describe("thread titles", () => {
   it("falls back to the first message, on one line and cut short", () => {
@@ -48,17 +43,5 @@ describe("document ownership", () => {
     expect(ownsOpenDoc("a", "b", true)).toBe(false);
     expect(ownsOpenDoc(null, "b", true)).toBe(false);
     expect(ownsOpenDoc("a", "a", false)).toBe(false);
-  });
-  it("brings a thread's document back from its file, or as an unsaved snapshot", () => {
-    const t = newThread();
-    expect(restoreOf(t, undefined)).toBeNull();
-    const snap = saved("Work");
-    expect(restoreOf({ ...t, doc: snap }, undefined)).toEqual({ saved: snap, path: null, dirty: true });
-    const file = saved("Work");
-    expect(restoreOf({ ...t, doc: snap, docPath: "My Documents/Work.tns" }, { ...file, doc: snap.doc })).toEqual({ saved: snap, path: "My Documents/Work.tns", dirty: false });
-    const edited = { ...snap, doc: { ...snap.doc, active: 1 } };
-    expect(restoreOf({ ...t, doc: edited, docPath: "My Documents/Work.tns" }, snap)?.dirty).toBe(true);
-    // The file was deleted: the snapshot comes back unsaved.
-    expect(restoreOf({ ...t, doc: snap, docPath: "My Documents/Gone.tns" }, undefined)?.path).toBeNull();
   });
 });

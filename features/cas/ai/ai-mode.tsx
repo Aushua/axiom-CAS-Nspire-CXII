@@ -14,7 +14,8 @@ import { StatefulButton } from "@/components/motion/button/stateful";
 import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/center-morph-modal";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/motion/dropdown-menu";
 import { Input } from "@/components/motion/input";
-import { AssistantChat, chatBusy, type Assistant, type DocActions, type DocInfo } from "./assistant";
+import { AssistantChat, chatBusy, type Assistant, type DocInfo } from "./assistant";
+import type { DocActions } from "../addons/api";
 import { HeaderAction } from "./ai-panel";
 import { ThreadSidebar } from "./thread-list";
 

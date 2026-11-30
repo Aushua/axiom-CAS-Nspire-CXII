@@ -1,0 +1,827 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Add-ons, laid out like an app store and built from beUI throughout:
+ * shelves down the side (Discover, Installed, Liked and the categories), a
+ * Featured carousel, cards with "by author" and a button that answers in
+ * place (Install fills with the download's real progress and folds into a
+ * tick, then becomes Open; Remove asks inside itself; Like pops), and a page
+ * for each add-on with its screenshots, overview, features and permissions.
+ * Every press sounds through cuelume, then its outcome (a toast's success or
+ * error). Everything shown comes from addons/registry.ts.
+ */
+import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import {
+  Bot,
+  Calculator,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  FileText,
+  Globe,
+  Heart,
+  Maximize2,
+  PackageCheck,
+  PanelRight,
+  Puzzle,
+  Search,
+  ShieldCheck,
+  Usb,
+  type LucideIcon,
+} from "lucide-react";
+import { AnimatedBadge } from "@/components/motion/animated-badge";
+import { Button } from "@/components/motion/button/base";
+import { CARD_TARGET_CLASS, Card } from "@/components/motion/card";
+import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/center-morph-modal";
+import { Checkbox } from "@/components/motion/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/motion/dropdown-menu";
+import { DeleteButton } from "@/components/motion/delete-button";
+import { DownloadButton } from "@/components/motion/download-button";
+import { ImageViewer, ImageViewerContent, ImageViewerGallery, ImageViewerThumbnail } from "@/components/motion/morphing-lightbox";
+import { Input } from "@/components/motion/input";
+import { LikeButton } from "@/components/motion/like-button";
+import { NumberTicker } from "@/components/motion/number-ticker";
+import { SharedLayoutBg } from "@/components/motion/shared-layout-bg";
+import { Tabs, TabsList, TabsTrigger } from "@/components/motion/tabs";
+import { cn } from "@/lib/utils";
+import { EASE_OUT } from "@/lib/ease";
+import { cue } from "../sound";
+import { toast } from "../toast";
+import type { Permission } from "./api";
+import { ADDONS, bannerOf, CATEGORIES, install, likedAddons, offInTests, opensAs, screenshotsOf, setLiked, uninstall, type AddonEntry, type Category } from "./registry";
+
+type Shelf = "discover" | "installed" | "liked" | Category;
+
+/** How each permission reads on an add-on's page. */
+const PERMISSIONS: Record<Permission, { title: string; icon: LucideIcon }> = {
+  calculator: { title: "Uses the calculator", icon: Calculator },
+  documents: { title: "Works with your documents", icon: FileText },
+  panel: { title: "Side panel", icon: PanelRight },
+  page: { title: "Full-page view", icon: Maximize2 },
+  webmcp: { title: "Browser AI agents", icon: Bot },
+  network: { title: "Uses the internet", icon: Globe },
+  handheld: { title: "Talks to a calculator", icon: Usb },
+};
+
+/** The overview's own little Markdown: **bold**, *italic* and `code`, nothing else. */
+export function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/).map((t, i) => {
+    if (/^\*\*[^*]+\*\*$/.test(t)) return <strong key={i} className="font-semibold text-foreground">{t.slice(2, -2)}</strong>;
+    if (/^\*[^*]+\*$/.test(t)) return <em key={i}>{t.slice(1, -1)}</em>;
+    if (/^`[^`]+`$/.test(t)) return <code key={i} className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground">{t.slice(1, -1)}</code>;
+    return t;
+  });
+}
+
+/** Each add-on's download size, from the build's precache.json (none in development). */
+function useSizes(open: boolean) {
+  const [sizes, setSizes] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!open || !import.meta.env.PROD) return;
+    fetch("precache.json")
+      .then((r) => r.json() as Promise<{ addons?: Record<string, { size: number }> }>)
+      .then((m) => setSizes(Object.fromEntries(Object.entries(m.addons ?? {}).map(([id, a]) => [id, a.size]))))
+      .catch(() => undefined);
+  }, [open]);
+  return sizes;
+}
+
+const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+const matches = (a: AddonEntry, q: string) =>
+  [a.name, a.tagline, a.author, CATEGORIES[a.category].name, a.about, ...a.features.map((f) => `${f.title} ${f.body}`)].some((t) => t.toLowerCase().includes(q));
+
+/** The add-on's icon on its coloured tile, as an app icon. */
+function Tile({ a, className, iconSize }: { a: AddonEntry; className?: string; iconSize: number }) {
+  return (
+    <span aria-hidden className={cn("grid shrink-0 place-items-center bg-linear-to-br text-white shadow-sm ring-1 ring-white/10 ring-inset", a.tint, className)}>
+      <a.icon size={iconSize} strokeWidth={1.75} />
+    </span>
+  );
+}
+
+type Shared = {
+  installed: string[];
+  onChange: (ids: string[]) => void;
+  onOpen?: (id: string) => void;
+  onShow: (id: string) => void;
+};
+
+/**
+ * Install, answering in place: the pill fills with the download's progress,
+ * folds into a tick, and opens back out as Open. An installed add-on with
+ * nothing to open just says so.
+ */
+function GetButton({ a, installed, onChange, onOpen, className, width = 108, listing }: Shared & { a: AddonEntry; className?: string; width?: number; listing?: boolean }) {
+  const on = installed.includes(a.id);
+  // In a list, an add-on not installed has no button: the card opens its page, which has Install.
+  if (listing && !on) return null;
+  if (on)
+    return opensAs(a) && onOpen ? (
+      <Button size="sm" variant="secondary" className={cn("h-10 rounded-full px-5 font-semibold", className)} onClick={() => onOpen(a.id)} aria-label={`Open ${a.name}`} data-cuelume-open>
+        Open
+      </Button>
+    ) : (
+      <AnimatedBadge status="success" size="md" className={className}>
+        Installed
+      </AnimatedBadge>
+    );
+  return (
+    <DownloadButton
+      width={width}
+      className={className}
+      aria-label={`Install ${a.name}`}
+      labels={{ download: "Install", downloading: "Installing", downloaded: "Installed", progress: `${a.name} download` }}
+      onDownload={async (report) => {
+        cue("tap");
+        try {
+          const ids = await install(a.id, report);
+          toast.success(`${a.name} is installed.`);
+          // The button folds into its tick first; then it opens out as Open.
+          setTimeout(() => onChange(ids), 1450);
+        } catch (err) {
+          toast.error(`${a.name} couldn't download. Check your connection and try again.`);
+          throw err;
+        }
+      }}
+    />
+  );
+}
+
+/** A card in a shelf: the whole card opens its page; an installed one also has Open. */
+function AddonCard({ a, ...shared }: Shared & { a: AddonEntry }) {
+  return (
+    <li>
+      <Card size="compact" interactive className="flex-row items-start gap-3 px-3 py-3">
+        <Tile a={a} className="size-12 rounded-[0.9rem]" iconSize={23} />
+        <div className="min-w-0 flex-1">
+          <button type="button" onClick={() => shared.onShow(a.id)} data-cuelume-navigate className={cn("block max-w-full truncate text-left font-medium focus-visible:outline-none", CARD_TARGET_CLASS)}>
+            {a.name}
+          </button>
+          {/* Two lines: the tagline is what the card is for, so it doesn't truncate to nothing. */}
+          <p className="line-clamp-2 text-sm leading-snug text-muted-foreground">{a.tagline}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground/70">by {a.author}</p>
+        </div>
+        <GetButton a={a} {...shared} listing className="relative z-10 mt-0.5" width={96} />
+      </Card>
+    </li>
+  );
+}
+
+function Section({ title, children, aside, blurb, icon: Icon }: { title: string; children: ReactNode; aside?: ReactNode; blurb?: string; icon?: LucideIcon }) {
+  return (
+    <section className="grid grid-cols-1 gap-3">
+      <div className="flex items-start gap-3">
+        {Icon && (
+          <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
+            <Icon size={17} />
+          </span>
+        )}
+        <div className="min-w-0">
+          <div className="flex items-baseline gap-2">
+            <h3 className="text-lg font-semibold tracking-tight">{title}</h3>
+            {aside && <span className="text-sm text-muted-foreground">{aside}</span>}
+          </div>
+          {blurb && <p className="text-sm text-muted-foreground">{blurb}</p>}
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Cards({ list, ...props }: Shared & { list: AddonEntry[] }) {
+  return (
+    <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(19rem,1fr))]">
+      {list.map((a) => (
+        <AddonCard key={a.id} a={a} {...props} />
+      ))}
+    </ul>
+  );
+}
+
+function Empty({ icon: Icon, title, body, action }: { icon: LucideIcon; title: string; body: string; action?: ReactNode }) {
+  return (
+    <div className="grid justify-items-center gap-2 py-16 text-center">
+      <Icon size={28} aria-hidden className="text-muted-foreground" />
+      <p className="font-medium">{title}</p>
+      <p className="max-w-xs text-sm text-muted-foreground">{body}</p>
+      {action}
+    </div>
+  );
+}
+
+/** The Featured carousel: one add-on at a time, with arrows and dots to move between them. */
+function Hero({ list, ...shared }: Shared & { list: AddonEntry[] }) {
+  const [[i, dir], setAt] = useState<[number, number]>([0, 1]);
+  const reduce = useReducedMotion();
+  const a = list[i];
+  if (!a) return null;
+  const banner = bannerOf(a.id);
+  const shot = screenshotsOf(a.id)[0];
+  const go = (n: number) => {
+    cue("navigate", { direction: n < i ? "back" : "forward" });
+    setAt([(n + list.length) % list.length, n < i ? -1 : 1]);
+  };
+  return (
+    <section aria-roledescription="carousel" aria-label="Featured add-ons" className="grid grid-cols-1 gap-3">
+      <div className="relative isolate h-60 overflow-hidden rounded-3xl">
+        <AnimatePresence initial={false} custom={dir}>
+          <motion.div
+            key={a.id}
+            custom={dir}
+            role="group"
+            aria-roledescription="slide"
+            aria-label={`${i + 1} of ${list.length}: ${a.name}`}
+            initial={reduce ? { opacity: 0 } : { x: `${dir * 100}%` }}
+            animate={reduce ? { opacity: 1 } : { x: 0 }}
+            exit={reduce ? { opacity: 0 } : { x: `${dir * -100}%` }}
+            transition={{ type: "spring", duration: 0.5, bounce: 0 }}
+            className="absolute inset-0 isolate flex bg-surface p-5 text-white sm:p-6"
+          >
+            {banner ? (
+              <img src={banner} alt="" className="absolute inset-0 -z-10 size-full object-cover" />
+            ) : (
+              // The add-on's colour as a low glow on the app's dark surface, not a full wash.
+              <div aria-hidden className={cn("absolute inset-0 -z-20 bg-radial-[ellipse_at_0%_100%] opacity-40", a.tint, "via-transparent to-transparent")} />
+            )}
+            {banner ? null : shot ? (
+              <img src={shot} alt="" className="absolute top-5 right-6 -z-10 hidden h-[120%] rotate-2 rounded-xl shadow-2xl ring-1 ring-black/15 sm:block" />
+            ) : (
+              <a.icon aria-hidden size={260} strokeWidth={1} className="absolute -top-10 -right-8 -z-10 rotate-12 opacity-20" />
+            )}
+            <div aria-hidden className="absolute inset-0 -z-10 bg-linear-to-t from-black/55 via-black/10 to-transparent" />
+            <div className="mt-auto flex w-full flex-wrap items-end gap-4">
+              <span aria-hidden className="grid size-16 shrink-0 place-items-center rounded-[1.1rem] bg-white/15 ring-1 ring-white/25 backdrop-blur-md max-sm:hidden">
+                <a.icon size={30} strokeWidth={1.75} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] font-semibold tracking-[0.14em] text-white/80 uppercase">Featured · {CATEGORIES[a.category].name}</p>
+                <button
+                  type="button"
+                  onClick={() => shared.onShow(a.id)}
+                  data-cuelume-navigate
+                  className="text-left text-2xl font-semibold tracking-tight after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-white focus-visible:after:ring-inset"
+                >
+                  {a.name}
+                </button>
+                <p className="text-sm text-white/85">{a.tagline}</p>
+              </div>
+              <GetButton a={a} {...shared} listing className="relative z-10" />
+            </div>
+          </motion.div>
+        </AnimatePresence>
+        {/* Over the slides, so a dark banner still has an edge. */}
+        <div aria-hidden className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-white/10 ring-inset" />
+      </div>
+      {list.length > 1 && (
+        <div className="flex items-center justify-center gap-3">
+          <Button variant="ghost" size="icon" aria-label="Previous featured add-on" onClick={() => go(i - 1)}>
+            <ChevronLeft size={16} />
+          </Button>
+          <div className="flex gap-1.5">
+            {list.map((f, n) => (
+              <button
+                key={f.id}
+                type="button"
+                aria-label={`Show ${f.name}`}
+                aria-current={n === i}
+                onClick={() => n !== i && go(n)}
+                className={cn("h-1.5 rounded-full bg-muted-foreground/40 transition-[width,background-color] duration-300", n === i ? "w-6 bg-foreground" : "w-1.5 hover:bg-muted-foreground/70")}
+              />
+            ))}
+          </div>
+          <Button variant="ghost" size="icon" aria-label="Next featured add-on" onClick={() => go(i + 1)}>
+            <ChevronRight size={16} />
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid content-start justify-items-center gap-1 px-3 py-1 text-center">
+      <dt className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</dt>
+      <dd className="m-0 text-sm font-medium">{children}</dd>
+    </div>
+  );
+}
+
+/**
+ * Screenshots in a row; each opens large. The row has more to the left or
+ * right: an arrow fades in over that end of it while the pointer is there,
+ * so nothing sits over the pictures until it's wanted. Sizes are read first,
+ * for the morph into the viewer.
+ */
+function Screenshots({ a }: { a: AddonEntry }) {
+  const urls = screenshotsOf(a.id);
+  const reduce = useReducedMotion();
+  const row = useRef<HTMLElement>(null);
+  const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({});
+  // Whether the row is scrolled to an end, so an arrow only shows where there's more.
+  const [ends, setEnds] = useState({ start: true, end: true });
+  /** The end of the row the pointer (or a focused arrow) is at, whose arrow is showing. */
+  const [edge, setEdge] = useState<"start" | "end" | null>(null);
+  const measure = () => {
+    const el = row.current;
+    if (el) setEnds({ start: el.scrollLeft <= 2, end: el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 });
+  };
+  // The band at each end that counts as "the pointer is asking for more". A finger has no hover, and swipes the row instead.
+  const atEdge = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse") return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const band = Math.min(120, r.width * 0.25);
+    const x = e.clientX - r.left;
+    setEdge(x < band ? "start" : x > r.width - band ? "end" : null);
+  };
+  const page = (dir: -1 | 1) => {
+    const el = row.current;
+    if (!el) return;
+    cue("navigate", { direction: dir > 0 ? "forward" : "back" });
+    // One screenshot at a time, leaving the next one in view as a hint.
+    const shot = el.firstElementChild?.getBoundingClientRect().width ?? el.clientWidth * 0.8;
+    el.scrollBy({ left: dir * (shot + 12), behavior: reduce ? "auto" : "smooth" });
+  };
+  useEffect(() => {
+    for (const src of urls) {
+      const img = new Image();
+      img.onload = () => setSizes((s) => ({ ...s, [src]: { w: img.naturalWidth, h: img.naturalHeight } }));
+      img.src = src;
+    }
+  }, [urls.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const images = urls.flatMap((src, n) => {
+    const s = sizes[src];
+    return s ? [{ id: `${a.id}-${n + 1}`, src, width: s.w, height: s.h, alt: `${a.name}, screenshot ${n + 1} of ${urls.length}` }] : [];
+  });
+  // Re-measure as the screenshots arrive (their widths decide whether there's more to scroll).
+  useEffect(() => {
+    measure();
+    const el = row.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [images.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!urls.length) return null;
+  const more = urls.length > 1;
+  return (
+    <div
+      className="relative grid grid-cols-1"
+      onPointerMove={atEdge}
+      onPointerLeave={() => setEdge(null)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEdge(null);
+      }}
+    >
+      <ImageViewer images={images} label={`${a.name} screenshots`} onValueChange={(id) => cue(id ? "open" : "close")}>
+        <ImageViewerGallery ref={row} onScroll={measure} className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2">
+          {images.map((img) => (
+            <ImageViewerThumbnail key={img.id} imageId={img.id} className="h-52 w-auto shrink-0 snap-start overflow-hidden rounded-xl border border-border sm:h-60" imageClassName="h-full w-auto object-cover" />
+          ))}
+        </ImageViewerGallery>
+        <ImageViewerContent />
+      </ImageViewer>
+      {(["start", "end"] as const).map((dir) => {
+        if (!more || (dir === "start" ? ends.start : ends.end)) return null;
+        const shown = edge === dir;
+        return (
+          <motion.div
+            key={dir}
+            initial={false}
+            animate={{ opacity: shown ? 1 : 0, x: shown || reduce ? 0 : dir === "start" ? -8 : 8 }}
+            transition={{ duration: 0.18, ease: EASE_OUT }}
+            // Out of the way of a click on the picture until it's showing.
+            style={{ pointerEvents: shown ? "auto" : "none" }}
+            className={cn("absolute inset-y-0 z-10 flex w-24 items-center", dir === "start" ? "left-0 justify-start pl-2" : "right-0 justify-end pr-2")}
+          >
+            {/* Over a bright screenshot, so the arrow keeps its edge. */}
+            <div aria-hidden className={cn("pointer-events-none absolute inset-y-0 w-24", dir === "start" ? "left-0 bg-linear-to-r from-black/65 to-transparent" : "right-0 bg-linear-to-l from-black/65 to-transparent")} />
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-label={dir === "start" ? "Previous screenshot" : "Next screenshot"}
+              onFocus={() => setEdge(dir)}
+              onClick={() => page(dir === "start" ? -1 : 1)}
+              className="relative size-9 border-white/15 bg-black/60 text-white shadow-lg backdrop-blur-md hover:bg-black/75"
+            >
+              {dir === "start" ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+            </Button>
+          </motion.div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** An add-on's page: everything about it, its button, and how to remove it. */
+function Detail({ a, size, liked, onLike, ...shared }: Shared & { a: AddonEntry; size?: number; liked: boolean; onLike: (v: boolean) => void }) {
+  const on = shared.installed.includes(a.id);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [forget, setForget] = useState(true);
+  // The keep-or-delete-data choice shows only while Remove is asking, and choosing it doesn't cancel the question.
+  const [asking, setAsking] = useState(false);
+  const removeArea = useRef<HTMLDivElement>(null);
+  // A page opened from a list: screen readers start at its name.
+  useEffect(() => {
+    heading.current?.focus();
+  }, [a.id]);
+  const more = ADDONS.filter((x) => x.id !== a.id && x.category === a.category);
+  const network = a.permissions.some((x) => x.p === "network");
+  return (
+    <article className="grid grid-cols-1 gap-7">
+      <header className="flex flex-wrap items-start gap-5">
+        <Tile a={a} className="size-24 rounded-[1.6rem]" iconSize={44} />
+        <div ref={removeArea} className="grid min-w-0 flex-1 gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight focus:outline-none">
+              {a.name}
+            </h2>
+            {on && (
+              <AnimatedBadge status="success" size="sm">
+                Installed
+              </AnimatedBadge>
+            )}
+          </div>
+          <p className="text-muted-foreground">{a.tagline}</p>
+          <p className="text-sm text-muted-foreground/80">by {a.author}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <GetButton a={a} {...shared} width={150} />
+            {on && (
+              <DeleteButton
+                labels={{ delete: `Remove ${a.name}`, confirm: `Confirm removing ${a.name}`, deleting: "Removing", deleted: "Removed" }}
+                onPhaseChange={(p) => setAsking(p === "confirm")}
+                keepWithin={removeArea}
+                onDelete={async () => {
+                  cue("tap");
+                  const ids = await uninstall(a.id, forget);
+                  toast.success(`${a.name} is removed.`);
+                  // Removed holds a beat on the button before it goes.
+                  setTimeout(() => shared.onChange(ids), 1300);
+                }}
+              />
+            )}
+            <LikeButton
+              liked={liked}
+              {...(a.stats?.likes !== undefined ? { count: a.stats.likes } : {})}
+              labels={{ like: `Like ${a.name}` }}
+              onLikedChange={(v) => {
+                cue("toggle", { direction: v ? "forward" : "back" });
+                onLike(v);
+              }}
+            />
+          </div>
+          {on && asking && a.data.what && (
+            // A click mustn't take focus out of Remove's question (Safari leaves it nowhere, which cancels it).
+            <div className="mt-2" onMouseDown={(e) => e.preventDefault()}>
+              <Checkbox label={`Removing also deletes ${a.data.what}`} checked={forget} onCheckedChange={(v) => (cue("toggle", { direction: v ? "forward" : "back", emphasis: "subtle" }), setForget(v))} />
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Equal columns, however many facts there are. */}
+      <dl className="m-0 grid grid-cols-2 gap-y-3 border-y border-border py-4 sm:grid-cols-[repeat(auto-fit,minmax(0,1fr))] sm:[&>*+*]:border-l sm:[&>*+*]:border-border">
+        <Fact label="Developer">{a.author}</Fact>
+        <Fact label="Category">{CATEGORIES[a.category].name}</Fact>
+        <Fact label="Size">{size !== undefined ? mb(size) : "—"}</Fact>
+        {a.stats?.installs !== undefined && (
+          <Fact label="Installs">
+            <NumberTicker value={a.stats.installs} locale startOnView={false} />
+          </Fact>
+        )}
+        <Fact label="Internet">{network ? "Needed" : "Never"}</Fact>
+      </dl>
+
+      <Screenshots a={a} />
+
+      <section className="grid grid-cols-1 gap-2.5">
+        <h3 className="text-lg font-semibold tracking-tight">About</h3>
+        {a.about.split(/\n\n+/).map((p) => (
+          <p key={p} className="max-w-prose text-[0.95rem] leading-relaxed text-muted-foreground">
+            {inline(p)}
+          </p>
+        ))}
+      </section>
+
+      <section className="grid grid-cols-1 gap-3">
+        <h3 className="text-lg font-semibold tracking-tight">Features</h3>
+        <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {a.features.map((f) => (
+            <li key={f.title}>
+              <Card size="compact" variant="muted" className="h-full gap-2 px-4">
+                <span aria-hidden className={cn("grid size-8 place-items-center rounded-lg bg-linear-to-br text-white", a.tint)}>
+                  <f.icon size={16} strokeWidth={1.9} />
+                </span>
+                <p className="text-sm font-semibold">{f.title}</p>
+                <p className="text-sm leading-relaxed text-muted-foreground">{inline(f.body)}</p>
+              </Card>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="grid grid-cols-1 gap-3">
+        <h3 className="text-lg font-semibold tracking-tight">What it can do</h3>
+        <Card size="compact" className="gap-3 px-4">
+          <ul className="grid gap-3.5 sm:grid-cols-2">
+            {a.permissions.map(({ p, why }) => {
+              const { title, icon: Icon } = PERMISSIONS[p];
+              return (
+                <li key={p} className="flex gap-3">
+                  <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-xl bg-muted text-muted-foreground">
+                    <Icon size={17} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium">{title}</p>
+                    <p className="text-sm text-muted-foreground">{why}</p>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      </section>
+
+      <section className="grid grid-cols-1 gap-2">
+        <h3 className="flex items-center gap-2 text-lg font-semibold tracking-tight">
+          <ShieldCheck size={18} aria-hidden className="text-emerald-400" /> Good to know
+        </h3>
+        <ul className="grid list-disc gap-1 pl-5 text-sm text-muted-foreground">
+          <li>Downloads {size !== undefined ? `${mb(size)} ` : ""}only when you install it, then works offline like the rest of Axiom.</li>
+          {a.hosts?.map((h) => <li key={h}>Talks to: {h}.</li>)}
+          {!network && <li>Never uses the internet: everything happens on this computer.</li>}
+          {a.data.what && <li>Keeps {a.data.what} in this browser only.</li>}
+          {offInTests(a) ? <li>Switched off during Press-to-Test.</li> : a.blocked && <li>Press-to-Test can switch it off for a test.</li>}
+        </ul>
+      </section>
+
+      {more.length > 0 && (
+        <Section title={`More in ${CATEGORIES[a.category].name}`}>
+          <Cards list={more} {...shared} />
+        </Section>
+      )}
+    </article>
+  );
+}
+
+export function AddonsPanel({ open, onOpenChange, installed, onChange, onOpen }: { open: boolean; onOpenChange: (o: boolean) => void } & Omit<Shared, "onShow">) {
+  const sizes = useSizes(open);
+  const [shelf, setShelf] = useState<Shelf>("discover");
+  const [shown, setShown] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [liked, setLikedIds] = useState(likedAddons);
+  const scroller = useRef<HTMLDivElement>(null);
+  const q = query.trim().toLowerCase();
+  const detail = shown ? ADDONS.find((a) => a.id === shown) : undefined;
+  const categories = useMemo(() => (Object.keys(CATEGORIES) as Category[]).filter((c) => ADDONS.some((a) => a.category === c)), []);
+  // Each new view starts at its top.
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+  }, [shelf, shown, q]);
+  const go = (s: Shelf) => {
+    setShelf(s);
+    setShown(null);
+    setQuery("");
+  };
+  const shared: Shared = { installed, onChange, onShow: setShown, ...(onOpen ? { onOpen } : {}) };
+  const nav: { id: Shelf; label: string; icon: LucideIcon; n?: number }[] = [
+    { id: "discover", label: "Discover", icon: Compass },
+    { id: "installed", label: "Installed", icon: PackageCheck, n: installed.length },
+    { id: "liked", label: "Liked", icon: Heart, n: liked.length },
+  ];
+  const cats = categories.map((c) => ({ id: c as Shelf, label: CATEGORIES[c].name, icon: CATEGORIES[c].icon, n: ADDONS.filter((a) => a.category === c).length }));
+  const here = (id: Shelf) => shelf === id && !shown && !q;
+  const navItem = (it: { id: Shelf; label: string; icon: LucideIcon; n?: number }) => (
+    <button
+      key={it.id}
+      type="button"
+      aria-current={here(it.id) ? "page" : undefined}
+      onClick={() => go(it.id)}
+      data-cuelume-select
+      className={cn(
+        "block w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors",
+        here(it.id) ? "bg-white/[0.08] font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {/* One child: SharedLayoutBg wraps a row's content in a block of its own. */}
+      <span className="flex items-center gap-2.5">
+        <it.icon size={16} aria-hidden />
+        <span className="flex-1">{it.label}</span>
+        {it.n ? <span className="text-xs tabular-nums text-muted-foreground">{it.n}</span> : null}
+      </span>
+    </button>
+  );
+
+  const body = (() => {
+    if (detail)
+      return (
+        <Detail
+          a={detail}
+          {...shared}
+          {...(sizes[detail.id] !== undefined ? { size: sizes[detail.id] } : {})}
+          liked={liked.includes(detail.id)}
+          onLike={(v) => setLikedIds(setLiked(detail.id, v))}
+        />
+      );
+    if (q) {
+      const found = ADDONS.filter((a) => matches(a, q));
+      return found.length ? (
+        <Section title="Results" aside={`${found.length}`}>
+          <Cards list={found} {...shared} />
+        </Section>
+      ) : (
+        <Empty icon={Search} title="No add-ons found" body={`Nothing matches “${query.trim()}”. Try a shorter word, or browse the shelves.`} />
+      );
+    }
+    if (shelf === "installed") {
+      const list = ADDONS.filter((a) => installed.includes(a.id));
+      return list.length ? (
+        <Section title="Installed">
+          <Cards list={list} {...shared} />
+        </Section>
+      ) : (
+        <Empty
+          icon={PackageCheck}
+          title="Nothing installed yet"
+          body="Add-ons you install appear here, ready to open or remove."
+          action={
+            <Button size="sm" variant="secondary" className="mt-2 rounded-full" onClick={() => go("discover")} data-cuelume-navigate>
+              Discover add-ons
+            </Button>
+          }
+        />
+      );
+    }
+    if (shelf === "liked") {
+      const list = ADDONS.filter((a) => liked.includes(a.id));
+      return list.length ? (
+        <Section title="Liked">
+          <Cards list={list} {...shared} />
+        </Section>
+      ) : (
+        <Empty icon={Heart} title="No likes yet" body="Like an add-on on its page to keep it here. Likes stay in this browser." />
+      );
+    }
+    if (shelf !== "discover") {
+      const c = CATEGORIES[shelf];
+      return (
+        <Section title={c.name} aside={`${ADDONS.filter((a) => a.category === shelf).length}`} blurb={c.blurb} icon={c.icon}>
+          <Cards list={ADDONS.filter((a) => a.category === shelf)} {...shared} />
+        </Section>
+      );
+    }
+    // The sidebar already has Installed, so Discover is the catalogue by
+    // category; each card says whether it's installed (Open, or Installed).
+    return (
+      <div className="grid grid-cols-1 gap-9">
+        <Hero list={ADDONS.filter((a) => a.featured)} {...shared} />
+        {categories.map((c) => (
+          <Section key={c} title={CATEGORIES[c].name} aside={`${ADDONS.filter((a) => a.category === c).length}`} blurb={CATEGORIES[c].blurb} icon={CATEGORIES[c].icon}>
+            <Cards list={ADDONS.filter((a) => a.category === c)} {...shared} />
+          </Section>
+        ))}
+      </div>
+    );
+  })();
+
+  return (
+    <CenterMorphModal
+      open={open}
+      onOpenChange={(o) => {
+        cue(o ? "open" : "close");
+        onOpenChange(o);
+        if (!o) go("discover");
+      }}
+    >
+      <CenterMorphModalContent ariaLabel="Add-ons" showCloseButton className="dark max-w-5xl font-sans text-foreground">
+        <div className="flex h-[min(46rem,calc(100dvh-6rem))]">
+          <nav aria-label="Add-on shelves" className="hidden w-52 shrink-0 flex-col gap-1 border-r border-border bg-muted/20 p-3 md:flex">
+            <p className="flex items-center gap-2 px-2.5 pt-1 pb-3 text-base font-semibold">
+              <Puzzle size={18} aria-hidden /> Add-ons
+            </p>
+            <SharedLayoutBg inset={0} className="grid gap-0.5" pillClassName="rounded-lg bg-white/[0.05]">
+              {nav.map(navItem)}
+            </SharedLayoutBg>
+            <p className="px-2.5 pt-4 pb-1 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Categories</p>
+            <SharedLayoutBg inset={0} className="grid gap-0.5" pillClassName="rounded-lg bg-white/[0.05]">
+              {cats.map(navItem)}
+            </SharedLayoutBg>
+            <p className="mt-auto px-2.5 text-xs leading-relaxed text-muted-foreground">Add-ons run in your browser. Nothing is sent anywhere unless an add-on says so.</p>
+          </nav>
+
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex items-center gap-2 border-b border-border p-3 pr-14">
+              {detail ? (
+                <Button size="sm" variant="ghost" className="rounded-full pl-2" onClick={() => setShown(null)} data-cuelume-navigate>
+                  <ChevronLeft size={16} aria-hidden /> Back
+                </Button>
+              ) : (
+                <p className="flex shrink-0 items-center gap-2 pl-1 text-base font-semibold whitespace-nowrap md:hidden">
+                  <Puzzle size={18} aria-hidden /> Add-ons
+                </p>
+              )}
+              <Input
+                type="search"
+                aria-label="Search add-ons"
+                placeholder="Search add-ons"
+                value={query}
+                onChange={(v) => {
+                  setQuery(v);
+                  setShown(null);
+                }}
+                data-cuelume-type
+                leftIcon={<Search size={15} aria-hidden />}
+                className="ml-auto w-full max-w-64"
+              />
+            </div>
+            {/* No room for the side shelves on a phone: the three shelves are tabs
+                along the top. Categories are sections of Discover, so they needn't repeat here. */}
+            {!detail && (
+              <div className="border-b border-border px-3 py-2 md:hidden">
+                <Tabs
+                  value={q ? "" : shelf}
+                  onValueChange={(v) => {
+                    cue("select");
+                    go(v as Shelf);
+                  }}
+                  variant="pill"
+                >
+                  <TabsList>
+                    {nav.map((it) => (
+                      <TabsTrigger key={it.id} value={it.id}>
+                        {it.label}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </Tabs>
+              </div>
+            )}
+            <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={detail ? `addon:${detail.id}` : q ? "search" : shelf}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0, transition: { duration: 0.2, ease: [0.23, 1, 0.32, 1] } }}
+                  exit={{ opacity: 0, transition: { duration: 0.1 } }}
+                >
+                  {body}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+        </div>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
+  );
+}
+
+/**
+ * The header's Add-ons button: with nothing installed it opens the store;
+ * otherwise a menu of the installed add-ons to open, then Browse add-ons.
+ */
+export function AddonsLauncher({ addons, open, onBrowse, onOpen, className }: { addons: AddonEntry[]; open: Record<string, unknown>; onBrowse: () => void; onOpen: (id: string) => void; className?: string }) {
+  const openable = addons.filter((a) => opensAs(a));
+  const face = (
+    <>
+      <Puzzle size={14} aria-hidden />
+      <span aria-hidden className="max-sm:hidden">Add-ons</span>
+    </>
+  );
+  if (!openable.length)
+    return (
+      <Button variant="outline" size="sm" onClick={onBrowse} data-cuelume-open aria-haspopup="dialog" aria-label="Add-ons" className={className}>
+        {face}
+      </Button>
+    );
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        <Button variant="outline" size="sm" data-cuelume-open aria-label="Add-ons" className={className}>
+          {face}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={8} className="dark w-60 font-sans">
+        <DropdownMenuLabel>Your add-ons</DropdownMenuLabel>
+        {openable.map((a) => (
+          <DropdownMenuItem key={a.id} textValue={a.name} onSelect={() => (cue("open"), onOpen(a.id))}>
+            <span aria-hidden className={cn("grid size-6 shrink-0 place-items-center rounded-md bg-linear-to-br text-white", a.tint)}>
+              <a.icon size={13} strokeWidth={2} />
+            </span>
+            <span className="truncate">{a.name}</span>
+            {a.id in open && (
+              <span className="ml-auto size-1.5 shrink-0 rounded-full bg-emerald-400">
+                <span className="sr-only">(open)</span>
+              </span>
+            )}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem textValue="Browse add-ons" onSelect={() => (cue("open"), onBrowse())}>
+          <Compass size={15} aria-hidden className="ml-1" />
+          Browse add-ons
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

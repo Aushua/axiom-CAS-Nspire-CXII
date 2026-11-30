@@ -11,13 +11,14 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
-import { ChevronRight, Settings2, Sparkles } from "lucide-react";
+import { ChevronRight, Palette, Settings2 } from "lucide-react";
 import { toast } from "@/features/cas/toast";
 import { Button } from "@/components/motion/button/base";
 import { TextShimmer } from "@/components/motion/text-shimmer";
@@ -74,7 +75,7 @@ import { DefinedNames } from "./math/render";
 import { astToRow, chars, rowToLinear, type Row } from "./math/tree";
 import { calculatorContextMenu, calculatorMenu } from "./menus/calculator-menu";
 import { graphsContextMenu, graphsMenu } from "./menus/graphs-menu";
-import { MenuOverlay, menuKeyPress, openMenu, type MenuState } from "./menus/menu";
+import { clickAsKeys, MenuOverlay, menuKeyPress, openMenu, type MenuState } from "./menus/menu";
 import { type Menu, type MenuAction, type MenuItem, type WizardField } from "./menus/types";
 import { paletteCommands } from "./menus/command-list";
 import { CommandPalette, type CommandItem } from "@/components/motion/command-palette";
@@ -125,21 +126,22 @@ import { loadStats } from "./engine/eval-stats";
 import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders";
 import { Screen } from "./screen/screen";
 import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
-import { AiPanel } from "./ai/ai-panel";
-import { AiMode } from "./ai/ai-mode";
-import { AssistantSettings, useAssistant, type DocActions, type DocBinding } from "./ai/assistant";
+import { loadTheme, saveTheme, THEMES, type ThemeId } from "./screen/themes";
+import { ThemePanel } from "./screen/theme-panel";
 import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./screen/highlights";
-import { ownsOpenDoc, restoreOf } from "./ai/threads";
-import type { AgentDialog, AgentHost } from "./ai/tools";
-import { registerWebMcp } from "./ai/webmcp";
-import { clearPrefs, clearTestPrefs, load, pref, save, setPref, type Saved } from "./state/persist";
+import type { AgentDialog } from "./ai/tools";
+import type { AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, KeypadProps, MenuWatcher, Surface } from "./addons/api";
+import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./addons/registry";
+import { AddonsLauncher, AddonsPanel } from "./addons/addons-panel";
+import { PanelWindow } from "./addons/kit/panel";
+import { clearPrefs, clearTestPrefs, load, pref, restoreOf, save, setPref, type Saved } from "./state/persist";
 import { blockedCommands, parsePtt, PTT, PTT_OPTIONS, pttLines, setPtt, type PressToTest } from "./state/ptt";
 import { setBlocked } from "./engine/restrict";
 import { PttPill } from "./screen/ptt-pill";
 import { placeImage, shrinkImage } from "./data/image";
 import { HandheldButton, HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
-import { connected as connectedHandheld } from "./link/manager";
+import { connected as connectedHandheld, disconnect as disconnectHandheld, linkState, pickHandheld, subscribe as subscribeLink } from "./link/manager";
 import { baseName as handheldName } from "./link/handheld";
 import { docDefaults, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
 import { recordStep, undoStep, type UndoStacks } from "./state/undo";
@@ -327,6 +329,15 @@ const stem = (name: string) => name.replace(/\.tns$/i, "");
  * page, or to whichever menu or dialog is open over it.
  */
 export function CasApp() {
+  // The page's theme (screen/themes.ts), kept in this browser; picked in the theme switcher.
+  const [theme, setThemeState] = useState<ThemeId>(loadTheme);
+  const look = THEMES[theme];
+  // The switcher open: the calculator is shown as it would look, out of reach, with the themes listed beside it.
+  const [themeOpen, setThemeOpen] = useState(false);
+  const pickTheme = useCallback((id: ThemeId) => {
+    setThemeState(id);
+    saveTheme(id);
+  }, []);
   const [doc, setDoc] = useState<CasDocument>(newDocument);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [status, setStatus] = useState<EngineStatus>("loading");
@@ -4501,8 +4512,37 @@ export function CasApp() {
     [commandsOpen, view, pageMenu, runAction],
   );
 
+  // Add-ons watching the menu (Key Coach): told each move and pick, and a pick one takes isn't run.
+  const menuWatchers = useRef(new Set<MenuWatcher>());
+  const watchMenu = useCallback((fn: MenuWatcher) => {
+    menuWatchers.current.add(fn);
+    return () => void menuWatchers.current.delete(fn);
+  }, []);
+  // Add-ons watching the keys (Key Recorder): told each key from the keyboard and keypad, once, where it comes in.
+  const keyWatchers = useRef(new Set<(k: Key) => void>());
+  const watchKeys = useCallback((fn: (k: Key) => void) => {
+    keyWatchers.current.add(fn);
+    return () => void keyWatchers.current.delete(fn);
+  }, []);
+  const tapped = (ks: Key[]) => {
+    for (const w of keyWatchers.current) ks.forEach(w);
+  };
+  /** Tells the watchers about a pick; true when one of them took it. */
+  const menuPicked = (items: Menu, path: number[]) => [...menuWatchers.current].map((w) => w({ menu: items, path, picked: true })).some((taken) => taken === true);
+  useEffect(() => {
+    for (const w of menuWatchers.current) w(menu ? { menu: menu.items, path: menu.state.path, picked: false } : null);
+  }, [menu]);
+
   const handleKey = useCallback(
     (key: Key) => {
+      // The theme switcher is open: the calculator is only being shown, and Esc is Done.
+      if (themeOpen) {
+        if (key.k === "esc") {
+          setThemeOpen(false);
+          cue("close");
+        }
+        return;
+      }
       // A program's finished drawing goes at the next key, as the handheld's does.
       if (basicDraw?.done) {
         setBasicDraw(null);
@@ -4570,6 +4610,7 @@ export function CasApp() {
           creatingNew.current = false;
           setView(backTo.current);
         }
+        if (r.action && r.path && menuPicked(menu.items, r.path)) return;
         runAction(r.action);
         return;
       }
@@ -4721,6 +4762,7 @@ export function CasApp() {
       pageKey(key);
     },
     [
+      themeOpen,
       basicDraw,
       prepWizard,
       listsInfo,
@@ -4830,6 +4872,7 @@ export function CasApp() {
     const key = keyFromEvent(e);
     if (!key) return;
     e.preventDefault();
+    tapped([key]);
     if (key.k === "copy") {
       copySelection();
       return;
@@ -4970,6 +5013,7 @@ export function CasApp() {
 
   const pickMenu = (path: number[]) => {
     if (!menu) return;
+    tapped(clickAsKeys(menu.items, menu.state, path));
     let items: MenuItem[] = menu.items;
     let item: MenuItem | undefined;
     for (const i of path) {
@@ -4979,7 +5023,7 @@ export function CasApp() {
     if (item?.items) setMenu({ items: menu.items, state: { path: [...path, 0] } });
     else if (item?.action) {
       setMenu(null);
-      runAction(item.action);
+      if (!menuPicked(menu.items, path)) runAction(item.action);
     }
   };
 
@@ -5195,12 +5239,56 @@ export function CasApp() {
 
   // The assistant's (and WebMCP agents') hands on the calculator: this render's
   // state and handlers, rebuilt every render so a tool always gets the newest.
-  // The assistant: off, beside the calculator, or AI mode (the chat takes the page).
-  const [ai, setAi] = useState<"off" | "panel" | "immersive">("off");
-  const aiOpen = ai === "panel";
+  // Add-ons (addons/): the installed ones this session may run, and their code once it's arrived.
+  const [addonIds, setAddonIds] = useState(installed);
+  const [addonsOpen, setAddonsOpen] = useState(false);
+  // A link one add-on opens (a Key Recorder lesson) in a browser without it: say what it needs. The link stays
+  // in the address bar, so the add-on opens it as soon as it's installed.
+  useEffect(() => {
+    const check = () => {
+      const a = ADDONS.find((x) => x.link && location.hash.startsWith(x.link));
+      if (a && !PTT && !installed().includes(a.id))
+        toast(`This link opens in ${a.name}, an add-on. Install it from Add-ons to see it.`, { action: { label: "Add-ons", onClick: () => setAddonsOpen(true) } });
+    };
+    check();
+    window.addEventListener("hashchange", check);
+    return () => window.removeEventListener("hashchange", check);
+  }, []);
+  const addons = useMemo(() => activeAddons(addonIds, PTT), [addonIds]);
+  const [modules, setModules] = useState<Record<string, AddonModule>>({});
+  const loading = useRef(new Set<string>());
+  useEffect(() => {
+    for (const a of addons) {
+      if (loading.current.has(a.id)) continue;
+      loading.current.add(a.id);
+      a.load().then(
+        (m) => setModules((ms) => ({ ...ms, [a.id]: m })),
+        () => {
+          loading.current.delete(a.id);
+          toast.error(`${a.name} couldn't load. Check your connection.`);
+        },
+      );
+    }
+  }, [addons]);
+  // Each open add-on: its panel beside the calculator, minimised to a tab ("min", still "panel" to the add-on),
+  // or its page (AI mode) over everything, which hides the others' panels while it's up.
+  const [surfaces, setSurfaces] = useState<Record<string, "panel" | "page" | "min">>({});
+  const pageAddon = Object.keys(surfaces).find((id) => surfaces[id] === "page");
+  // How far in from the right edge the panels still in their place there reach (kit/panel.tsx); one dragged away leaves the calculator be.
+  const [docked, setDocked] = useState<Record<string, number>>({});
+  const dock = pageAddon ? 0 : Math.max(0, ...Object.keys(docked).map((id) => (surfaces[id] === "panel" ? docked[id]! : 0)));
+  const aiOpen = dock > 0;
+  const tabs = !pageAddon && Object.values(surfaces).includes("min");
   const immersive = useRef(false);
-  immersive.current = ai === "immersive";
-  const [aiSettings, setAiSettings] = useState(false);
+  immersive.current = Boolean(pageAddon);
+  const surfaceFor = (id: string) => (m: Surface | "min") => setSurfaces(({ [id]: _, ...s }) => (m === "off" ? s : { ...s, [id]: m }));
+  /** An add-on's panel, or its page when it has no panel. */
+  const openAddon = (id: string) => {
+    const a = addons.find((x) => x.id === id);
+    if (a) surfaceFor(id)(opensAs(a) ?? "panel");
+  };
+  // The document's actions open the panel of the add-on on screen, else the one that works on documents.
+  const showPanel = () => surfaceFor(pageAddon ?? addons.find((a) => a.permissions.some((x) => x.p === "documents"))?.id ?? "")("panel");
   /** The connected handheld's documents (link/handheld-panel.tsx). */
   const [handheldOpen, setHandheldOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -5552,16 +5640,6 @@ export function CasApp() {
     },
   };
   const binding = useCallback(() => docBinding.current, []);
-  const assistant = useAssistant(agent, binding);
-  // The assistant's settings can stop offering the tools to browser agents; turning it back on offers them again.
-  const shareTools = assistant.config.webmcp !== false;
-  // Press-to-Test can switch the assistant off: its chat, AI mode and the WebMCP tools.
-  const noAssistant = Boolean(PTT?.noAssistant);
-  useEffect(() => (shareTools && !noAssistant ? registerWebMcp(agent) : undefined), [agent, shareTools, noAssistant]);
-  // Back in AI mode with nothing open (a reload, say): the open chat's document comes back.
-  useEffect(() => {
-    if (ai === "immersive" && view !== "doc" && assistant.thread.doc) void docBinding.current.restore(assistant.thread);
-  }, [ai, assistant.thread.id, Boolean(assistant.thread.doc)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The screen lives in its own element, moved (never remounted) between the
   // calculator and AI mode's live view, where the agent's work is watched.
@@ -5578,17 +5656,17 @@ export function CasApp() {
     if (to && screenHost.parentElement !== to) to.appendChild(screenHost);
   });
   const pageNames = doc.pages.map((p, i) => `${pageLabel(doc, i)} ${PAGE_APPS[p.kind]}`);
-  // The chat is memoised (it lagged every keypress), so what it's given only changes when its fields do.
+  // Add-ons memoise what they draw (the chat lagged every keypress), so this only changes when its fields do.
   // shortcut: citations are checked against the document when the chat redraws, not on every edit; pass a doc version if one goes stale.
-  const infoOpen = ownsOpenDoc(docOwner, assistant.thread.id, view === "doc" || !isScratch);
   const infoTitle = isScratch ? "Scratchpad" : doc.title;
   const infoPages = pageNames.join("\n");
   const infoDirty = !isScratch && dirty;
   const infoSaved = !isScratch && Boolean(openPath);
   const infoHighlights = view === "doc" ? shownHighlights.length : 0;
-  const docInfo = useMemo(
-    () => ({ open: infoOpen, title: infoTitle, pages: infoPages ? infoPages.split("\n") : [], dirty: infoDirty, saved: infoSaved, highlights: infoHighlights }),
-    [infoOpen, infoTitle, infoPages, infoDirty, infoSaved, infoHighlights],
+  const docShown = view === "doc";
+  const docInfo = useMemo<DocInfo>(
+    () => ({ title: infoTitle, pages: infoPages ? infoPages.split("\n") : [], dirty: infoDirty, saved: infoSaved, highlights: infoHighlights, owner: docOwner, docShown, scratch: isScratch }),
+    [infoTitle, infoPages, infoDirty, infoSaved, infoHighlights, docOwner, docShown, isScratch],
   );
   const docActionsRef = useRef<DocActions>(null!);
   // Each action calls the latest closure, so a chat that hasn't redrawn never runs a stale one.
@@ -5597,20 +5675,24 @@ export function CasApp() {
       open: () => docActionsRef.current.open(),
       download: () => docActionsRef.current.download(),
       save: () => docActionsRef.current.save(),
+      saveAs: (name) => docActionsRef.current.saveAs(name),
       clearHighlights: () => docActionsRef.current.clearHighlights(),
       openPage: (i) => docActionsRef.current.openPage(i),
       cite: (i, item) => docActionsRef.current.cite(i, item),
     }),
     [],
   );
-  const openAiSettings = useCallback(() => setAiSettings(true), []);
   docActionsRef.current = {
     open: () => {
-      setAi("panel");
+      showPanel();
       if (view !== "doc") void openCurrent();
     },
     download: () => runAction({ kind: "app", id: "fileDownload" }),
     save: () => void saveDocument(),
+    saveAs: async (name) => {
+      wizardDone(`saveas:${name}`);
+      await new Promise((r) => setTimeout(r, 300));
+    },
     clearHighlights: () => {
       setHighlights([]);
       say("Highlights cleared.");
@@ -5618,39 +5700,126 @@ export function CasApp() {
     // A page named in a reply ("1.2 Graphs"): that page, on the calculator.
     openPage: (i) => {
       agentHost.current.selectPage(i);
-      setAi("panel");
+      showPanel();
     },
     cite: (i, item) => {
       // What the reply cites, ringed as the highlight tool would ("look", not a mistake), on its page beside the chat.
       const r = item ? resolveHighlights(latestDoc.current, [{ ...item, page: i, tone: "look", note: "Cited in the reply" }]) : null;
       setHighlights(r && "highlights" in r ? r.highlights : []);
       agentHost.current.selectPage(i);
-      setAi("panel");
+      showPanel();
     },
+  };
+  /** The keypad's wiring: the calculator's own keypad, and an add-on's that draws one (Presenter). */
+  const keypadProps: KeypadProps = {
+    onKey: (k) => {
+      hap(k.k === "enter" ? "medium" : "light");
+      keypadCue(k);
+      tapped([k]);
+      handleKey(k);
+    },
+    onKeys: (ks) => {
+      hap("light");
+      cue("type", { emphasis: "subtle" });
+      tapped(ks);
+      handleKeys(ks);
+    },
+    onPanel: (p) => {
+      hap("light");
+      setMenu({ items: p.items, state: openMenu(p.cols) });
+    },
+    onOpen: (o) => {
+      hap("light");
+      if (o.open === "templates") setPalette(0);
+      else setCatalog(openCatalog(o.tab));
+    },
+    layout: setup.keypad,
+  };
+  /** What an add-on is lent: only what its permissions grant (addons/api.ts). */
+  const propsFor = (a: AddonEntry): AddonProps => {
+    const has = (p: string) => a.permissions.some((x) => x.p === p);
+    return {
+      surface: pageAddon && pageAddon !== a.id ? "off" : surfaces[a.id] === "min" ? "panel" : (surfaces[a.id] as Surface | undefined) ?? "off",
+      setSurface: surfaceFor(a.id),
+      ptt: PTT,
+      ...(has("calculator") ? { host: agent, keypad: keypadProps, watchKeys, watchMenu } : {}),
+      ...(has("documents") ? { binding, doc: docActions, info: docInfo } : {}),
+      ...(has("page") ? { onLiveSlot } : {}),
+      ...(has("handheld")
+        ? {
+            handheld: {
+              state: linkState,
+              subscribe: subscribeLink,
+              link: connectedHandheld,
+              connect: pickHandheld,
+              disconnect: disconnectHandheld,
+              openDoc: openFromHandheld,
+              copyDoc: copyFromHandheld,
+              outgoing: currentOutgoing,
+            },
+          }
+        : {}),
+    };
   };
   return (
     <MotionConfig reducedMotion={MOTION[setup.motion]}>
+    {/* The theme's light behind the page (screen/themes.ts). */}
+    {look.backdrop && <div aria-hidden className={cn("fixed inset-0 -z-10", look.backdrop)} />}
     {/* On a wide window the calculator moves aside for the assistant rather than sitting under it; AI mode puts it away. */}
-    <div className={cn(DEVICE_WIDTH, !setup.showKeypad && "[--cas-kp:0px]", aiOpen && "ai-open", ai === "immersive" && "hidden")}>
-      <header className="mb-4 flex items-center justify-between gap-3 px-1">
+    {/* The minimised panels' tabs get the window's bottom strip to themselves: the screen gives up their height. */}
+    <div
+      className={cn(
+        DEVICE_WIDTH,
+        !setup.showKeypad && "[--cas-kp:0px]",
+        (aiOpen || themeOpen) && "ai-open",
+        tabs && "pb-10 [--cas-h:calc(100dvh-15rem)]",
+        immersive.current && "hidden",
+        look.page,
+        // A phone: the switcher is a sheet along the bottom. The page keeps room under the calculator for it, and the
+        // keys wait behind it (a phone's screen shows the theme's colours and its bar, which is what a phone can show).
+        themeOpen && "max-lg:pb-[calc(min(42vh,24rem)+1.5rem)]",
+      )}
+      style={{ "--dock": `${themeOpen ? 396 : dock}px`, ...look.vars } as CSSProperties}
+    >
+      <header className={cn("mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1", look.header)}>
         <span className="flex items-baseline gap-2">
           <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
           <span className="text-[12px] text-neutral-500">v{__APP_VERSION__}</span>
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {PTT && <PttPill test={PTT} />}
           {!PTT && <HandheldButton onClick={() => setHandheldOpen(true)} />}
-          {!noAssistant && <Button
+          {addons.map(
+            (a) =>
+              a.button && (
+                <Button
+                  key={a.id}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => surfaceFor(a.id)(surfaces[a.id] === "panel" ? "off" : "panel")}
+                  data-cuelume-toggle
+                  aria-expanded={surfaces[a.id] === "panel"}
+                  className={HEADER_PILL}
+                >
+                  <a.icon size={14} aria-hidden />
+                  {a.button}
+                </Button>
+              ),
+          )}
+          {!PTT && <AddonsLauncher className={HEADER_PILL} addons={addons} open={surfaces} onBrowse={() => setAddonsOpen(true)} onOpen={openAddon} />}
+          <Button
             variant="outline"
             size="sm"
-            onClick={() => setAi((a) => (a === "panel" ? "off" : "panel"))}
-            data-cuelume-toggle
-            aria-expanded={aiOpen}
+            onClick={() => (cue("open"), setThemeOpen(true))}
+            data-cuelume-open
+            aria-haspopup="dialog"
+            aria-expanded={themeOpen}
+            aria-label="Theme"
             className={HEADER_PILL}
           >
-            <Sparkles size={14} aria-hidden />
-            Assistant
-          </Button>}
+            <Palette size={14} aria-hidden />
+            <span aria-hidden className="max-lg:hidden">Theme</span>
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -5661,14 +5830,14 @@ export function CasApp() {
             className={HEADER_PILL}
           >
             <Settings2 size={14} aria-hidden />
-            {/* A phone's header has no room for the word. */}
-            <span aria-hidden className="max-sm:hidden">Settings</span>
+            {/* The header's own width is the device's: below lg only Assistant and Add-ons keep their word. */}
+            <span aria-hidden className="max-lg:hidden">Settings</span>
           </Button>
           <EnginePill ref={enginePill} status={status} hidden={splash} />
         </div>
       </header>
       {/* The calculator settles in once, as the page opens. */}
-      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.28, ease: EASE_OUT }}>
+      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.28, ease: EASE_OUT }} className={look.work}>
       <div
         ref={root}
         tabIndex={0}
@@ -5694,6 +5863,7 @@ export function CasApp() {
           // keypad, like the handheld. Wide windows: the keypad beside a large
           // screen, both sized to fit the window's height.
           "rounded-[28px] border border-white/[0.07] bg-casBody p-[10px] shadow-[0_4px_24px_-4px_rgba(0,0,0,0.5),0_40px_80px_-32px_rgba(0,0,0,0.8),inset_0_1px_0_0_rgba(255,255,255,0.06)] outline-hidden lg:flex lg:flex-row-reverse lg:items-center lg:gap-5 lg:p-5",
+          look.body,
           keyboardFocus && "ring-2 ring-focus ring-offset-4 ring-offset-bg",
         )}
         style={{ ["--axiom-text" as string]: TEXT_SCALE[setup.text] }}
@@ -5714,7 +5884,11 @@ export function CasApp() {
           <div
             ref={screenBox}
             data-cas-screen
-            className="sticky top-2 z-10 overflow-hidden rounded-[4px] ring-1 ring-black lg:static lg:min-w-0 lg:max-w-[calc(var(--cas-h)*4/3)] lg:flex-1 [@media(max-height:499px)]:static"
+            className={cn(
+              "sticky top-2 z-10 overflow-hidden rounded-[4px] ring-1 ring-black lg:static lg:min-w-0 lg:max-w-[calc(var(--cas-h)*4/3)] lg:flex-1 [@media(max-height:499px)]:static",
+              look.screen,
+              look.screenBox,
+            )}
           >
             {createPortal(
             <Screen
@@ -6071,34 +6245,13 @@ export function CasApp() {
             )}
           </div>
           {/* Show Keypad off hides it on large screens only: a phone has no other way to type. */}
-          <div className={cn("@container lg:w-[min(24rem,calc(var(--cas-h)/2.1))] lg:shrink-0", !setup.showKeypad && "lg:hidden")}>
-            <Keypad
-              onKey={(k) => {
-                hap(k.k === "enter" ? "medium" : "light");
-                keypadCue(k);
-                handleKey(k);
-              }}
-              onKeys={(ks) => {
-                hap("light");
-                cue("type", { emphasis: "subtle" });
-                handleKeys(ks);
-              }}
-              onPanel={(p) => {
-                hap("light");
-                setMenu({ items: p.items, state: openMenu(p.cols) });
-              }}
-              onOpen={(o) => {
-                hap("light");
-                if (o.open === "templates") setPalette(0);
-                else setCatalog(openCatalog(o.tab));
-              }}
-              layout={setup.keypad}
-            />
+          <div className={cn("@container lg:w-[min(24rem,calc(var(--cas-h)/2.1))] lg:shrink-0", !setup.showKeypad && "lg:hidden", look.keys)}>
+            <Keypad {...keypadProps} />
           </div>
         </DefinedNames.Provider>
       </div>
       </motion.div>
-      <div className="mt-4 flex flex-col gap-3 px-1">
+      <div className={cn("mt-4 flex flex-col gap-3 px-1", look.bar)}>
         <ScreenBar
           screen={() => screenHost.firstElementChild as HTMLElement | null}
           label={pageLabel(doc, doc.active)}
@@ -6158,27 +6311,65 @@ export function CasApp() {
     {/* On every screen, so the shortcut never does nothing: off a document it says why the list is empty. */}
     <CommandPalette items={commands} open={commandsOpen} onOpenChange={setCommandsOpen} shortcut="shift+k" placeholder="Search commands and menus…" emptyMessage={view === "doc" ? undefined : "Open a document to search its commands."} recent="axiom-command-palette" />
     <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} />
+    <ThemePanel open={themeOpen} onClose={() => setThemeOpen(false)} theme={theme} onPick={pickTheme} />
     {!PTT && <HandheldPanel open={handheldOpen} onOpenChange={setHandheldOpen} onOpenDoc={openFromHandheld} onCopyDoc={copyFromHandheld} current={currentOutgoing} />}
-    <AiPanel open={aiOpen && !noAssistant} onClose={() => setAi("off")} onImmersive={() => setAi("immersive")} onSettings={openAiSettings} assistant={assistant} doc={docActions} info={docInfo} />
-    <AnimatePresence>
-      {ai === "immersive" && !noAssistant && (
-        <AiMode
-          key="ai-mode"
-          assistant={assistant}
-          info={docInfo}
-          doc={docActions}
-          onExit={() => setAi("panel")}
-          onSettings={openAiSettings}
-          onLiveSlot={onLiveSlot}
-          onSaveAs={async (name) => {
-            wizardDone(`saveas:${name}`);
-            await new Promise((r) => setTimeout(r, 300));
-          }}
-        />
-      )}
-    </AnimatePresence>
+    {!PTT && (
+      <AddonsPanel
+        open={addonsOpen}
+        onOpenChange={setAddonsOpen}
+        installed={addonIds}
+        onChange={(ids) => {
+          setAddonIds(ids);
+          setSurfaces((s) => Object.fromEntries(Object.entries(s).filter(([id]) => ids.includes(id))));
+        }}
+        onOpen={(id) => {
+          setAddonsOpen(false);
+          openAddon(id);
+        }}
+      />
+    )}
+    {addons.map((a) => {
+      const Addon = modules[a.id]?.default;
+      return (
+        Addon && (
+          <PanelWindow.Provider key={a.id} value={{
+              minimized: surfaces[a.id] === "min",
+              minimize: () => surfaceFor(a.id)("min"),
+              dock: (px: number) => setDocked((d) => (d[a.id] === px ? d : { ...d, [a.id]: px })),
+            }}>
+            <Addon {...propsFor(a)} />
+          </PanelWindow.Provider>
+        )
+      );
+    })}
+    {/* Minimised panels: a tab each along the bottom edge, out of the calculator's way. */}
+    {tabs && (
+      <div className="dark pointer-events-none fixed right-3 bottom-0 z-40 flex gap-1.5 font-sans">
+        <AnimatePresence>
+          {addons
+            .filter((a) => surfaces[a.id] === "min")
+            .map((a) => (
+              <motion.button
+                key={a.id}
+                layout
+                // Rises as the panel shrinks into it (kit/panel.tsx), and drops as the panel grows back out.
+                initial={{ y: "100%" }}
+                animate={{ y: 0, transition: { type: "spring", duration: 0.35, bounce: 0.2, delay: 0.12 } }}
+                exit={{ y: "100%", transition: { type: "spring", duration: 0.25, bounce: 0 } }}
+                onClick={() => (cue("open"), surfaceFor(a.id)("panel"))}
+                aria-label={`Show ${a.name}`}
+                className="pointer-events-auto flex h-8 max-w-44 items-center gap-2 rounded-t-xl border border-b-0 border-white/[0.08] bg-[#141414]/95 pr-3 pl-1.5 text-xs text-foreground backdrop-blur-xl transition-colors hover:bg-[#1f1f1f]"
+              >
+                <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-md bg-linear-to-br text-white", a.tint)}>
+                  <a.icon size={11} strokeWidth={2} />
+                </span>
+                <span className="truncate">{a.name}</span>
+              </motion.button>
+            ))}
+        </AnimatePresence>
+      </div>
+    )}
     <LoadingScreen status={status} progress={progress} pill={enginePill} onCover={setSplash} />
-    <AssistantSettings open={aiSettings} onOpenChange={setAiSettings} config={assistant.config} setConfig={assistant.setConfig} onDeleteAll={assistant.removeAll} />
     </MotionConfig>
   );
 }

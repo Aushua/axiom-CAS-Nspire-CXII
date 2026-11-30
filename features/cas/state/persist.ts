@@ -29,6 +29,19 @@ const OLD_KEY = "vcehub.cas.v1";
 
 export type Saved = { doc: CasDocument; settings: Settings; definitions: string[] };
 
+/**
+ * How a chat's document comes back (addons/api.ts DocBinding.restore): with
+ * its file in My Documents if it has one (unsaved changes kept), otherwise as
+ * an unsaved document. Null when there's nothing to bring back.
+ */
+export function restoreOf(t: { doc?: Saved; docPath?: string | null }, file: Saved | undefined): { saved: Saved; path: string | null; dirty: boolean } | null {
+  if (t.docPath && file) {
+    const saved = t.doc ?? file;
+    return { saved, path: t.docPath, dirty: JSON.stringify(saved.doc) !== JSON.stringify(file.doc) };
+  }
+  return t.doc ? { saved: t.doc, path: null, dirty: true } : null;
+}
+
 export function load(): Saved | null {
   try {
     const raw = window.localStorage.getItem(KEY) ?? (PTT ? null : window.localStorage.getItem(OLD_KEY));

@@ -136,31 +136,10 @@ import { pageContent, stateOf, TOOLS, type AgentHost } from "./tools";
 import { docCards, groups, moves, MOVES, type Group, type Move, type Part, type StepItem, type ToolPart } from "./steps";
 import { visionKey } from "./vision";
 import { modelContext } from "./webmcp";
-import { ACTIVE_KEY, cleanTitle, deleteThread, fallbackTitle, listThreads, newestFirst, newThread, putThread, type Checkpoint, type Thread } from "./threads";
+import { ACTIVE_KEY, cleanTitle, deleteThread, fallbackTitle, listThreads, newestFirst, newThread, putThread, type Thread } from "./threads";
+import type { Checkpoint, DocActions, DocBinding } from "../addons/api";
 
 // ---- State shared by the panel and AI mode
-
-/**
- * What cas-app.tsx lends the chats: which thread owns the calculator's open
- * document. There's one calculator, so a thread's document is put back on it
- * when the thread is opened again, and set aside (snapshotted) when it's left.
- */
-export type DocBinding = {
-  /** The open document and its file, if it's this thread's own. */
-  snapshot(thread: string): { doc: Saved; docPath: string | null } | null;
-  /** The open document is no longer this thread's. kept: its snapshot is safe in the thread, so its changes needn't be saved here. */
-  release(thread: string, kept: boolean): void;
-  /** Put the thread's document back on the calculator, if it has one. */
-  restore(thread: Thread): Promise<void>;
-  /** The agent changed the calculator in this thread: the open document is now its own. */
-  claim(thread: string): void;
-  /** The calculator as it is now, to go back to if the student undoes the coming reply. */
-  checkpoint(): Checkpoint;
-  /** Put the calculator back as it was at cp (files saved since stay in My Documents). */
-  rollback(cp: Checkpoint, thread: string): Promise<void>;
-  /** Take the assistant's highlights off the calculator (a new turn: it highlights afresh if it needs to). */
-  clearHighlights(): void;
-};
 
 export type Assistant = {
   chat: Chat<CalcMessage>;
@@ -1643,17 +1622,6 @@ async function imageFile(file: File): Promise<FileUIPart | null> {
   g.drawImage(bmp, 0, 0, c.width, c.height);
   return { type: "file", mediaType: "image/jpeg", filename: file.name, url: c.toDataURL("image/jpeg", 0.9) };
 }
-
-/** openPage: show a page of the chat's document on the calculator (a page name clicked in a reply). */
-export type DocActions = {
-  open: () => void;
-  download: () => void;
-  save: () => void;
-  openPage: (i: number) => void;
-  /** A citation: its page on the calculator (the chat beside it), with what it cites ringed. */
-  cite: (page: number, item?: HighlightInput) => void;
-  clearHighlights: () => void;
-};
 
 // Memoised: the shell re-renders on every calculator key, and redrawing every reply (Markdown, KaTeX) each time lagged it.
 export const AssistantChat = React.memo(function AssistantChat({

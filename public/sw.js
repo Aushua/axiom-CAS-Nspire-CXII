@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * Axiom's service worker: keeps every file of the build (Giac and Pyodide
- * included) so the calculator works offline, and adds the cross-origin
+ * Axiom's service worker: keeps the core of the build (Giac and Pyodide
+ * included) and the add-ons the student installed, so the calculator works
+ * offline, and adds the cross-origin
  * isolation headers Python's shared memory needs on hosts that can't send
  * them (GitHub Pages). Only same-origin GETs are touched: the assistant's
  * calls to the student's AI provider go straight to the network.
@@ -10,6 +11,11 @@
  * asks it to fill the cache in the background ("precache" message), so
  * nothing waits on 32 MB. An update: the new version fills its own cache
  * while installing, then waits until the page says "skip-waiting".
+ *
+ * Add-ons (features/cas/addons/): precache.json lists each one's own files
+ * apart from the core's. The page names the installed ones in its "precache"
+ * message; they're kept in ADDONS for an update's fill, and a removed one's
+ * files are deleted.
  */
 const VERSION = "__AXIOM_VERSION__"; // stamped by scripts/precache.mjs at build
 const CACHE = `axiom-${VERSION}`;
@@ -17,25 +23,44 @@ const scope = () => self.registration.scope;
 // Hosts send Vary: Origin; a module script's request has an Origin the cached fetch didn't.
 const ANY = { ignoreVary: true };
 
-async function precache() {
+/** Where the installed add-ons' ids wait for an update's fill (not "axiom-…", which activate clears). */
+const ADDONS = "addons-installed";
+const ADDONS_KEY = () => new URL("addons-installed", scope()).href;
+
+async function installedAddons(ids) {
+  const store = await caches.open(ADDONS);
+  if (ids) await store.put(ADDONS_KEY(), new Response(JSON.stringify(ids)));
+  else ids = await (await store.match(ADDONS_KEY()))?.json().catch(() => null);
+  return Array.isArray(ids) ? ids : [];
+}
+
+/** ids: the installed add-ons, from the page; the last ones it named otherwise. progress(done, total) as files arrive. */
+async function precache(ids, progress) {
   const list = await (await fetch(new URL("precache.json", scope()), { cache: "no-cache" })).json();
+  const addons = list.addons ?? {};
+  const keep = await installedAddons(ids);
   const cache = await caches.open(CACHE);
-  let added = 0;
+  const wanted = [...list.files, ...keep.flatMap((id) => addons[id]?.files ?? [])];
+  // A removed add-on's files go, unless an installed one shares them.
+  const need = new Set(wanted);
+  for (const a of Object.values(addons)) for (const f of a.files) if (!need.has(f)) await cache.delete(new URL(f, scope()).href, ANY);
   // Only what's missing, so an interrupted fill carries on where it stopped.
-  for (const f of list.files) {
+  const missing = [];
+  for (const f of wanted) if (!(await cache.match(new URL(f, scope()).href, ANY))) missing.push(f);
+  let added = 0;
+  for (const f of missing) {
     const url = new URL(f, scope()).href;
-    if (await cache.match(url, ANY)) continue;
     const res = await fetch(url, { cache: "reload" });
     if (!res.ok) throw new Error(`${f}: ${res.status}`);
     await cache.put(url, res);
-    added++;
+    progress?.(++added, missing.length);
   }
   return added;
 }
 
-/** One fill at a time: two pages asking share it. */
-let filling = null;
-const fill = () => (filling ??= precache().finally(() => (filling = null)));
+/** One fill at a time: a second ask waits for the first, then fills with its own list. */
+let filling = Promise.resolve();
+const fill = (ids, progress) => (filling = filling.catch(() => undefined).then(() => precache(ids, progress)));
 
 self.addEventListener("install", (e) => {
   if (self.registration.active) e.waitUntil(fill());
@@ -53,13 +78,19 @@ self.addEventListener("activate", (e) => {
 
 self.addEventListener("message", (e) => {
   if (e.data === "skip-waiting") self.skipWaiting();
-  if (e.data === "precache")
+  // "precache" alone: a page from before Add-ons.
+  const ask = e.data === "precache" ? {} : e.data?.type === "precache" ? e.data : null;
+  if (ask) {
+    const reason = ask.reason;
+    // An add-on's install (reason) hears how far its files have got.
+    const progress = reason ? (done, total) => e.source?.postMessage({ type: "progress", done, total, reason }) : undefined;
     e.waitUntil(
-      fill().then(
-        (added) => e.source?.postMessage({ type: "cached", added }),
-        (err) => e.source?.postMessage({ type: "cache-failed", error: String(err) }),
+      fill(Array.isArray(ask.addons) ? ask.addons : undefined, progress).then(
+        (added) => e.source?.postMessage({ type: "cached", added, reason }),
+        (err) => e.source?.postMessage({ type: "cache-failed", error: String(err), reason }),
       ),
     );
+  }
 });
 
 /** The response again, with the headers that make the page cross-origin isolated. */

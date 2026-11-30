@@ -10,6 +10,7 @@ import { CasApp } from "@/features/cas";
 import { Toaster } from "@/features/cas/toast";
 import { TooltipProvider } from "@/components/motion/tooltip";
 import { registerOffline } from "./offline";
+import { installed } from "@/features/cas/addons/registry";
 import { listenForInstall } from "./install";
 
 listenForInstall();
@@ -29,4 +30,4 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
-registerOffline();
+registerOffline(installed);
