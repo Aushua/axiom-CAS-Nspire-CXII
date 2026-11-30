@@ -3,7 +3,7 @@
 
 import { Check, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { EASE_OUT, SPRING_SWAP } from "@/lib/ease";
 import { useMessages } from "@/lib/i18n";
 import { useSound } from "@/lib/sound";
@@ -38,6 +38,10 @@ export interface DeleteButtonProps {
   sound?: boolean;
   /** Classes merged onto the root element. */
   className?: string;
+  /** Axiom: told each step, so a caller can show what belongs to the question (a checkbox) only while it's asked. */
+  onPhaseChange?: (phase: Phase) => void;
+  /** Axiom: focus moving here (that checkbox, say) doesn't cancel the question. */
+  keepWithin?: RefObject<HTMLElement | null>;
 }
 
 // Without a promise, the spinner still shows long enough to read.
@@ -65,6 +69,8 @@ export function DeleteButton({
   labels,
   sound = false,
   className,
+  onPhaseChange,
+  keepWithin,
 }: DeleteButtonProps) {
   const t = useMessages("DeleteButton", deleteButtonMessages, labels);
   const playArm = useSound(tapSound, { enabled: sound });
@@ -72,6 +78,8 @@ export function DeleteButton({
   const playDeleted = useSound(deleteSound, { enabled: sound });
   const reduce = Boolean(useReducedMotion());
   const [phase, setPhase] = useState<Phase>("idle");
+  // Axiom: report each step to the caller.
+  useEffect(() => onPhaseChange?.(phase), [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The pill springs to the width of the step on show, measured from it.
   const faceRef = useRef<HTMLElement | null>(null);
@@ -163,7 +171,9 @@ export function DeleteButton({
       }}
       onBlur={(event) => {
         // Cancel when focus leaves the pill while it is asking.
-        if (phase === "confirm" && !event.currentTarget.contains(event.relatedTarget as Node | null)) {
+        // Axiom: or into keepWithin.
+        const to = event.relatedTarget as Node | null;
+        if (phase === "confirm" && !event.currentTarget.contains(to) && !keepWithin?.current?.contains(to)) {
           setPhase("idle");
         }
       }}
