@@ -44,24 +44,34 @@ export const ADDON_ENTRY = /\/features\/cas\/([^/]+)\/addon\.tsx$/;
  * Splits the build's files into the core and each add-on's own, from Vite's
  * manifest: an add-on has what its entry reaches (imports, dynamic imports,
  * CSS, assets) that the app's entries don't reach without going through an
- * add-on. A chunk both use stays in the core.
+ * add-on. A chunk both use stays in the core. Files a chunk names in its
+ * code (a worker's URL, the worker's wasm), which the manifest doesn't list,
+ * are followed through `refs`.
  * @param {Record<string, { file: string, isEntry?: boolean, imports?: string[], dynamicImports?: string[], css?: string[], assets?: string[] }>} manifest
  * @param {string[]} files
  * @param {Record<string, string>} chunks each add-on's entry chunk file (the build's generateBundle finds them; Vite's manifest may key them by file, not source)
+ * @param {(file: string) => string[]} [refs] the other built files a file names in its code
  */
-export function splitAddons(manifest, files, chunks) {
+export function splitAddons(manifest, files, chunks, refs = () => []) {
   /** @type {Record<string, string>} manifest key → add-on id */
   const keys = {};
   for (const [k, c] of Object.entries(manifest)) for (const [id, f] of Object.entries(chunks)) if (c.file === f) keys[k] = id;
   const isAddon = (k) => k in keys;
+  const known = new Set(Object.values(manifest).flatMap((c) => [c.file, ...(c.css ?? []), ...(c.assets ?? [])]));
   /** @param {string[]} roots @param {Set<string>} out */
   const reach = (roots, out) => {
     const seen = new Set();
+    const add = (f) => {
+      if (out.has(f)) return;
+      out.add(f);
+      // Only files the manifest doesn't know: the rest (an add-on's chunk named for a dynamic import) go by its graph.
+      refs(f).filter((x) => !known.has(x)).forEach(add);
+    };
     const go = (k) => {
       const c = manifest[k];
       if (!c || seen.has(k)) return;
       seen.add(k);
-      for (const f of [c.file, ...(c.css ?? []), ...(c.assets ?? [])]) out.add(f);
+      [c.file, ...(c.css ?? []), ...(c.assets ?? [])].forEach(add);
       for (const i of c.imports ?? []) go(i);
       for (const i of c.dynamicImports ?? []) if (!isAddon(i)) go(i);
     };
@@ -83,7 +93,12 @@ export function finishPrecache(dir, chunks = {}) {
   const m = precacheManifest(dir);
   const vite = join(dir, ".vite", "manifest.json");
   if (existsSync(vite) && Object.keys(chunks).length) {
-    const split = splitAddons(JSON.parse(readFileSync(vite, "utf8")), m.files, chunks);
+    const named = (f) => {
+      if (!f.endsWith(".js")) return [];
+      const code = readFileSync(join(dir, f), "utf8");
+      return m.files.filter((x) => x !== f && x.startsWith("assets/") && code.includes(x.slice("assets/".length)));
+    };
+    const split = splitAddons(JSON.parse(readFileSync(vite, "utf8")), m.files, chunks, named);
     m.files = split.files;
     m.addons = Object.fromEntries(
       Object.entries(split.addons).map(([id, files]) => [id, { files, size: files.reduce((n, f) => n + statSync(join(dir, f)).size, 0) }]),

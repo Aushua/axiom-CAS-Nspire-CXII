@@ -49,6 +49,13 @@ describe("add-ons in the precache", () => {
     expect(s.addons).toEqual({ ai: ["assets/addon.js", "assets/markdown.js", "assets/sdk.css", "assets/sdk.js"] });
     expect(s.files).toEqual(["assets/index.css", "assets/index.js", "assets/lazy.js", "assets/shared.js", "index.html"]);
   });
+  it("gives an add-on the worker its code names, and what the worker names, which the manifest doesn't list", () => {
+    // The core names the add-on's chunk (its dynamic import): that one goes by the manifest.
+    const refs = (f: string) => ({ "assets/index.js": ["assets/addon.js"], "assets/sdk.js": ["assets/worker.js"], "assets/worker.js": ["assets/engine.wasm"] })[f] ?? [];
+    const s = splitAddons(manifest, [...files, "assets/engine.wasm", "assets/worker.js"], { ai: "assets/addon.js" }, refs);
+    expect(s.addons.ai).toEqual(["assets/addon.js", "assets/engine.wasm", "assets/markdown.js", "assets/sdk.css", "assets/sdk.js", "assets/worker.js"]);
+    expect(s.files).not.toContain("assets/worker.js");
+  });
   it("skips Vite's manifest and lists add-ons apart in precache.json", () => {
     const d = dist();
     mkdirSync(join(d, ".vite"));
