@@ -149,12 +149,12 @@ export function fatten(v: Json): unknown {
 /** Links longer than this may be cut short by chat apps and email. */
 export const LONG_LINK = 8000;
 
-const toBase64Url = (bytes: Uint8Array) => {
+export const toBase64Url = (bytes: Uint8Array) => {
   let bin = "";
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
-const fromBase64Url = (s: string) => {
+export const fromBase64Url = (s: string) => {
   const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
