@@ -6,6 +6,7 @@
  * as axiom.setup, which Restore Factory Defaults clears with the rest.
  */
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
+import { MATH_FONT_IDS, type MathFont } from "../math/font";
 import { pref } from "./persist";
 import { PTT } from "./ptt";
 
@@ -22,9 +23,21 @@ export type Setup = {
   sounds: boolean;
   /** Their loudness, 0 to 1: only in the page's Settings, not Handheld Setup. */
   volume: number;
+  /** The screen's maths face (math/font.ts): only in the page's Settings too. */
+  mathFont: MathFont;
 };
 
-export const DEFAULT_SETUP: Setup = { text: "Medium", haptics: true, keypad: "ABC", showKeypad: true, start: "Home", motion: "System", sounds: true, volume: 1 };
+export const DEFAULT_SETUP: Setup = {
+  text: "Medium",
+  haptics: true,
+  keypad: "ABC",
+  showKeypad: true,
+  start: "Home",
+  motion: "System",
+  sounds: true,
+  volume: 1,
+  mathFont: "Libertinus",
+};
 
 export const TEXT_SCALE: Record<Setup["text"], number> = { Small: 0.88, Medium: 1, Large: 1.18 };
 
@@ -44,9 +57,10 @@ export function loadSetup(): Setup {
 
 /**
  * The Handheld Setup wizard's answer, `setup:{text}:{haptics}:{keypad}:{showKeypad}:{start}:{motion}:{sounds}`;
- * anything unknown stays at its default, and the volume (not in the wizard) stays as it was.
+ * anything unknown stays at its default. The volume and the maths face (which
+ * the wizard doesn't have) stay as they were.
  */
-export function parseSetup(built: string, volume = DEFAULT_SETUP.volume): Setup {
+export function parseSetup(built: string, volume = DEFAULT_SETUP.volume, mathFont = DEFAULT_SETUP.mathFont): Setup {
   const [text, haptics, keypad, showKeypad, start, motion, sounds] = built.replace(/^setup:/, "").split(":");
   return {
     text: pick(SETUP_OPTIONS.text, text, DEFAULT_SETUP.text),
@@ -57,6 +71,7 @@ export function parseSetup(built: string, volume = DEFAULT_SETUP.volume): Setup 
     motion: pick(SETUP_OPTIONS.motion, motion, DEFAULT_SETUP.motion),
     sounds: sounds === undefined ? DEFAULT_SETUP.sounds : sounds === "Yes",
     volume,
+    mathFont: MATH_FONT_IDS.includes(mathFont) ? mathFont : DEFAULT_SETUP.mathFont,
   };
 }
 

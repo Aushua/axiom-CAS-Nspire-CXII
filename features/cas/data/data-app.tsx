@@ -8,6 +8,7 @@ import { RENAME_IN } from "../engine/translate";
 import { parseNumbers } from "../graphs/analyze";
 import { SliderMenu } from "../graphs/graphs-app";
 import type { GraphWindow } from "../graphs/model";
+import { mathStack } from "../math/font";
 import { SliderView } from "../graphs/sliders";
 import type { DataStatsPage } from "../state/document";
 import {
@@ -498,7 +499,7 @@ export function DataStatsApp({
     if (!w) {
       g.fillStyle = palette.casInk;
       g.textAlign = "center";
-      g.font = `${fs * 1.4}px "STIX Two Text Variable", serif`;
+      g.font = `${fs * 1.4}px ${mathStack()}`;
       g.fillText(
         both
           ? "Two categorical lists: split one by the other"
@@ -871,7 +872,7 @@ export function DataStatsApp({
       g.stroke();
       g.fillStyle = palette.casInk;
       g.textAlign = "left";
-      g.font = `${fs}px "STIX Two Text Variable", serif`;
+      g.font = `${fs}px ${mathStack()}`;
       g.fillText(shown(vx, page.digits), X(vx) + fs * 0.6, Y((w.ymin + w.ymax) / 2));
     } else if (page.movable) {
       const { m, b } = page.movable;

@@ -12,6 +12,7 @@ import { SliderMenu } from "../graphs/graphs-app";
 import { SliderView } from "../graphs/sliders";
 import type { Key } from "../keys";
 import { templateNode } from "../math/editor";
+import { MATH_FAMILIES } from "../math/font";
 import { rowToLinear } from "../math/tree";
 import type { NotesMath, NotesPage, NotesRun, Slider, UnsupportedPage } from "../state/document";
 import { BUTTONS, FormatPanel, formatPanelKey, openFormatPanel, type FormatButton, type FormatChoice, type FormatPanelState } from "./format-panel";
@@ -134,7 +135,7 @@ export function NotesApp({
     const page = parseFloat(getComputedStyle(el.current).fontSize) || 16;
     const pt = Math.round((parseFloat(cs.fontSize) / page) * 11);
     setChoice({
-      font: cs.fontFamily.includes("STIX") ? "TI-Nspire" : "TI-Nspire Sans",
+      font: MATH_FAMILIES.some((f) => cs.fontFamily.includes(f)) ? "TI-Nspire" : "TI-Nspire Sans",
       size: String(pt),
       on: Object.fromEntries(BUTTONS.map((b) => [b, document.queryCommandState(b)])) as FormatChoice["on"],
     });

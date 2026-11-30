@@ -9,6 +9,8 @@
  * wider than the screen, which the screen cuts off, is shrunk to fit, so
  * the picture shows all of it. The blinking cursor is left out.
  */
+import { MATH_FAMILIES } from "../math/font";
+
 export async function screenPng(el: HTMLElement, scale = 3): Promise<Blob> {
   const { width: w, height: h } = el.getBoundingClientRect();
   const clone = el.cloneNode(true) as HTMLElement;
@@ -37,11 +39,13 @@ export async function screenPng(el: HTMLElement, scale = 3): Promise<Blob> {
 }
 
 /**
- * An SVG drawn as an image can't load the page's fonts, so the screen's two
- * (Source Sans 3, STIX Two) go in as data: URLs; without them the text falls
- * back to wider fonts and wraps. Read once, from the page's own @font-face rules.
+ * An SVG drawn as an image can't load the page's fonts, so the screen's own
+ * (Source Sans 3 and whichever maths face is picked, math/font.ts) go in as
+ * data: URLs; without them the text falls back to wider fonts and wraps. Read
+ * once, from the page's own @font-face rules.
  */
 let fonts: Promise<string> | null = null;
+const SCREEN_FACES = new RegExp(`Source Sans 3|${MATH_FAMILIES.join("|")}`);
 function embeddedFonts(): Promise<string> {
   fonts ??= (async () => {
     const out: string[] = [];
@@ -53,7 +57,7 @@ function embeddedFonts(): Promise<string> {
         continue; // A stylesheet from another origin can't be read (there are none; don't fail on one).
       }
       for (const r of Array.from(rules)) {
-        if (!(r instanceof CSSFontFaceRule) || !/Source Sans 3|STIX Two/.test(r.style.getPropertyValue("font-family"))) continue;
+        if (!(r instanceof CSSFontFaceRule) || !SCREEN_FACES.test(r.style.getPropertyValue("font-family"))) continue;
         const m = /url\(["']?([^"')]+)["']?\)/.exec(r.style.getPropertyValue("src"));
         if (!m) continue;
         try {

@@ -366,12 +366,13 @@ function Grouped({ open, children }: { open: string; children: ReactNode }) {
 
 /**
  * The integral sign: the maths font's own ∫, stretched to the height it
- * needs. The view box is the glyph's ink box in STIX Two Text at 100px
- * (measured in the browser), so the sign fills the box top to bottom.
+ * needs. The view box holds the glyph's ink box in both Libertinus Math and
+ * STIX Two Math at 100px (measured from the fonts), so whichever face is
+ * picked the sign fills the box and is never clipped.
  */
 function IntegralSign() {
   return (
-    <svg aria-hidden viewBox="0 -95.4 28.7 106.7" preserveAspectRatio="none" className="w-[0.4em] shrink-0 self-stretch">
+    <svg aria-hidden viewBox="1 -31 66 114" preserveAspectRatio="none" className="w-[0.4em] shrink-0 self-stretch">
       <text x="0" y="0" fontSize="100" fill="currentColor" className="font-casmath">
         ∫
       </text>

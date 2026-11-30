@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { palette } from "@/shared/lib/tokens";
+import { mathStack } from "../math/font";
 import type { Highlight } from "../screen/highlights";
 import type { Key } from "../keys";
 import { FlagBadge, flagHex } from "../screen/flag";
@@ -741,7 +742,7 @@ export function GeometryApp({
               <g key={id}>
                 <circle cx={X(s.p.x)} cy={Y(s.p.y)} r={marked.has(id) ? 5 : 3.5 * weightFactor(attrsOf.get(id)?.weight)} fill={marked.has(id) || free ? ink(id) : "#fff"} stroke={ink(id)} strokeWidth={1.3} />
                 {nameOf(id) !== undefined && !(mode?.kind === "label" && mode.id === id) && (
-                  <text x={X(s.p.x) + name.dx * fs * 0.55} y={Y(s.p.y) - name.dy * fs * 0.55} textAnchor={name.anchor} dominantBaseline={name.baseline} fontSize={fs} fontStyle="italic" fontFamily='"STIX Two Text Variable", serif' fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
+                  <text x={X(s.p.x) + name.dx * fs * 0.55} y={Y(s.p.y) - name.dy * fs * 0.55} textAnchor={name.anchor} dominantBaseline={name.baseline} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                     {nameOf(id)!.replace(/'/g, "′")}
                   </text>
                 )}
@@ -754,7 +755,7 @@ export function GeometryApp({
             if (s.t === "pt" || s.t === "value" || label === undefined || (mode?.kind === "label" && mode.id === id)) return null;
             const at = labelSpot(s);
             return (
-              <text key={`label${id}`} x={X(at.x)} y={Y(at.y)} fontSize={fs} fontStyle="italic" fontFamily='"STIX Two Text Variable", serif' fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
+              <text key={`label${id}`} x={X(at.x)} y={Y(at.y)} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                 {label}
               </text>
             );
@@ -767,7 +768,7 @@ export function GeometryApp({
             return (
               <g aria-label={`Label: ${mode.text}`}>
                 <rect x={at.x - 3} y={at.y - fs} width={w} height={fs * 1.3} fill={palette.casScreen} stroke={palette.casLabel} strokeWidth={1} />
-                <text x={at.x} y={at.y} fontSize={fs} fontStyle="italic" fontFamily='"STIX Two Text Variable", serif' fill={palette.casInk}>
+                <text x={at.x} y={at.y} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk}>
                   {mode.text}
                   <tspan fill={palette.casSelect}>|</tspan>
                 </text>

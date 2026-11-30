@@ -109,7 +109,7 @@ The `.tns` tests can also run against your own documents, which can't be committ
 
 Axiom is an independent project derived from [**VCE Hub's open-source CAS**](https://github.com/vcehub/cas) (Copyright © 2026 VCE Hub, GPL-3.0-or-later); it is not affiliated with VCE Hub. The calculator, its engine wiring, menus, Graphs and the screen design come from that project; Axiom adds the Home screen and files, `.tns` support, Lists & Spreadsheet, Data & Statistics, Notes, Python and the assistant.
 
-It also stands on [Giac](https://www-fourier.univ-grenoble-alpes.fr/~parisse/giac.html) by Bernard Parisse and Renée De Graeve, [Pyodide](https://pyodide.org), [TnsTools](https://github.com/MaksimirKurtov/TnsTools), [beUI](https://beui.dev), [amicro](https://github.com/Subhan-code/Amicro--Micro-transitions-), the [AI SDK](https://ai-sdk.dev), [KaTeX](https://katex.org) and the STIX Two, Source Sans 3 and Outfit fonts. Licences and details are in [NOTICE.md](NOTICE.md).
+It also stands on [Giac](https://www-fourier.univ-grenoble-alpes.fr/~parisse/giac.html) by Bernard Parisse and Renée De Graeve, [Pyodide](https://pyodide.org), [TnsTools](https://github.com/MaksimirKurtov/TnsTools), [beUI](https://beui.dev), [amicro](https://github.com/Subhan-code/Amicro--Micro-transitions-), the [AI SDK](https://ai-sdk.dev), [KaTeX](https://katex.org) and the Libertinus, STIX Two, Source Serif, Literata, Source Sans 3 and Outfit fonts. Licences and details are in [NOTICE.md](NOTICE.md).
 
 ## License
 

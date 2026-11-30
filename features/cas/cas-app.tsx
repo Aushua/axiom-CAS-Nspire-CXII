@@ -18,7 +18,7 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
-import { ChevronRight, Palette, Settings2 } from "lucide-react";
+import { ChevronRight, Settings2 } from "lucide-react";
 import { toast } from "@/features/cas/toast";
 import { Button } from "@/components/motion/button/base";
 import { TextShimmer } from "@/components/motion/text-shimmer";
@@ -127,7 +127,7 @@ import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders
 import { Screen } from "./screen/screen";
 import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
 import { loadTheme, saveTheme, THEMES, type ThemeId } from "./screen/themes";
-import { ThemePanel } from "./screen/theme-panel";
+import { applyMathFont } from "./math/font";
 import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./screen/highlights";
 import type { AgentDialog } from "./ai/tools";
 import type { AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, KeypadProps, MenuWatcher, Surface } from "./addons/api";
@@ -329,11 +329,9 @@ const stem = (name: string) => name.replace(/\.tns$/i, "");
  * page, or to whichever menu or dialog is open over it.
  */
 export function CasApp() {
-  // The page's theme (screen/themes.ts), kept in this browser; picked in the theme switcher.
+  // The page's theme (screen/themes.ts), kept in this browser; picked in Settings.
   const [theme, setThemeState] = useState<ThemeId>(loadTheme);
   const look = THEMES[theme];
-  // The switcher open: the calculator is shown as it would look, out of reach, with the themes listed beside it.
-  const [themeOpen, setThemeOpen] = useState(false);
   const pickTheme = useCallback((id: ThemeId) => {
     setThemeState(id);
     saveTheme(id);
@@ -485,6 +483,8 @@ export function CasApp() {
     if (setup.motion === "System") delete root.dataset.motion;
     else root.dataset.motion = setup.motion.toLowerCase();
   }, [setup.motion]);
+  // The screen's maths face, read by the screen's CSS and by the canvas and SVG that draw maths themselves.
+  useEffect(() => applyMathFont(setup.mathFont), [setup.mathFont]);
 
   // Python: the worker's state, the input() prompt waiting for an answer, and what a program has drawn.
   const [py, setPy] = useState<{ status: PyStatus; prompt: string | null; canvas: DrawOp[] | null }>({
@@ -4535,14 +4535,6 @@ export function CasApp() {
 
   const handleKey = useCallback(
     (key: Key) => {
-      // The theme switcher is open: the calculator is only being shown, and Esc is Done.
-      if (themeOpen) {
-        if (key.k === "esc") {
-          setThemeOpen(false);
-          cue("close");
-        }
-        return;
-      }
       // A program's finished drawing goes at the next key, as the handheld's does.
       if (basicDraw?.done) {
         setBasicDraw(null);
@@ -4762,7 +4754,6 @@ export function CasApp() {
       pageKey(key);
     },
     [
-      themeOpen,
       basicDraw,
       prepWizard,
       listsInfo,
@@ -5771,15 +5762,12 @@ export function CasApp() {
       className={cn(
         DEVICE_WIDTH,
         !setup.showKeypad && "[--cas-kp:0px]",
-        (aiOpen || themeOpen) && "ai-open",
+        aiOpen && "ai-open",
         tabs && "pb-10 [--cas-h:calc(100dvh-15rem)]",
         immersive.current && "hidden",
         look.page,
-        // A phone: the switcher is a sheet along the bottom. The page keeps room under the calculator for it, and the
-        // keys wait behind it (a phone's screen shows the theme's colours and its bar, which is what a phone can show).
-        themeOpen && "max-lg:pb-[calc(min(42vh,24rem)+1.5rem)]",
       )}
-      style={{ "--dock": `${themeOpen ? 396 : dock}px`, ...look.vars } as CSSProperties}
+      style={{ "--dock": `${dock}px`, ...look.vars } as CSSProperties}
     >
       <header className={cn("mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1", look.header)}>
         <span className="flex items-baseline gap-2">
@@ -5807,19 +5795,6 @@ export function CasApp() {
               ),
           )}
           {!PTT && <AddonsLauncher className={HEADER_PILL} addons={addons} open={surfaces} onBrowse={() => setAddonsOpen(true)} onOpen={openAddon} />}
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => (cue("open"), setThemeOpen(true))}
-            data-cuelume-open
-            aria-haspopup="dialog"
-            aria-expanded={themeOpen}
-            aria-label="Theme"
-            className={HEADER_PILL}
-          >
-            <Palette size={14} aria-hidden />
-            <span aria-hidden className="max-lg:hidden">Theme</span>
-          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -6310,8 +6285,7 @@ export function CasApp() {
     </div>
     {/* On every screen, so the shortcut never does nothing: off a document it says why the list is empty. */}
     <CommandPalette items={commands} open={commandsOpen} onOpenChange={setCommandsOpen} shortcut="shift+k" placeholder="Search commands and menus…" emptyMessage={view === "doc" ? undefined : "Open a document to search its commands."} recent="axiom-command-palette" />
-    <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} />
-    <ThemePanel open={themeOpen} onClose={() => setThemeOpen(false)} theme={theme} onPick={pickTheme} />
+    <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} theme={theme} onPickTheme={pickTheme} />
     {!PTT && <HandheldPanel open={handheldOpen} onOpenChange={setHandheldOpen} onOpenDoc={openFromHandheld} onCopyDoc={copyFromHandheld} current={currentOutgoing} />}
     {!PTT && (
       <AddonsPanel

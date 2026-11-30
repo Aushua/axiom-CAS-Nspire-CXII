@@ -94,7 +94,7 @@
   --font-sans: 'Outfit Variable', Outfit, system-ui, sans-serif;
   --font-casui:
     'Source Sans 3 Variable', 'Source Sans 3', system-ui, sans-serif;
-  --font-casmath: 'STIX Two Text Variable', 'STIX Two Text', Cambria, serif;
+  --font-casmath: 'Libertinus Serif', 'Libertinus Math', 'STIX Two Math', serif;
   --font-casmono: ui-monospace, Consolas, monospace;
 
   --text-ui: 15px;

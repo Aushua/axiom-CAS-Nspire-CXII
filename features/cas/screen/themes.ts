@@ -5,14 +5,15 @@
  * side; the keypad beside the screen or under it) and sets the colours the
  * calculator draws itself from. Nothing about what the page does changes.
  *
- * The student picks one in the theme switcher (theme-panel.tsx); it's kept in
- * this browser, and "studio" is the page as it ships.
+ * The student picks one in Settings (settings-panel.tsx), beside the maths face,
+ * so the calculator redraws behind the dialog as it's picked; it's kept in this
+ * browser, and "studio" is the page as it ships.
  */
 import { pref, setPref } from "../state/persist";
 
 export type ThemeId = "studio" | "graphite" | "paper" | "desk" | "dock" | "deck" | "island" | "rail" | "split";
 
-/** The theme switcher's little diagram: where the bar and the keys sit, in the theme's own colours. */
+/** The theme's little diagram in Settings: where the bar and the keys sit, in the theme's own colours. */
 export type Preview = {
   bar: "under" | "above" | "dock" | "island" | "rail" | "header";
   keys: "beside" | "under";

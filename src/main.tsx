@@ -2,7 +2,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { MotionConfig } from "motion/react";
-import "@fontsource-variable/stix-two-text";
+// The screen's maths faces (math/font.ts): src/fonts-math.css names each
+// family's latin and greek faces, roman and italic, so switching is just CSS.
+import "./fonts-math.css";
 import "@fontsource-variable/source-sans-3";
 import "@fontsource-variable/outfit";
 import "./index.css";

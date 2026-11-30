@@ -106,4 +106,4 @@ The assistant's replies are typeset with KaTeX, https://katex.org, under the MIT
 
 ## Fonts
 
-STIX Two Text (maths), Source Sans 3 (the screen) and Outfit (the page), all under the SIL Open Font License 1.1, bundled through Fontsource.
+STIX Two Text and STIX Two Math, Source Serif 4, Literata and Libertinus Serif and Libertinus Math (the screen's maths faces), Source Sans 3 (the screen) and Outfit (the page), all under the SIL Open Font License 1.1, bundled through Fontsource.

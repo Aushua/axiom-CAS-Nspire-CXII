@@ -25,6 +25,7 @@ describe("parseSetup", () => {
       motion: "Off",
       sounds: false,
       volume: 1,
+      mathFont: "Libertinus",
     });
     expect(parseSetup("setup:Small:Yes:ABC:Yes:Home:On")).toEqual({ ...DEFAULT_SETUP, text: "Small", motion: "On" });
   });
@@ -36,6 +37,11 @@ describe("parseSetup", () => {
 
   it("keeps the volume, which the wizard doesn't have", () => {
     expect(parseSetup("setup:Large:No", 0.4).volume).toBe(0.4);
+  });
+
+  it("keeps the maths face, which the wizard doesn't have either", () => {
+    expect(parseSetup("setup:Large:No", 1, "Literata").mathFont).toBe("Literata");
+    expect(parseSetup("setup:Large:No", 1, "Comic Sans" as never).mathFont).toBe("Libertinus");
   });
 });
 
