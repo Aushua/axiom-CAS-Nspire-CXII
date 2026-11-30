@@ -31,21 +31,21 @@ function listAt(menu: Menu, path: number[], depth: number): MenuItem[] {
   return items;
 }
 
-/**
- * A key while the menu is open: the next state (null when it closes) and the
- * chosen action, if one was picked.
- */
-export function menuKeyPress(menu: Menu, state: MenuState, key: Key): { state: MenuState | null; action?: MenuAction } {
+/** A key's effect on the open menu: the next state (null when it closes) and, when an item was picked, its action and where it is. */
+export type MenuKeyResult = { state: MenuState | null; action?: MenuAction; path?: number[] };
+
+/** A key while the menu is open. */
+export function menuKeyPress(menu: Menu, state: MenuState, key: Key): MenuKeyResult {
   if (state.cols) return gridKeyPress(menu, state, state.cols, key);
   const depth = state.path.length - 1;
   const items = listAt(menu, state.path, depth);
   const sel = state.path[depth] ?? 0;
   const setSel = (i: number) => ({ state: { path: [...state.path.slice(0, depth), i] } });
-  const choose = (i: number): { state: MenuState | null; action?: MenuAction } => {
+  const choose = (i: number): MenuKeyResult => {
     const item = items[i];
     if (!item || !isEnabled(item)) return setSel(i);
     if (item.items) return { state: { path: [...state.path.slice(0, depth), i, 0] } };
-    return { state: null, action: item.action };
+    return { state: null, action: item.action, path: [...state.path.slice(0, depth), i] };
   };
   switch (key.k) {
     case "up":
@@ -70,8 +70,25 @@ export function menuKeyPress(menu: Menu, state: MenuState, key: Key): { state: M
   }
 }
 
+/**
+ * The keys that do what a click at path does from state, so a recorded click
+ * plays back as keys: up to the submenu both share, then each item's key (in
+ * a panel's grid, right arrows across to it, then Enter).
+ */
+export function clickAsKeys(menu: Menu, state: MenuState, path: number[]): Key[] {
+  if (state.cols) {
+    const n = menu.length;
+    const steps = ((path[0]! - (state.path[0] ?? 0)) % n + n) % n;
+    return [...Array.from({ length: steps }, (): Key => ({ k: "right" })), { k: "enter" }];
+  }
+  const opened = state.path.slice(0, -1);
+  let shared = 0;
+  while (shared < opened.length && shared < path.length - 1 && opened[shared] === path[shared]) shared++;
+  return [...Array.from({ length: opened.length - shared }, (): Key => ({ k: "left" })), ...path.slice(shared).map((i): Key => ({ k: "char", c: menuKey(i) }))];
+}
+
 /** A panel's grid: the arrows move across and down, Enter picks, Esc closes. */
-function gridKeyPress(menu: Menu, state: MenuState, cols: number, key: Key): { state: MenuState | null; action?: MenuAction } {
+function gridKeyPress(menu: Menu, state: MenuState, cols: number, key: Key): MenuKeyResult {
   const sel = state.path[0] ?? 0;
   const n = menu.length;
   const to = (i: number) => ({ state: { ...state, path: [((i % n) + n) % n] } });
@@ -86,7 +103,7 @@ function gridKeyPress(menu: Menu, state: MenuState, cols: number, key: Key): { s
       return sel + cols < n ? to(sel + cols) : { state };
     case "enter": {
       const item = menu[sel];
-      return item && isEnabled(item) ? { state: null, action: item.action } : { state };
+      return item && isEnabled(item) ? { state: null, action: item.action, path: [sel] } : { state };
     }
     case "esc":
     case "menu":

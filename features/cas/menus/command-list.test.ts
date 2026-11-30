@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { searchCommands } from "@/lib/command-search";
-import { menuPathOf } from "../ai/menu-paths";
+import { menuPathOf } from "./menu-paths";
 import { calculatorMenu } from "./calculator-menu";
 import { paletteCommands } from "./command-list";
 import { DOC_MENU } from "./doc-menus";

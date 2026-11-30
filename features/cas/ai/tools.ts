@@ -16,7 +16,7 @@ import { addSpec, describe as describeGeometry, remove as removeGeometry, type G
 import { sameMark, type AnalyzeKind, type Mark } from "../graphs/model";
 import { runText } from "../notes/model";
 import { badge, highlightsSaid, resolveHighlights, targetSaid, type Highlight, type HighlightInput } from "./highlights";
-import { menuPathOf, outerCommand } from "./menu-paths";
+import { menuPathOf, outerCommand } from "../menus/menu-paths";
 import type { PyStatus } from "../python/runner";
 
 export type AgentDialog = {

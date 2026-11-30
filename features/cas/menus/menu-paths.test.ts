@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { calculatorMenu } from "../menus/calculator-menu";
-import { menuKey, type MenuItem } from "../menus/types";
+import { calculatorMenu } from "./calculator-menu";
+import { menuKey, type MenuItem } from "./types";
 import { menuPathOf, outerCommand } from "./menu-paths";
 
 /** Follow a path of labels through the real menu, as the keys a student would press. */
