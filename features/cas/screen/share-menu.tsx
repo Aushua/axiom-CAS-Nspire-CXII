@@ -6,9 +6,12 @@
  * Nothing is uploaded anywhere: the link carries the document in its
  * #fragment (files/share.ts), and files are made in the browser. A backup of
  * everything isn't sharing, so it lives in My Documents' menu instead.
+ * The link also shows as a QR code (drawn here by uqr, offline), for a
+ * classmate's phone across the desk; a link too long for one doesn't offer it.
  */
 import { useState, type ReactNode } from "react";
-import { Download, FileDown, Link, Mail, Share2 } from "lucide-react";
+import { Download, FileDown, Link, Mail, QrCode, Share2 } from "lucide-react";
+import { encode } from "uqr";
 import { Button } from "@/components/motion/button/base";
 import { CopyButton } from "@/components/motion/copy-button";
 import { Input } from "@/components/motion/input";
@@ -21,6 +24,18 @@ import { download } from "./capture";
 
 /** Mail apps cut a mailto: link around here, so a longer one isn't offered by email. */
 const MAIL_LIMIT = 1800;
+
+/** The link as one SVG path of dark squares, or null when it's too long for a QR code (about 2,900 characters). */
+export function qrPath(link: string): { size: number; d: string } | null {
+  try {
+    const { size, data } = encode(link, { ecc: "L", border: 2 });
+    let d = "";
+    data.forEach((row, y) => row.forEach((dark, x) => dark && (d += `M${x} ${y}h1v1h-1z`)));
+    return { size, d };
+  } catch {
+    return null;
+  }
+}
 
 export function ShareMenu({
   snapshot,
@@ -37,7 +52,8 @@ export function ShareMenu({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [doc, setDoc] = useState<{ title: string; link: string } | null>(null);
+  const [doc, setDoc] = useState<{ title: string; link: string; qr: { size: number; d: string } | null } | null>(null);
+  const [showQr, setShowQr] = useState(false);
   const { trigger } = useWebHaptics();
 
   // Worked out as the panel opens, not on every render: deflating a big document takes a moment.
@@ -45,7 +61,9 @@ export function ShareMenu({
     setOpen(on);
     if (!on) return;
     const s = snapshot();
-    setDoc({ title: s.doc.title, link: `${location.origin}${location.pathname}${shareFragment(s)}` });
+    const link = `${location.origin}${location.pathname}${shareFragment(s)}`;
+    setDoc({ title: s.doc.title, link, qr: qrPath(link) });
+    setShowQr(false);
   };
   const done = (said: string) => {
     if (haptics) trigger("success");
@@ -98,8 +116,8 @@ export function ShareMenu({
                   This link is long ({Math.round(doc.link.length / 1000)} KB), so some apps may cut it short. If it won't open, send a file instead.
                 </p>
               )}
-              {(share || mailable) && (
-                <div className="flex gap-2">
+              {(share || mailable || doc.qr) && (
+                <div className="flex flex-wrap gap-2">
                   {share && (
                     <Button
                       variant="ghost"
@@ -132,7 +150,28 @@ export function ShareMenu({
                       Email
                     </Button>
                   )}
+                  {doc.qr && (
+                    <Button variant="ghost" size="sm" className="gap-1.5 text-neutral-300" aria-expanded={showQr} onClick={() => setShowQr((v) => !v)}>
+                      <QrCode className="size-4" />
+                      QR code
+                    </Button>
+                  )}
                 </div>
+              )}
+              {showQr && doc.qr && (
+                <figure className="m-0 flex flex-col items-center gap-2">
+                  {/* Dark on white whatever the theme: phone cameras read it most reliably that way. */}
+                  <svg
+                    role="img"
+                    aria-label={`QR code for the link to “${doc.title}”`}
+                    viewBox={`0 0 ${doc.qr.size} ${doc.qr.size}`}
+                    shapeRendering="crispEdges"
+                    className="aspect-square w-full max-w-64 rounded-lg bg-white"
+                  >
+                    <path d={doc.qr.d} fill="#000" />
+                  </svg>
+                  <figcaption className="text-center text-[11px] leading-snug text-neutral-400">Point a phone's camera at it to open the document there.</figcaption>
+                </figure>
               )}
             </div>
 
