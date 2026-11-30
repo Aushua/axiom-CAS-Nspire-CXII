@@ -34,6 +34,11 @@ describe("add-on registry", () => {
     expect(installedFrom([], { provider: "anthropic" })).toEqual([]);
     expect(installedFrom(["ai", "gone"], null)).toEqual(["ai"]);
   });
+  it("keeps a calculator off the cable during a test", () => {
+    // A document going onto a handheld mid-test is exactly what Press-to-Test is for.
+    expect(activeAddons(["handheld-extended"], null).map((a) => a.id)).toEqual(["handheld-extended"]);
+    expect(activeAddons(["handheld-extended"], parsePtt("ptt:Radian:No:No:No:No:No"))).toHaveLength(0);
+  });
   it("leaves out an add-on Press-to-Test switches off", () => {
     expect(activeAddons(["ai"], null).map((a) => a.id)).toEqual(["ai"]);
     expect(activeAddons(["ai"], parsePtt("ptt:Radian:No:No:No:No:No"))).toHaveLength(1);

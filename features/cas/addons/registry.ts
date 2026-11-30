@@ -24,8 +24,10 @@ import {
   FileCode2,
   FileDown,
   FilePlus2,
+  Files,
   Flame,
   Gauge,
+  GitCompareArrows,
   GraduationCap,
   Headphones,
   ImageDown,
@@ -35,6 +37,7 @@ import {
   ListMusic,
   Menu,
   MonitorPlay,
+  MonitorSmartphone,
   MousePointer2,
   Palette,
   PanelsLeftBottom,
@@ -48,6 +51,7 @@ import {
   Target,
   Undo2,
   Usb,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 import { cacheAddons } from "@/src/offline";
@@ -339,6 +343,33 @@ export const ADDONS: AddonEntry[] = [
     ],
     data: { what: "your voice and speed", prefs: ["readAloud"] },
     load: () => import("../read-aloud/addon"),
+  },
+  {
+    id: "handheld-extended",
+    name: "Handheld Extended",
+    author: "Axiom",
+    category: "hardware",
+    tagline: "The calculator on the cable, worked harder",
+    about:
+      "Everything TI's own link software does, and the things it doesn't: the handheld's **own screen**, its documents with a *look inside* before opening them, the copies on both sides **kept in step**, and the whole calculator backed up as one file.\n\nNothing goes anywhere but the USB cable.",
+    features: [
+      { icon: MonitorSmartphone, title: "Its screen, live", body: "The real calculator's screen, a few frames a second. Save it as a PNG, record it as a clip, or project it full screen for a room." },
+      { icon: Files, title: "Files, properly", body: "Breadcrumbs, several at a time, copy and cut between folders, drag and drop from the computer, and a transfer that says its speed and what's left." },
+      { icon: GitCompareArrows, title: "Kept in step", body: "A document changed on either side is found and moved, with a dry run first. Only documents that came from the handheld are touched." },
+      { icon: Wrench, title: "Backup, storage, diagnostics", body: "The whole handheld as one zip and back again; what's taking the room and what's held twice; and the link's counters and last events, to copy into a bug report." },
+    ],
+    icon: Cable,
+    tint: "from-cyan-400 via-sky-500 to-indigo-600",
+    permissions: [
+      { p: "handheld", why: "Reads its documents, sends them, deletes them, and asks for its screen. Nothing leaves the cable." },
+      { p: "panel", why: "Files, the screen, sync and its tools in a panel beside the calculator." },
+      { p: "page", why: "Projects the handheld's screen full screen." },
+      { p: "documents", why: "Opens a document from the handheld here, and reads the open document to send it back." },
+    ],
+    data: {},
+    // A document going onto a calculator during a test is exactly what Press-to-Test is for.
+    blocked: inTests,
+    load: () => import("../handheld-extended/addon"),
   },
 ];
 
