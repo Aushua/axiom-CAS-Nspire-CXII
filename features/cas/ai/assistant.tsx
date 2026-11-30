@@ -130,7 +130,7 @@ import { isScreenOutput } from "./history";
 import { MODE_IDS, MODE_REMINDERS, MODES, modeOf, type Mode } from "./modes";
 import { linkPages } from "./page-links";
 import { citeReply, type Cited } from "./citations";
-import type { HighlightInput } from "./highlights";
+import type { HighlightInput } from "../screen/highlights";
 import { contextBlock } from "./prompt";
 import { pageContent, stateOf, TOOLS, type AgentHost } from "./tools";
 import { docCards, groups, moves, MOVES, type Group, type Move, type Part, type StepItem, type ToolPart } from "./steps";

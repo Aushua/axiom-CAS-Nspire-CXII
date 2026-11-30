@@ -9,7 +9,7 @@
  * Pure, so it's tested without the app.
  */
 import { pageLabel, type CasDocument, type Page } from "../state/document";
-import { resolveHighlights, targetSaid, type HighlightInput } from "./highlights";
+import { resolveHighlights, targetSaid, type HighlightInput } from "../screen/highlights";
 
 /** A marker's link target: #axiom-cite-<0-based index into the reply's citations>. */
 export const CITE_LINK = /^#axiom-cite-(\d+)$/;

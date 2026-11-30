@@ -32,7 +32,7 @@ import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
 import { autoScale, deName, fmt3, fnName, pageDigits, parNames, placePointLabels, relName, type GraphWindow, type Samples } from "./model";
 import { graphSaid } from "../a11y";
 import { parseTerms, SEQ_TERMS, seqName, seqTermsCommand } from "./sequence";
-import type { Highlight } from "../ai/highlights";
+import type { Highlight } from "../screen/highlights";
 import { FlagBadge, flagHex } from "../screen/flag";
 import { RENAME_IN } from "../engine/translate";
 

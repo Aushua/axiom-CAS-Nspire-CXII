@@ -8,7 +8,7 @@
 import type { CSSProperties } from "react";
 import { palette } from "@/shared/lib/tokens";
 import { cn } from "@/shared/lib/utils";
-import type { HighlightTone } from "../ai/highlights";
+import type { HighlightTone } from "./highlights";
 
 /** What a page's view needs to draw one highlight. */
 export type Flag = { n: number; tone: HighlightTone };

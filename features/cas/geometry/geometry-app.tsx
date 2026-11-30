@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { palette } from "@/shared/lib/tokens";
-import type { Highlight } from "../ai/highlights";
+import type { Highlight } from "../screen/highlights";
 import type { Key } from "../keys";
 import { FlagBadge, flagHex } from "../screen/flag";
 import { conditionColour, dashPattern, NAMED_COLOURS, weightFactor } from "../graphs/colours";

@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import type { Cursor } from "../math/cursor";
 import { selection, type EditState } from "../math/editor";
 import { followDrag, MathView, useCaretInView } from "../math/render";
-import type { Highlight } from "../ai/highlights";
+import type { Highlight } from "../screen/highlights";
 import type { CalculatorPage } from "../state/document";
 import { HistoryRow } from "./history";
 

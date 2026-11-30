@@ -15,7 +15,7 @@ import { pageLabel, type AppKind, type CasDocument, type GeometryPage, type Page
 import { addSpec, describe as describeGeometry, remove as removeGeometry, type GeoSpec } from "../geometry/model";
 import { sameMark, type AnalyzeKind, type Mark } from "../graphs/model";
 import { runText } from "../notes/model";
-import { badge, highlightsSaid, resolveHighlights, targetSaid, type Highlight, type HighlightInput } from "./highlights";
+import { badge, highlightsSaid, resolveHighlights, targetSaid, type Highlight, type HighlightInput } from "../screen/highlights";
 import { menuPathOf, outerCommand } from "../menus/menu-paths";
 import type { PyStatus } from "../python/runner";
 

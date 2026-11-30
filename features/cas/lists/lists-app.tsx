@@ -3,7 +3,7 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/shared/lib/utils";
 import { MathView } from "../math/render";
 import type { Row } from "../math/tree";
-import type { Highlight } from "../ai/highlights";
+import type { Highlight } from "../screen/highlights";
 import { FlagBadge, flagRing } from "../screen/flag";
 import type { ListsPage, ListsSel } from "../state/document";
 import { cellLine, COLS, displayRow, fillRange, heightOf, letter, rowsUsed, styleAt, textAt, widthOf } from "./sheet";

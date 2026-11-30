@@ -128,7 +128,7 @@ import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Noti
 import { AiPanel } from "./ai/ai-panel";
 import { AiMode } from "./ai/ai-mode";
 import { AssistantSettings, useAssistant, type DocActions, type DocBinding } from "./ai/assistant";
-import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./ai/highlights";
+import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./screen/highlights";
 import { ownsOpenDoc, restoreOf } from "./ai/threads";
 import type { AgentDialog, AgentHost } from "./ai/tools";
 import { registerWebMcp } from "./ai/webmcp";
