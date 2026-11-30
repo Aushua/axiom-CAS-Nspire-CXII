@@ -20,6 +20,7 @@ npx vite-node scripts/dump-tns.ts file.tns        # a .tns file's XML, indented,
 AXIOM_EVAL_KEY=… node scripts/ai-eval.mjs        # the assistant on a real model with your key (spends tokens; needs npm run dev)
 node scripts/check-offline.mjs                    # the built app offline: Giac and Python from the cache (needs npm run build && npm run preview)
 node scripts/make-icons.mjs                       # the install icons (public/*.png) from public/icon.svg; run after changing the icon
+node scripts/make-banners.mjs [id …]              # the add-on store's banners (features/cas/<id>/banner.png), drawn as HTML
 ```
 
 - **Before handing work back:** run `npx tsc --noEmit` and `npm test`.
@@ -46,6 +47,7 @@ node scripts/make-icons.mjs                       # the install icons (public/*.
 - **Menu positions are a contract.** An item's key (1–9, then A–Z) comes from its position, so students' muscle memory ("menu 3 1") depends on it. Never reorder or remove an item to make room; add a greyed placeholder instead (`off(...)` in `menus/types.ts`).
 - **Write in our own words.** Help text, syntax lines and warning messages are written fresh, never copied from TI's manuals. TI is a trademark (see NOTICE).
 - **Nothing leaves the browser** except calls to the AI provider the student has configured, using their key. There are no analytics and no server.
+- **Core is the handheld; everything else is an add-on.** What the handheld does, plus files and working offline, is core. Anything the handheld doesn't do, anything heavy, and anything that needs the network is an add-on (`features/cas/addons/`), downloaded only when the student installs it. An add-on never changes the handheld's menus, keys or screen layout, never changes the engine's answers, never reads another add-on's data, never runs in Press-to-Test unless its entry allows it, and never sends anything anywhere but the hosts it declares.
 - **Accessibility.** Screen-reader output goes through `features/cas/a11y.ts` (one live region). Everything the mouse can do should also be possible from the keyboard or keypad.
 
 ## Licence rules
@@ -69,7 +71,7 @@ components/markdown.tsx       the assistant's replies (Streamdown, KaTeX), code 
 shared/lib/tokens.ts          colour palette (palette.casInk, casScreen …), one source of hex values
 shared/lib/utils.ts           cn() with tailwind-merge set up for our custom text sizes
 public/cas/worker.js          the Giac worker; public/_headers: COOP/COEP for static hosts
-public/sw.js, src/offline.ts  the service worker (offline cache + COOP/COEP) and its registration;
+public/sw.js, src/offline.ts  the service worker (offline cache of the core and the installed add-ons + COOP/COEP) and its registration;
                               scripts/precache.mjs lists dist/ for it after each build (vite.config.ts)
 public/manifest.webmanifest   the installed app: icons, and opening .tns/.py files (cas-app.tsx, launchQueue);
                               src/install.ts holds the browser's install prompt for Legal's Install app
@@ -102,6 +104,7 @@ The `@/` import alias is the repo root (`vite.config.ts`, `tsconfig.json`).
 | `screen/capture.ts` | PNG screenshots. |
 | `screen/dialogs.tsx` | The bar under the screen, the engine pill, notices, the GPL line (shown at the foot of Settings) and the message, error and slider dialogs. |
 | `screen/settings-panel.tsx` | The page's Settings (the header's gear): Handheld Setup's fields plus volume, keeping My Documents (`navigator.storage.persist`), the keyboard shortcuts and the GPL line (`Legal`, with Install app). Changes go through `applySetup` in `cas-app.tsx`. |
+| `screen/themes.ts`, `screen/theme-panel.tsx` | The page's themes: each moves the page's parts about (the bar under, above, over the bottom of, or down the side of the device; the keypad beside the screen or under it) and sets the `cas*` colours, as classes and CSS variables on the shell in `cas-app.tsx`. The switcher (the header's Theme button) is a drawer beside the calculator, so picking one redraws the real page behind it; the choice is the `theme` pref. |
 | `state/undo.ts` | Per-page undo stacks: `recordStep` and `undoStep` (pure, tested). |
 | `graphs/definitions.ts` | A Graphs page's curves as engine definitions (`pageDefinitions`). |
 | `keypad/keypad.tsx` | The on-screen keypad (our own drawing). |
@@ -119,6 +122,7 @@ The `@/` import alias is the repo root (`vite.config.ts`, `tsconfig.json`).
 | `dropdown.tsx` | A dialog's dropdown list (wizards and the Finance Solver): ► or a click opens it, ▲▼ and Enter pick, and a long list scrolls or opens upward to stay on screen. |
 | `calculator-menu.ts`, `graphs-menu.ts`, `doc-menus.ts` | Each app's menu, plus Ctrl+I/Ctrl+K and Settings. `doc-menus.ts` is the add-page list. |
 | `palette.tsx`, `panels.ts` | The templates palette and the keypad's character panels. |
+| `menu-paths.ts` | Where a command is in the Calculator menu ("menu 3 1 · Algebra ▸ Solve"), from the real menu tree: `menuPathOf` for one command (the assistant's `calculate` adds it to each result), `menuCommands` for all of them (Key Coach's deck). |
 
 Each other app's menu lives in its own folder: `geometry-menu.ts`, `data-menu.ts`, `lists-menu.ts`, `notes-menu.ts`.
 
@@ -195,13 +199,33 @@ Each app has a pure key or click model plus a view, so the logic can be tested w
 A TI-Nspire on a USB cable, through WebUSB (Chromium only), ported from libnspire (see NOTICE.md):
 - `wire.ts`: the bytes. The CX II's NNSE messages wrap NavNet packets; the original CX sends NavNet bare. Pure and tested.
 - `transport.ts`: one read loop per link (WebUSB reads can't be cancelled) that answers the CX II's handshake and acks and queues the packets. Checked on a real CX II: it offers its handshake only once per plug-in (about every 15 s until a host answers), then takes only the message numbered one after the last it took and silently ignores any other. So a reloaded page resyncs (a run of harmless probes; its acks give the number), and `manager.ts` keeps the number in `localStorage`.
-- `navnet.ts`: a session and its services: list, read, write, move, delete, folders, device info. One request at a time.
-- Also checked on a real CX II: just plugged in, before its handshake, it acknowledges every message but answers none, so the link waits for the handshake rather than send into it; and it has no USB serial number, so Chrome's permission for it lasts only until it's unplugged (it's picked again after a replug; a reload keeps it). Never `reset()` it: it drops off the bus and the browser's handle dies.
-- `handheld.ts` opens the device; `manager.ts` keeps the one connection (it reopens one already allowed, after a reload); `handheld-panel.tsx` is the Handheld dialog.
+- `navnet.ts`: a session and its services: list, read, write, copy, move, delete, folders, device info, and the screen. One request at a time, so a screen mirror and a transfer can never overlap: an add-on that polls the screen pauses while it moves a file.
+- `screenshot.ts`: the screen's header and run-length decoding (pure, tested against libnspire's), as RGBA. A 16-bit CX II screen is RGB565 (checked on a real CX II).
+- Also checked on a real CX II: a full-size message (1472 bytes) arrives with one byte of padding in its USB transfer, which `transport.ts` drops (kept, it spoiled the next message, so nothing was acknowledged and the screen took ~18 s); after the link has been idle a moment it often loses the next message, so a send goes again after 150 ms rather than 5 s. Just plugged in, before its handshake, it acknowledges every message but answers none, so the link waits for the handshake rather than send into it; and it has no USB serial number, so Chrome's permission for it lasts only until it's unplugged (it's picked again after a replug; a reload keeps it). Never `reset()` it: it drops off the bus and the browser's handle dies.
+- `handheld.ts` opens the device; `manager.ts` keeps the one connection (it reopens one already allowed, after a reload); `handheld-panel.tsx` is the Handheld dialog. `transport.ts` keeps counters and a short event log (`stats`), which Handheld Extended's diagnostics show and copy.
+- An add-on reaches the link through the `handheld` permission (`HandheldApi` in `addons/api.ts`, given in `propsFor`), never by importing `manager.ts`.
 - A document opened from the handheld lives in `My Documents/Handheld/…` with its record's `calc` path, and Save writes it back (`saveToHandheld` in `cas-app.tsx`).
 - `fake-calc.ts` is a simulated CX II for tests. It was written from the same reading of libnspire, so it can't stand in for a real calculator: check changes on a real one.
 
-### The assistant: `ai/`
+### Add-ons: `addons/`
+
+Optional extras beyond the handheld. Each add-on's code is a chunk of its own, downloaded, kept offline and loaded only once the student installs it from Add-ons (the header's puzzle button).
+
+| File | What it is |
+|---|---|
+| `api.ts` | **The contract**: the `Permission`s an add-on can declare and the `AddonProps` the shell lends it (`AgentHost`, `DocBinding`, `DocActions`, `DocInfo`, `HandheldApi`, its `panel`/`page` surface, and with `calculator` `watchMenu`: the menu's moves and picks, where a watcher may take a pick so it isn't run, as Key Coach does only while its panel is open). The shell passes only what the permissions grant (`propsFor` in `cas-app.tsx`). Add-ons are first-party and run in the page, so `network` and `webmcp` are declarations shown to the student and checked in review, not enforced. |
+| `registry.ts` | **The one file for every add-on.** `ADDONS`: each add-on's store listing (name, author, category from `CATEGORIES`, tagline, description, icon and `tint`, `featured`, optional `stats`), permissions with a reason each, hosts, the browser data it keeps (deleted on removal if the student asks), whether Press-to-Test switches it off, and `load()`. `installed()` is the `addons` pref; a student with an `ai` pref from before Add-ons keeps the assistant. `install`/`uninstall` tell the service worker (`cacheAddons` in `src/offline.ts`). |
+| `addons-panel.tsx` | The store, laid out like an app store: shelves down the side (Discover, Installed, Liked, then each category that has add-ons), search, a Featured banner, rows with "by author" and Install or Open, and each add-on's page (screenshots, description, permissions, Good to know, Remove). Likes stay in this browser (`addonLikes` pref); install and like counts show only when `stats` has them, since nothing counts them (no server). Hidden in Press-to-Test. |
+
+An add-on's entry is `features/cas/<id>/addon.tsx`, whose default export is its root component. Its side panel is `AddonPanel` (`addons/kit/panel.tsx`, on `FloatingPanel`, which the Assistant's panel uses too): several can be open at once, each dragged by its header and resized from its edges (its body is a `@container`, so a layout can follow the width; `maxWidth` caps one that doesn't read better wider), and Minimise shrinks one into a tab along the bottom edge (the shell's `surfaces` keeps it as `"min"`, which the add-on still sees as `"panel"`; `PanelWindow` tells the panel, and the panel tells the shell how much room to keep free on the right: none once it's dragged away from the edge, where it snaps back when let go near it). A tip the student can put away for good is a `PanelHint` (its id goes in the `hintsDismissed` pref).
+
+**Handheld Extended** (`handheld-extended/`, the `handheld` permission) works the calculator on the cable: `mirror.ts` polls its screen into a canvas (paused while a transfer holds the link) for saving, recording or projecting; `files-view.tsx` is the file manager; `preview.tsx` reads a `.tns` before it's opened; `sync-view.tsx` compares the copies that live on both sides; `tools-view.tsx` is backup, storage and the link's diagnostics; `logic.ts` is all of the above's arithmetic, pure and tested.
+
+At build, `vite.config.ts` finds the chunk holding each `addon.tsx` and `scripts/precache.mjs` (`splitAddons`) lists what only it reaches apart from the core in `precache.json`; `public/sw.js` keeps the core plus the installed add-ons and deletes a removed one's files.
+
+### The assistant: `ai/` (the Assistant add-on)
+
+Loaded only through `addon.tsx`, the Assistant add-on's entry: it holds `useAssistant`, the panel, AI mode, the settings and WebMCP registration. Nothing outside `ai/` imports from it except types and tests.
 
 | File | What it is |
 |---|---|
@@ -210,14 +234,13 @@ A TI-Nspire on a USB cable, through WebUSB (Chromium only), ported from libnspir
 | `prompt.ts` | The fixed system prompt: when to act versus ask, TI syntax, and reply format. It holds no state so providers can cache it; `contextBlock` adds the current state to each message. |
 | `agent.ts` | Model calls through the AI SDK (Anthropic, OpenAI, Google, OpenAI-compatible) using the student's key. Also defines the `ask_user` tool, the 40-step limit (the last step has no tools, and the reply is marked `limit` so the chat offers Continue), and the turn start the chat takes its Undo checkpoint at. |
 | `modes.ts` | Solve, Exam, Guide and Check: each mode's tools (`allowedTools`, enforced through `streamText`'s `activeTools`) and its menu text. The mode goes in each message's context, not the prompt. |
-| `menu-paths.ts` | Where a command is in the Calculator menu ("menu 3 1 · Algebra ▸ Solve"), from the real menu tree; `calculate` adds it to each result. |
-| `highlights.ts` | The `highlight` tool's numbered rings on the student's work (an entry, a cell, a function or point, a Geometry object). They're shell state in `cas-app.tsx`: never saved, exported or undone, cleared each turn, and dropped once what they mark changes (`liveHighlights`). Drawn with `screen/flag.tsx`. |
+| `screen/highlights.ts` (core) | The `highlight` tool's numbered rings on the student's work (an entry, a cell, a function or point, a Geometry object). They're shell state in `cas-app.tsx`: never saved, exported or undone, cleared each turn, and dropped once what they mark changes (`liveHighlights`). Drawn with `screen/flag.tsx`. |
 | `citations.ts` | The reply's citations: the model writes `[cite: 1.1 entry 3]` (an entry, a cell, a function or point, a Geometry object, or a page) after a result it took from the calculator; the reply shows beUI's numbered `Citation` markers and a `Citations` list under it, and a click opens that page beside the chat with the thing ringed (`DocActions.cite`, through the highlights). One that points at nothing is dropped, never shown raw. Pure, tested. |
 | `vision.ts` | Pictures for OpenAI-compatible services: `look_at_screen`'s picture follows its text result as a message (`injectScreens`), and `visionFetch` leaves pictures out for a model that can't read them, learning that the first time one is refused (`AiConfig.vision`). |
 | `history.ts` | What earlier turns cost: before the latest message, old `<calculator_state>`, thinking and screenshots are dropped and long tool results cut. Pure, tested. |
 | `page-links.ts` | Page names in replies ("1.2 Graphs") become links that open the page (`Markdown`'s `onPageLink`). Pure, tested. |
 | `assistant.tsx` | The chat UI, on beUI's agent components: a turn's working is an `AgentActivity` with a `ToolResult` per tool call, the reply a `StreamingResponse`, `ask_user` an `ApprovalCard`, the composer a `PromptInput` (modes are also its `/` commands). Tool steps are grouped by `steps.ts`. `TOOL_ICONS`, `TOOL_VERBS` and `toolSubject` control how each tool call is shown. |
-| `threads.ts`, `thread-list.tsx` | Chat threads in IndexedDB, each with its own document snapshot and, after a turn that changed the calculator, the checkpoint Undo changes goes back to (`DocBinding.checkpoint`/`rollback` in `cas-app.tsx`). |
+| `threads.ts`, `thread-list.tsx` | Chat threads in IndexedDB, each with its own document snapshot and, after a turn that changed the calculator, the checkpoint Undo changes goes back to (`DocBinding.checkpoint`/`rollback` in `cas-app.tsx`; the types are in `addons/api.ts`). |
 | `ai-mode.tsx`, `ai-panel.tsx` | The full-page AI mode and the side drawer. |
 
 ## Recipes
@@ -244,6 +267,12 @@ A TI-Nspire on a USB cable, through WebUSB (Chromium only), ported from libnspir
 3. Give it an icon, a verb and a subject in `assistant.tsx`.
 
 WebMCP picks it up automatically.
+
+**Add an add-on.**
+1. Put its code in `features/cas/<id>/` with an `addon.tsx` whose default export takes `AddonProps` (`addons/api.ts`). Nothing in core may import it, or it ships to everyone.
+2. Add its entry to `ADDONS` in `addons/registry.ts` with the same `id`: its store listing in our own words, screenshots as `features/cas/<id>/screenshots/1.png`, `2.png` … (shown in that order), a `features/cas/<id>/banner.png` (1800 × 540, art on the right: the Featured slide lays its name and button over the bottom left; draw it in `scripts/make-banners.mjs`; without one, screenshot 1 stands in), the fewest permissions it needs, each with a reason in plain words, its hosts if it uses the network, every storage key it keeps, and `blocked` for Press-to-Test.
+3. If it needs something the shell doesn't lend yet, add it to `api.ts` behind a permission and to `propsFor` in `cas-app.tsx`.
+4. Check `dist/precache.json` after `npm run build`: its files are under `addons.<id>`, not `files`.
 
 **Add a Calculator command.** Add the translation in `engine/translate.ts` and, if Giac's output differs, the formatting in `engine/format.ts` or `canonical.ts`. Then add the catalog entry in `catalog/commands.ts`, a menu item in `menus/calculator-menu.ts`, and a benchmark case with the handheld's answer.
 
