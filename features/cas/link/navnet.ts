@@ -8,12 +8,14 @@
  * libnspire, which has been tested against real calculators.
  */
 import type { PacketLink } from "./transport";
+import type { Shot } from "./screenshot";
 import { Build, decodeNavNet, encodeNavNet, Scan, type NavNet } from "./wire";
 
 const HOST_ADDR = 0x6400;
 const DEVICE_ADDR = 0x6401;
 const FILES = 0x4060;
 const DEVINFO = 0x4020;
+const SCREEN = 0x4024;
 /** A service's disconnect goes from this service id. */
 const DISCONNECT = 0x40de;
 /** How long one reply may take. Writing a big file is many replies, each its own wait. */
@@ -83,6 +85,8 @@ export class Session {
 
   private async write(data: Uint8Array, srcSid?: number) {
     if (data.length > this.maxData) throw new NavNetError("Too much data for one packet");
+    this.link.stats.sent++;
+    this.link.stats.bytesOut += data.length;
     await this.link.send(encodeNavNet(this.packet(data, srcSid === undefined ? {} : { srcSid })));
     // The CX II's acknowledgement came with the NNSE message.
     if (this.cx2) return;
@@ -108,6 +112,8 @@ export class Session {
         continue;
       }
       if (!this.cx2) await this.link.send(this.ackFor(p));
+      this.link.stats.received++;
+      this.link.stats.bytesIn += p.data.length;
       return p.data;
     }
   }
@@ -224,6 +230,35 @@ export class Session {
   }
 
   // ---------------------------------------------------------------- the device
+
+  /**
+   * The screen as it is now. The handheld answers with a header (the encoded
+   * size, its width, height and bits a pixel), then the encoded pixels in
+   * pieces. Both the CX II and the original CX have this service.
+   */
+  screenshot(): Promise<Shot> {
+    return this.service(SCREEN, async () => {
+      await this.write(Uint8Array.of(0x00));
+      const head = new Scan(await this.read());
+      head.skip(1); // the reply's code
+      const size = head.u32();
+      head.skip(4); // where the picture starts: always the top left
+      const width = head.u16();
+      const height = head.u16();
+      const bpp = head.u8();
+      const data = new Uint8Array(size);
+      let got = 0;
+      // Each piece is a code byte and up to a packet of pixels; the header said how many.
+      while (got < size) {
+        const piece = await this.read();
+        const body = piece.subarray(1, 1 + Math.min(piece.length - 1, size - got));
+        data.set(body, got);
+        got += body.length;
+        if (!body.length) throw new NavNetError("The handheld sent an empty piece of the screen.");
+      }
+      return { width, height, bpp, data };
+    });
+  }
 
   info(): Promise<DeviceInfo> {
     return this.service(DEVINFO, async () => {

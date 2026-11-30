@@ -7,10 +7,25 @@
  * calculator's. Not part of the app's bundle.
  */
 import type { Pipe } from "./transport";
-import { Addr, Build, decodeNavNet, decodeNnse, encodeNavNet, encodeNnse, Scan, splitNnse, Svc, type NavNet } from "./wire";
+import { Addr, Build, decodeNavNet, decodeNnse, encodeNavNet, encodeNnse, NNSE_MAX, Scan, splitNnse, Svc, type NavNet } from "./wire";
 
 const HOST = 0x6400;
 const DEV = 0x6401;
+
+/** A screen of one colour, run-length encoded as the handheld sends it (screenshot.ts reads it). A run's unit is always two pixels. */
+export function solidScreen(width: number, height: number, bpp: number, pixel: number): Uint8Array {
+  const unit: number[] = [];
+  for (let i = 0; i < 2; i++) {
+    if (bpp === 16) unit.push(pixel & 0xff, (pixel >> 8) & 0xff);
+    else if (bpp === 8) unit.push(pixel & 0xff);
+    else unit.push((pixel & 0xf) * 0x11);
+  }
+  const units = (width * height) / 2;
+  const out: number[] = [];
+  // A run is at most 128 units, and its length byte counts one fewer.
+  for (let left = units; left > 0; left -= 128) out.push(Math.min(128, left) - 1, ...unit);
+  return Uint8Array.from(out);
+}
 
 /** A CX II on the other end of a pipe. */
 export class FakeCalc {
@@ -26,6 +41,13 @@ export class FakeCalc {
   /** The number of the host message it will take next (null until the first): it ignores any other, as the real one does. */
   expected: number | null = null;
   sawRetry = false;
+  /** Its screen, as the encoded bytes the screenshot service sends. */
+  screen: { width: number; height: number; bpp: number; encoded: Uint8Array } = {
+    width: 320,
+    height: 240,
+    bpp: 16,
+    encoded: solidScreen(320, 240, 16, 0),
+  };
   /** Just plugged in, its handshake not offered yet: it acknowledges everything and answers nothing. */
   private early = false;
 
@@ -61,6 +83,8 @@ export class FakeCalc {
 
   private push(b: Uint8Array) {
     // Big messages arrive in two transfers, to check they're put back together.
+    // A real CX II sends a full-size message (1472 bytes) with one byte more in its transfer.
+    if (b.length === NNSE_MAX - 12) b = Uint8Array.of(...b, 0);
     const parts = b.length > 100 ? [b.subarray(0, 37), b.subarray(37)] : [b];
     for (const p of parts) {
       const r = this.readers.shift();
@@ -109,6 +133,14 @@ export class FakeCalc {
       return;
     }
     const s = new Scan(d);
+    if (p.dstSid === 0x4024) {
+      if (d[0] !== 0x00) return;
+      const { width, height, bpp, encoded } = this.screen;
+      const head = new Build().u8(0x01).u32(encoded.length).u16(0).u16(0).u16(width).u16(height).u8(bpp).u8(0).bytes();
+      this.reply(p, head);
+      for (let at = 0; at < encoded.length; at += 1439) this.reply(p, Uint8Array.from([0x02, ...encoded.subarray(at, at + 1439)]));
+      return;
+    }
     if (p.dstSid === 0x4020) {
       if (d[0] === 1) {
         const info = new Uint8Array(1 + 108);
@@ -116,10 +148,14 @@ export class FakeCalc {
         const v = new DataView(info.buffer);
         v.setBigUint64(1, 50_000_000n);
         v.setBigUint64(9, 100_000_000n);
+        v.setBigUint64(17, 20_000_000n);
+        v.setBigUint64(25, 64_000_000n);
         info[33] = 0x7f;
         info.set([6, 20, 0x01, 0x2c], 37);
         v.setUint16(1 + 58, 320);
         v.setUint16(1 + 60, 240);
+        // libnspire's nspire_type: 8 is a CX II CAS.
+        info[1 + 64] = 8;
         return this.reply(p, info);
       }
       if (d[0] === 2) return this.reply(p, new Build().u8(2).str("TI-Nspire CX II CAS").bytes());

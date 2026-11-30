@@ -17,12 +17,35 @@
  * answers none, so a request sent then is lost: the link waits for the
  * handshake instead.
  */
-import { Addr, decodeNnse, encodeNavNet, encodeNnse, NAVNET_HEADER, NNSE_MAX, nnseSum, splitNnse, Svc } from "./wire";
+import { Addr, decodeNnse, encodeNavNet, encodeNnse, NAVNET_HEADER, NNSE_HEADER, NNSE_MAX, nnseSum, splitNnse, Svc } from "./wire";
 
 /** One USB bulk endpoint pair. read resolves with one transfer; both reject once the device has gone. */
 export interface Pipe {
   read(maxLen: number): Promise<Uint8Array>;
   write(data: Uint8Array): Promise<void>;
+}
+
+/** A thing that happened on the link, for the diagnostics panel. */
+export type LinkEvent = { at: number; what: string };
+
+/** Counters and a short log, so a bug report can say what the link was doing. */
+export type LinkStats = {
+  sent: number;
+  received: number;
+  bytesOut: number;
+  bytesIn: number;
+  /** Runs of probes that found where the calculator's session had got to. */
+  resyncs: number;
+  retries: number;
+  events: LinkEvent[];
+};
+
+export const newStats = (): LinkStats => ({ sent: 0, received: 0, bytesOut: 0, bytesIn: 0, resyncs: 0, retries: 0, events: [] });
+
+/** The last few events only: enough to see what led up to a failure. */
+export function note(s: LinkStats, what: string) {
+  s.events.push({ at: Date.now(), what });
+  if (s.events.length > 60) s.events.shift();
 }
 
 /** Whole NavNet packets out and in. */
@@ -31,6 +54,7 @@ export interface PacketLink {
   recv(timeoutMs: number): Promise<Uint8Array>;
   /** Once it's broken (unplugged, or an error), every call fails with this. */
   readonly broken: Error | null;
+  readonly stats: LinkStats;
 }
 
 export class LinkError extends Error {}
@@ -52,6 +76,9 @@ export const HANDSHAKE_MS = 35_000;
 export type NnseOptions = { clock?: () => number; seq?: number; onSeq?: (next: number) => void };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** How long each send waits for its acknowledgement before going again: about 10 s in all, as before. */
+const ACK_WAITS = [150, 400, 1000, 2500, 6000];
 
 /** NavNet's opening packet (the address exchange): harmless to send again, so resync probes with it. */
 const PROBE = encodeNavNet({ srcAddr: 0x6400, dstAddr: 0x6401, srcSid: 0x4003, dstSid: 0x4003, ack: 0, seq: 0, data: Uint8Array.of(0x64, 0x01, 0xff, 0x00) });
@@ -108,6 +135,7 @@ export class Inbox<T> {
 /** The CX II: NavNet packets in NNSE stream messages, each acknowledged. */
 export class NnseLink implements PacketLink {
   broken: Error | null = null;
+  readonly stats = newStats();
   private seqno: number;
   private buf: Uint8Array = new Uint8Array(0);
   private streams = new Inbox<Uint8Array>();
@@ -123,6 +151,8 @@ export class NnseLink implements PacketLink {
   private starting: Promise<void> | null = null;
   /** Counts the calculator's new sessions, so a send under way when one starts knows it was lost. */
   private sessions = 0;
+  /** The number of the calculator's last stream message, so one it sends again isn't taken twice. */
+  private lastIn = -1;
 
   constructor(
     private pipe: Pipe,
@@ -154,7 +184,10 @@ export class NnseLink implements PacketLink {
     all.set(this.buf);
     all.set(chunk, this.buf.length);
     const { messages, rest } = splitNnse(all);
-    this.buf = rest;
+    // Found on a real CX II: a full-size message (1472 bytes) comes in a 1473-byte transfer.
+    // Kept, that extra byte would start the next message and spoil its checksum, so the
+    // calculator would resend it unacknowledged. Less than a header left over is padding.
+    this.buf = rest.length < NNSE_HEADER ? new Uint8Array(0) : rest;
     for (const m of messages) this.handle(m);
   }
 
@@ -189,10 +222,12 @@ export class NnseLink implements PacketLink {
         // rather than from a number kept from an old one.
         this.seqno = 0;
         this.onSeq?.(0);
+        this.lastIn = -1;
         // Whatever was under way belonged to the old one, and won't be answered.
         if (this.ready) {
           this.ready = false;
           this.sessions++;
+          note(this.stats, "the calculator started a new link session");
           for (const f of this.acks.values()) f();
           this.streams.interrupt(new Restarted());
         }
@@ -214,6 +249,9 @@ export class NnseLink implements PacketLink {
         if (m.data.length === 1 && m.data[0] === 1) void this.write(this.message(Svc.Unknown, Uint8Array.of(0x81, 0x03))).catch(() => undefined);
         return;
       case Svc.Stream:
+        // It resends a message whose acknowledgement it missed (flagged 0x08): already taken.
+        if (m.seqno === this.lastIn) return;
+        this.lastIn = m.seqno;
         this.streams.put(m.data);
         return;
     }
@@ -294,6 +332,8 @@ export class NnseLink implements PacketLink {
           this.onSeq?.(this.seqno);
           // Anything said back to the probes isn't for the session about to start.
           this.streams.clear();
+          this.stats.resyncs++;
+          note(this.stats, `resynced: it was waiting for message ${this.seqno}`);
           return seen[0] === from ? "fresh" : "synced";
         }
       }
@@ -307,12 +347,16 @@ export class NnseLink implements PacketLink {
     if (this.broken) throw this.broken;
     await this.whenReady();
     const session = this.sessions;
-    // Acknowledged within a few seconds. One more try, with the same number (it only takes
-    // the next one) and flagged as a retry, before giving up.
+    // A real CX II acknowledges within a few ms, but after the link has been idle for a
+    // moment it often loses the next message outright. So send again soon, with the same
+    // number (it only takes the next one) and flagged as a retry, waiting longer each time.
     const msg = this.message(Svc.Stream, packet, 0x01);
     const seq = (msg[8]! << 8) | msg[9]!;
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (const [attempt, wait] of ACK_WAITS.entries()) {
       if (attempt) {
+        this.stats.retries++;
+        // The first resend is routine; only one after it is worth a line in the log.
+        if (attempt > 1) note(this.stats, "a packet went unanswered twice: sent again");
         msg[5] = 0x09;
         msg[10] = msg[11] = 0;
         const sum = nnseSum(msg) ^ 0xffff;
@@ -320,7 +364,7 @@ export class NnseLink implements PacketLink {
         msg[11] = sum & 0xff;
       }
       const acked = new Promise<boolean>((resolve) => {
-        const timer = setTimeout(() => resolve(false), 5000);
+        const timer = setTimeout(() => resolve(false), wait);
         this.acks.set(seq, () => {
           clearTimeout(timer);
           resolve(true);
@@ -344,6 +388,7 @@ export class NnseLink implements PacketLink {
 /** The original CX: NavNet packets on their own, one per USB transfer. */
 export class RawLink implements PacketLink {
   broken: Error | null = null;
+  readonly stats = newStats();
   private inbox = new Inbox<Uint8Array>();
   constructor(private pipe: Pipe) {
     void (async () => {

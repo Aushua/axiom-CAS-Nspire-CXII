@@ -86,7 +86,7 @@ SOFTWARE.
 
 ## libnspire
 
-`features/cas/link/wire.ts`, `transport.ts` and `navnet.ts` are ported to TypeScript from libnspire, https://github.com/Vogtinator/libnspire (Daniel Tang and its contributors), under the GNU General Public License, version 3 or later: the CX II's NNSE framing and handshake (`src/cx2.cpp`), NavNet packets (`src/packet.c`, `src/data.c`), and the file, folder and device-information services (`src/services/`). The port reads USB through WebUSB rather than libusb, and keeps one reader running so acknowledgements and the handshake are answered whoever is waiting.
+`features/cas/link/wire.ts`, `transport.ts`, `navnet.ts` and `screenshot.ts` are ported to TypeScript from libnspire, https://github.com/Vogtinator/libnspire (Daniel Tang and its contributors), under the GNU General Public License, version 3 or later: the CX II's NNSE framing and handshake (`src/cx2.cpp`), NavNet packets (`src/packet.c`, `src/data.c`), the file, folder and device-information services (`src/services/`), and the screen's run-length decoding (`src/services/screenshot.c`). The port reads USB through WebUSB rather than libusb, and keeps one reader running so acknowledgements and the handshake are answered whoever is waiting.
 
 ## Pyodide
 

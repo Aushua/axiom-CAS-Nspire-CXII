@@ -12,6 +12,7 @@
  * Nothing goes anywhere but the cable.
  */
 import { NavNetError, Session, type DeviceInfo, type Entry } from "./navnet";
+import type { Shot } from "./screenshot";
 import { LinkError, NnseLink, RawLink, Restarted, type NnseOptions, type PacketLink, type Pipe } from "./transport";
 
 /** TI's vendor id; the original CX and the CX II's product ids. */
@@ -160,6 +161,10 @@ export class Handheld {
   rename(from: string, to: string) {
     return this.run(() => this.session.move(from, to));
   }
+  /** A copy on the handheld, which the panel's copy and paste uses. */
+  copy(from: string, to: string) {
+    return this.run(() => this.session.copy(from, to));
+  }
   mkdir(path: string) {
     return this.run(() => this.session.mkdir(path));
   }
@@ -169,6 +174,14 @@ export class Handheld {
   async refresh(): Promise<DeviceInfo> {
     this.info = await this.run(() => this.session.info());
     return this.info;
+  }
+  /** The screen as it is now (screenshot.ts decodes it). */
+  screenshot(): Promise<Shot> {
+    return this.run(() => this.session.screenshot());
+  }
+  /** What the link has been doing, for the diagnostics panel. */
+  get stats() {
+    return this.link.stats;
   }
   async close() {
     await this.device?.close().catch(() => undefined);

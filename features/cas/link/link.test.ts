@@ -6,7 +6,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { Handheld } from "./handheld";
-import { FakeCalc } from "./fake-calc";
+import { FakeCalc, solidScreen } from "./fake-calc";
+import { decodeRle, toRgba } from "./screenshot";
 import { NnseLink } from "./transport";
 import { Build, decodeNavNet, decodeNnse, encodeNavNet, encodeNnse, navnetCrc, nnseSum, Scan } from "./wire";
 
@@ -43,6 +44,36 @@ describe("wire formats", () => {
     expect(b.length).toBe(2 + 9 + 4);
     const s = new Scan(b);
     expect([s.u16(), s.name(), s.u32()]).toEqual([0x0301, "a.tns", 9]);
+  });
+});
+
+describe("the screen", () => {
+  it("decodes runs and literal stretches as libnspire does", () => {
+    // 0x02 then one unit three times, then a literal stretch of two units.
+    const unit = Uint8Array.of(0x11, 0x22, 0x33, 0x44);
+    const stream = Uint8Array.of(0x02, ...unit, 0xfd, ...unit, ...unit);
+    expect([...decodeRle(16, stream, 5 * 4)]).toEqual([...unit, ...unit, ...unit, ...unit, ...unit]);
+  });
+
+  it("reads a whole screen over the link", async () => {
+    const calc = new FakeCalc();
+    calc.screen = { width: 320, height: 240, bpp: 16, encoded: solidScreen(320, 240, 16, 0xffff) };
+    const h = await Handheld.over(new NnseLink(calc.pipe, () => 1_700_000_000_000), true);
+    const shot = await h.screenshot();
+    expect(shot).toMatchObject({ width: 320, height: 240, bpp: 16 });
+    const rgba = toRgba(shot);
+    // All white, and the last pixel too.
+    expect([...rgba.data.subarray(0, 4)]).toEqual([255, 255, 255, 255]);
+    expect([...rgba.data.subarray(rgba.data.length - 4)]).toEqual([255, 255, 255, 255]);
+  });
+
+  it("counts what went over the link", async () => {
+    const calc = new FakeCalc();
+    const h = await Handheld.over(new NnseLink(calc.pipe, () => 1_700_000_000_000), true);
+    const before = { ...h.stats };
+    await h.list("/");
+    expect(h.stats.sent).toBeGreaterThan(before.sent);
+    expect(h.stats.received).toBeGreaterThan(before.received);
   });
 });
 
