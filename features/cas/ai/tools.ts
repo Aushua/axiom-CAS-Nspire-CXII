@@ -55,6 +55,8 @@ export type AgentHost = {
   key(k: Key): void;
   /** Several keys folded over one state, as the keypad sends them (no key lost between renders). */
   keys(ks: Key[]): void;
+  /** Keys from the keyboard go to the calculator again (after a click in an add-on's panel, say). */
+  focus?(): void;
   pick(action: MenuAction): void;
   /** name: the document's title (what Save As offers), from docName. */
   newDoc(first: "calculator" | "graphs" | "lists" | "python" | "datastats" | "notes" | "geometry", name?: string): Promise<void>;

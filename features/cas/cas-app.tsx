@@ -5198,8 +5198,8 @@ export function CasApp() {
   }, []);
 
   // The window-wide key listener below reads the newest state through a ref.
-  const latest = useRef({ doc, page, runAction, handleKey, addPage, setCalc });
-  latest.current = { doc, page, runAction, handleKey, addPage, setCalc };
+  const latest = useRef({ doc, page, runAction, handleKey, addPage, setCalc, tapped });
+  latest.current = { doc, page, runAction, handleKey, addPage, setCalc, tapped };
 
   // On a computer the calculator takes the keyboard as the page opens, so
   // typing works without a click first. Counted as pointer focus: no ring.
@@ -5222,7 +5222,9 @@ export function CasApp() {
       e.preventDefault();
       pointerFocus.current = true;
       root.current?.focus({ preventScroll: true });
-      latest.current.handleKey({ k: "char", c: e.key });
+      const k: Key = { k: "char", c: e.key };
+      latest.current.tapped([k]);
+      latest.current.handleKey(k);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -5347,6 +5349,7 @@ export function CasApp() {
     }),
     key: handleKey,
     keys: handleKeys,
+    focus: () => root.current?.focus({ preventScroll: true }),
     pick: (action) => {
       setMenu(null);
       runAction(action);

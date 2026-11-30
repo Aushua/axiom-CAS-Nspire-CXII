@@ -41,6 +41,8 @@ export type Permission =
   | "documents"
   /** A side panel beside the calculator. */
   | "panel"
+  /** A small floating bar over the page, beside the calculator rather than on its screen (a player's controls). */
+  | "bar"
   /** A full-page view, with the live calculator screen inside it. */
   | "page"
   /** Offer tools to browser agents (document.modelContext). */
