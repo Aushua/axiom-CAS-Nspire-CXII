@@ -472,7 +472,7 @@ function Touchpad({ onKey, ctrl, clearCtrl }: { onKey: (k: Key) => void; ctrl: b
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             clearCtrl();
-            onKey({ k: "enter" });
+            onKey({ k: "click" });
           }}
           className="absolute left-1/2 top-1/2 flex h-[36%] w-[30%] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-card border-[0.4cqw] border-casPadRim bg-casKeyFn active:bg-casPadRim"
         >

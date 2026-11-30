@@ -15,7 +15,9 @@ import type { MenuAction } from "./types";
  * fields, Tab or the arrows between them, Enter for OK. OK pastes the built
  * command into the entry line, as the handheld does. A dropdown field opens
  * its list with ► or a click (dropdown.tsx), as on the handheld. Focus runs
- * on past the fields to the buttons (focus = fields.length + button).
+ * on past the fields to the buttons (focus = fields.length + button), and the
+ * touchpad's click acts on what has focus: a checkbox toggles, a list opens,
+ * a button is pressed.
  */
 type Wizard = Extract<MenuAction, { kind: "wizard" }>;
 /** `focus`: a field, or past them a button. `fresh`: the focused field's contents are selected, so typing replaces them. `list`: a dropdown's open list. */
@@ -64,7 +66,8 @@ export const wizardButtons = (w: WizardState) => w.wizard.buttons ?? ["OK", "Can
 /** `button`: a pack dialog's button other than the first was pressed (the first is `done`). */
 export function wizardKeyPress(w: WizardState, key: Key): { state: WizardState | null; done?: string; error?: string; button?: number } {
   if (w.list) {
-    const r = listKeyPress(w.list, w.wizard.fields[w.list.field]?.options ?? [], key);
+    // Click in an open list picks, as Enter does.
+    const r = listKeyPress(w.list, w.wizard.fields[w.list.field]?.options ?? [], key.k === "click" ? { k: "enter" } : key);
     if (r.pick !== undefined) return { state: wizardPick(w, r.pick) };
     if (!r.pass) return { state: { ...w, list: r.list } };
     w = { ...w, list: null };
@@ -75,18 +78,23 @@ export function wizardKeyPress(w: WizardState, key: Key): { state: WizardState |
   const n = w.wizard.fields.length;
   const buttons = wizardButtons(w).length;
   const button = w.focus - n;
-  // On a button, Enter presses it; ◄ ► move between them; typing does nothing.
+  // On a button, Enter and click press it; ◄ ► move between them; typing does nothing.
   if (button >= 0) {
     if ((key.k === "left" || key.k === "right") && buttons > 1) {
       const b = Math.min(buttons - 1, Math.max(0, button + (key.k === "left" ? -1 : 1)));
       return { state: { ...w, focus: n + b } };
     }
-    if (key.k === "enter" && button > 0) return { state: null, button: w.wizard.buttons ? button : undefined };
+    if ((key.k === "enter" || key.k === "click") && button > 0) return { state: null, button: w.wizard.buttons ? button : undefined };
+    if (key.k === "click") key = { k: "enter" };
     if (key.k === "backspace" || key.k === "char" || key.k === "text") return { state: w };
   }
   switch (key.k) {
     case "esc":
       return { state: w.back ?? null };
+    case "click":
+      // A checkbox toggles and a list opens; a field that takes typing just keeps focus.
+      if (field?.check || field?.options?.length) return wizardKeyPress(w, { k: "right" });
+      return { state: w };
     case "enter": {
       const missing = missingField(w);
       if (missing) return { state: w, error: missing };

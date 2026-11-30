@@ -13,6 +13,8 @@ export type Key =
   | { k: "text"; text: string }
   | { k: "template"; id: TemplateId }
   | { k: "enter" }
+  /** The touchpad's centre: acts on the focused control (a dialog's checkbox, list or button); elsewhere it is Enter. */
+  | { k: "click" }
   | { k: "approx" }
   | { k: "backspace" }
   | { k: "delete" }

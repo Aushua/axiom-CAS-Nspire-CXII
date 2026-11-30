@@ -4564,6 +4564,9 @@ export function CasApp() {
 
   const handleKey = useCallback(
     (key: Key) => {
+      // The touchpad's click is Enter everywhere but a dialog's fields and buttons (wizard.tsx).
+      const click = key.k === "click";
+      if (click) key = { k: "enter" };
       // A program's finished drawing goes at the next key, as the handheld's does.
       if (basicDraw?.done) {
         setBasicDraw(null);
@@ -4636,7 +4639,7 @@ export function CasApp() {
         return;
       }
       if (wizard) {
-        const r = wizardKeyPress(wizard, key);
+        const r = wizardKeyPress(wizard, click ? { k: "click" } : key);
         // A next step (Num of Lists → the lists) gets its defaults filled in as a dialog opened from the menu does.
         setWizard(r.state && r.state.wizard !== wizard.wizard && r.state !== wizard.back ? prepWizard(r.state) : r.state);
         if (r.error) setError(r.error);
