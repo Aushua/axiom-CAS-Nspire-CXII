@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent,
   type CSSProperties,
   type KeyboardEvent,
@@ -65,6 +66,7 @@ import { parseTerms, SEQ_TERMS, seqDefinition, seqName, seqTermsCommand } from "
 import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, zoomed, type Mark, type Samples } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, type Key } from "./keys";
+import { comboOf, dialogToWizard, Extensions, withPacks } from "./extend";
 import { isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
 import { RENAME_IN, translate } from "./engine/translate";
@@ -130,7 +132,7 @@ import { loadTheme, saveTheme, THEMES, type ThemeId } from "./screen/themes";
 import { applyMathFont } from "./math/font";
 import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./screen/highlights";
 import type { AgentDialog } from "./ai/tools";
-import type { AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, KeypadProps, MenuWatcher, Surface } from "./addons/api";
+import type { AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, ExtendApi, KeypadProps, MenuWatcher, Surface } from "./addons/api";
 import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./addons/registry";
 import { AddonsLauncher, AddonsPanel } from "./addons/addons-panel";
 import { PanelWindow } from "./addons/kit/panel";
@@ -350,6 +352,12 @@ export function CasApp() {
   const [basicDraw, setBasicDraw] = useState<{ ops: DrawOp[]; done: boolean } | null>(null);
   const [menu, setMenu] = useState<{ items: Menu; state: MenuState } | null>(null);
   const [wizard, setWizard] = useState<WizardState | null>(null);
+  // A pack's dialog closed by anything but its own buttons (Esc, Cancel, another dialog) answers null, once.
+  const openDialog = wizard?.wizard;
+  useEffect(() => () => openDialog?.resolve?.(null), [openDialog]);
+  /** What packs add (extend.ts): commands, key combinations, dialogs and events, lent to the Packs add-on. */
+  const ext = useMemo(() => new Extensions(), []);
+  const extVersion = useSyncExternalStore(ext.subscribe, ext.version);
   /** The templates palette's selected cell, or null when it's closed. */
   const [palette, setPalette] = useState<number | null>(null);
   /** Names with a definition, shown in bold wherever they appear. */
@@ -467,6 +475,9 @@ export function CasApp() {
     if (doc.active !== pageWas.current) cue("navigate", { direction: doc.active < pageWas.current ? "back" : "forward", emphasis: "subtle" });
     pageWas.current = doc.active;
   }, [doc.active]);
+  // Packs listening for page changes (extend.ts).
+  const shownKind = view === "doc" ? (doc.pages[doc.active]?.kind ?? null) : null;
+  useEffect(() => ext.emit("pageChanged", { page: doc.active, kind: shownKind }), [ext, doc.active, shownKind]);
   const [dragging, setDragging] = useState(false);
   const uploadInput = useRef<HTMLInputElement>(null);
   /** doc ▸ Insert ▸ Image's file picker (data/image.ts). */
@@ -1083,6 +1094,7 @@ export function CasApp() {
         };
         setCalc((cur) => ({ ...cur, edit: emptyEdit(), history: [...cur.history, entry] }));
         say(historySaid(entry));
+        ext.emit("evaluated", { input: text, output: res.outputText });
         if (res.regEqn) {
           // A regression copied to f1 (CopyVar stat.RegEqn,f1, which defines
           // f1) is plotted on every Graphs page, as the handheld's shared
@@ -1119,7 +1131,7 @@ export function CasApp() {
         setBasicDraw((d) => (d && !d.done ? { ...d, done: true } : d));
       }
     },
-    [settings, setCalc, say, doc.pages],
+    [settings, setCalc, say, doc.pages, ext],
   );
 
   /** The trace point or bound moved: x on a function, the position along a relation or parametric curve. */
@@ -3062,6 +3074,7 @@ export function CasApp() {
       else if (action.kind === "insert") pageKey({ k: "text", text: action.text });
       else if (action.kind === "template") pageKey({ k: "template", id: action.template });
       else if (action.kind === "wizard") setWizard(prepWizard(openWizard(action)));
+      else if (action.id.startsWith("pack:")) ext.run(action.id.slice(5));
       else if (action.id.startsWith("varpick:")) {
         const name = action.id.slice(8);
         const m = page?.kind === "geometry" ? page.mode : null;
@@ -4448,7 +4461,7 @@ export function CasApp() {
   const userVars = useMemo(() => [...defined].filter((n) => !/_$/.test(n)).sort(), [defined]);
 
   /** What the menu key opens on this page; the command palette lists it too. */
-  const pageMenu = useCallback((): Menu => {
+  const handheldMenu = useCallback((): Menu => {
     if (page?.kind === "lists") {
       // An unnamed column is a[] (column A), as the handheld writes it in the dialogs.
       const name = (i: number) => page.cols[i]?.name ?? `${sheet.letter(i).toLowerCase()}[]`;
@@ -4479,6 +4492,9 @@ export function CasApp() {
       ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale })
       : calculatorMenu;
   }, [page, listsInfo]);
+  // The packs' commands go in a submenu after the handheld's last item, so no handheld key moves (extend.ts).
+  // extVersion: a pack added or took away a command.
+  const pageMenu = useCallback((): Menu => withPacks(handheldMenu(), ext.menu(page?.kind)), [handheldMenu, ext, page?.kind, extVersion]);
 
   // The command palette (Ctrl+Shift+K, not on the handheld; Ctrl+K is the doc menu): every menu item and Catalog command, found by typing.
   const [commandsOpen, setCommandsOpen] = useState(false);
@@ -4507,9 +4523,22 @@ export function CasApp() {
               setMenu(null);
               runAction(c.action);
             },
-          }))
+          })).concat(
+            ext.palette(page?.kind).map((c) => ({
+              id: c.id,
+              label: c.label,
+              group: "Packs",
+              description: c.description ?? c.pack,
+              keywords: [c.pack],
+              hint: undefined,
+              onSelect: () => {
+                setMenu(null);
+                runAction(c.action);
+              },
+            })),
+          )
         : [],
-    [commandsOpen, view, pageMenu, runAction],
+    [commandsOpen, view, pageMenu, runAction, ext, page?.kind],
   );
 
   // Add-ons watching the menu (Key Coach): told each move and pick, and a pick one takes isn't run.
@@ -4611,7 +4640,10 @@ export function CasApp() {
         // A next step (Num of Lists → the lists) gets its defaults filled in as a dialog opened from the menu does.
         setWizard(r.state && r.state.wizard !== wizard.wizard && r.state !== wizard.back ? prepWizard(r.state) : r.state);
         if (r.error) setError(r.error);
-        if (r.done !== undefined) wizardDone(r.done);
+        // A pack's dialog (extend.ts) answers the pack with its first button, rather than building a command.
+        if (r.button !== undefined) wizard.wizard.resolve?.({ button: r.button, values: wizard.values });
+        else if (r.done !== undefined && wizard.wizard.resolve) wizard.wizard.resolve({ button: 0, values: wizard.values });
+        else if (r.done !== undefined) wizardDone(r.done);
         return;
       }
       if (finance) {
@@ -4860,6 +4892,14 @@ export function CasApp() {
     }
     // Ctrl+V reaches onPaste below; let the browser deliver it.
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") return;
+    // A pack's key combination (extend.ts: only ones the handheld and Axiom leave free), while no dialog or menu is open.
+    const combo = comboOf(e);
+    const packKey = combo ? ext.keyed(combo, view === "doc" ? page?.kind : null) : undefined;
+    if (packKey && !error && !warning && !sliderPrompt && !wizard && !finance && !catalog && palette === null && !menu) {
+      e.preventDefault();
+      packKey.run();
+      return;
+    }
     const key = keyFromEvent(e);
     if (!key) return;
     e.preventDefault();
@@ -5658,6 +5698,20 @@ export function CasApp() {
   const infoSaved = !isScratch && Boolean(openPath);
   const infoHighlights = view === "doc" ? shownHighlights.length : 0;
   const docShown = view === "doc";
+  /** Lent to an add-on with "extend" (Packs): what packs add goes through extend.ts. */
+  const extendApi = useMemo<ExtendApi>(
+    () => ({
+      set: (owner, c) => ext.set(owner, c),
+      clear: (owner) => ext.clear(owner),
+      dialog: (spec) =>
+        new Promise((done) => {
+          setMenu(null);
+          setWizard(openWizard(dialogToWizard(spec, done)));
+        }),
+      on: (event, fn) => ext.on(event, fn),
+    }),
+    [ext],
+  );
   const docInfo = useMemo<DocInfo>(
     () => ({ title: infoTitle, pages: infoPages ? infoPages.split("\n") : [], dirty: infoDirty, saved: infoSaved, highlights: infoHighlights, owner: docOwner, docShown, scratch: isScratch }),
     [infoTitle, infoPages, infoDirty, infoSaved, infoHighlights, docOwner, docShown, isScratch],
@@ -5739,6 +5793,7 @@ export function CasApp() {
       ...(has("calculator") ? { host: agent, keypad: keypadProps, watchKeys, watchMenu } : {}),
       ...(has("documents") ? { binding, doc: docActions, info: docInfo } : {}),
       ...(has("page") ? { onLiveSlot } : {}),
+      ...(has("extend") ? { extend: extendApi } : {}),
       ...(has("handheld")
         ? {
             handheld: {
@@ -5908,6 +5963,10 @@ export function CasApp() {
                       onPick={(i) => setWizard((w) => (w ? wizardPick(w, i) : w))}
                       onHighlight={(i) => setWizard((w) => (w?.list ? { ...w, list: { ...w.list, sel: i } } : w))}
                       onCloseList={() => setWizard((w) => (w ? { ...w, list: null } : w))}
+                      onButton={(i) => {
+                        wizard.wizard.resolve?.({ button: i, values: wizard.values });
+                        setWizard(null);
+                      }}
                     />
                   )}
                   {finance && (
@@ -6288,7 +6347,7 @@ export function CasApp() {
     </div>
     {/* On every screen, so the shortcut never does nothing: off a document it says why the list is empty. */}
     <CommandPalette items={commands} open={commandsOpen} onOpenChange={setCommandsOpen} shortcut="shift+k" placeholder="Search commands and menus…" emptyMessage={view === "doc" ? undefined : "Open a document to search its commands."} recent="axiom-command-palette" />
-    <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} theme={theme} onPickTheme={pickTheme} />
+    <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} extraShortcuts={settingsOpen ? ext.shortcuts() : []} theme={theme} onPickTheme={pickTheme} />
     {!PTT && <HandheldPanel open={handheldOpen} onOpenChange={setHandheldOpen} onOpenDoc={openFromHandheld} onCopyDoc={copyFromHandheld} current={currentOutgoing} />}
     {!PTT && (
       <AddonsPanel

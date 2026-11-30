@@ -1,0 +1,27 @@
+{
+  "id": "vce-forms",
+  "name": "VCE Forms",
+  "version": "1.0.0",
+  "author": "Axiom",
+  "description": "Alt+Enter offers what's on the entry line in other forms (proper fraction, factorised, turning point …), each worked out so you can see it, and enters the one you pick.",
+  "permissions": ["entry", "cas", "read"],
+  "main": "main.js",
+  "commands": [
+    {
+      "id": "choose",
+      "label": "Choose Form…",
+      "description": "The entry line, or the last answer, in another form",
+      "apps": ["calculator"]
+    }
+  ],
+  "keybinds": [{ "keys": "Alt+Enter", "command": "choose" }],
+  "settings": [
+    {
+      "key": "remember",
+      "label": "Start on the form I chose last time",
+      "type": "toggle",
+      "default": true
+    }
+  ],
+  "docs": ["README.md"]
+}

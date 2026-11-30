@@ -7,9 +7,11 @@
  * tick, then becomes Open; Remove asks inside itself; Like pops), and a page
  * for each add-on with its screenshots, overview, features and permissions.
  * Every press sounds through cuelume, then its outcome (a toast's success or
- * error). Everything shown comes from addons/registry.ts.
+ * error). Everything shown comes from addons/registry.ts. The Packs tab is
+ * apart from the shelves: a switch, off until the student turns it on and
+ * accepts a warning, which then downloads Packs and shows its own view.
  */
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type PointerEvent, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   Bot,
@@ -26,8 +28,10 @@ import {
   PanelRight,
   Puzzle,
   Search,
+  ShieldAlert,
   ShieldCheck,
   Usb,
+  Blocks,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
@@ -40,6 +44,8 @@ import { DeleteButton } from "@/components/motion/delete-button";
 import { DownloadButton } from "@/components/motion/download-button";
 import { ImageViewer, ImageViewerContent, ImageViewerGallery, ImageViewerThumbnail } from "@/components/motion/morphing-lightbox";
 import { Input } from "@/components/motion/input";
+import { Loader } from "@/components/motion/loader";
+import { Switch } from "@/components/motion/switch";
 import { LikeButton } from "@/components/motion/like-button";
 import { NumberTicker } from "@/components/motion/number-ticker";
 import { SharedLayoutBg } from "@/components/motion/shared-layout-bg";
@@ -48,10 +54,10 @@ import { cn } from "@/lib/utils";
 import { EASE_OUT } from "@/lib/ease";
 import { cue } from "../sound";
 import { toast } from "../toast";
-import type { Permission } from "./api";
-import { ADDONS, bannerOf, CATEGORIES, install, likedAddons, offInTests, opensAs, screenshotsOf, setLiked, uninstall, type AddonEntry, type Category } from "./registry";
+import type { AddonModule, Permission } from "./api";
+import { ADDONS, bannerOf, CATEGORIES, install, likedAddons, offInTests, opensAs, PACKS, screenshotsOf, setLiked, uninstall, type AddonEntry, type Category } from "./registry";
 
-type Shelf = "discover" | "installed" | "liked" | Category;
+type Shelf = "discover" | "installed" | "liked" | "packs" | Category;
 
 /** How each permission reads on an add-on's page. */
 const PERMISSIONS: Record<Permission, { title: string; icon: LucideIcon }> = {
@@ -63,6 +69,7 @@ const PERMISSIONS: Record<Permission, { title: string; icon: LucideIcon }> = {
   webmcp: { title: "Browser AI agents", icon: Bot },
   network: { title: "Uses the internet", icon: Globe },
   handheld: { title: "Talks to a calculator", icon: Usb },
+  extend: { title: "Adds commands, keys and dialogs", icon: Blocks },
 };
 
 /** The overview's own little Markdown: **bold**, *italic* and `code`, nothing else. */
@@ -567,6 +574,122 @@ function Detail({ a, size, liked, onLike, ...shared }: Shared & { a: AddonEntry;
   );
 }
 
+/** Shown before Packs is switched on: short on what packs are, mostly on staying safe with them. */
+function PacksWarning({ open, size, onCancel, onAccept }: { open: boolean; size?: number; onCancel: () => void; onAccept: () => void }) {
+  return (
+    <CenterMorphModal open={open} onOpenChange={(o) => !o && onCancel()}>
+      <CenterMorphModalContent ariaLabel="Before you turn on Packs" ariaDescribedBy="packs-warning" showCloseButton={false} className="dark max-w-md font-sans text-foreground">
+        <div className="grid gap-4 p-6">
+          <div className="flex items-center gap-3">
+            <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-300">
+              <ShieldAlert size={20} />
+            </span>
+            <h2 className="text-lg font-semibold tracking-tight">Before you turn on Packs</h2>
+          </div>
+          <div id="packs-warning" className="grid gap-3 text-sm leading-relaxed text-muted-foreground">
+            <p>
+              Packs add commands, keys and dialogs to the calculator. <strong className="text-foreground">Other people make them, not Axiom</strong>, and Axiom hasn't checked most of them.
+            </p>
+            <ul className="grid list-disc gap-1.5 pl-5">
+              <li>Only add repos from people you trust, such as your teacher.</li>
+              <li>Read what each pack asks to do before you install it.</li>
+              <li>Packs can't use the internet or open your documents. If one asks for your password or personal details, it isn't safe: remove it.</li>
+              <li>Packs are switched off in Press-to-Test, and they aren't allowed in exams.</li>
+            </ul>
+            <p className="text-xs">Turning Packs on downloads {size !== undefined ? `${mb(size)} ` : ""}to run them. You can turn it off again at any time.</p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={onCancel} data-cuelume-close>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={onAccept}>
+              I understand, turn on
+            </Button>
+          </div>
+        </div>
+      </CenterMorphModalContent>
+    </CenterMorphModal>
+  );
+}
+
+/**
+ * The Packs tab: off until switched on. Turning it on asks first (the
+ * warning), then installs Packs like any add-on, so nothing of it downloads
+ * before then; its own view (PacksTab, from its chunk) is drawn here, never in
+ * a side panel. Turning it off stops every pack and keeps them for next time.
+ */
+function PacksShelf({ installed, onChange, size }: Pick<Shared, "installed" | "onChange"> & { size?: number }) {
+  const on = installed.includes(PACKS.id);
+  const [warn, setWarn] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [Tab, setTab] = useState<ComponentType | null>(null);
+  useEffect(() => {
+    if (!on) return setTab(null);
+    let live = true;
+    void PACKS.load().then((m) => live && setTab(() => (m as AddonModule & { PacksTab: ComponentType }).PacksTab));
+    return () => {
+      live = false;
+    };
+  }, [on]);
+  const turnOn = async () => {
+    setWarn(false);
+    cue("tap");
+    setProgress(0);
+    try {
+      onChange(await install(PACKS.id, setProgress));
+      toast.success("Packs is on.");
+    } catch {
+      toast.error("Packs couldn't download. Check your connection and try again.");
+    } finally {
+      setProgress(null);
+    }
+  };
+  const turnOff = async () => {
+    onChange(await uninstall(PACKS.id, false));
+    toast("Packs is off. Your packs are kept for when you turn it back on.");
+  };
+  return (
+    <Section title="Packs" icon={Blocks} blurb="Commands, keys and forms made by other people, from GitHub repos.">
+      <Card size="compact" className="gap-3 px-4">
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">Use packs</p>
+            <p className="text-sm text-muted-foreground">{on ? "On: your packs' commands are under Packs at the end of each menu." : "Off. Nothing is downloaded until you turn it on."}</p>
+          </div>
+          {progress !== null ? (
+            <Loader variant="spinner" size={18} label="Downloading Packs" />
+          ) : (
+            <Switch
+              ariaLabel="Use packs"
+              checked={on || warn}
+              onCheckedChange={(v) => {
+                cue("toggle", { direction: v ? "forward" : "back" });
+                if (v) setWarn(true);
+                else void turnOff();
+              }}
+            />
+          )}
+        </div>
+        {progress !== null && (
+          <div role="progressbar" aria-label="Downloading Packs" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} className="h-1.5 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full rounded-full bg-emerald-400 transition-[width] duration-200" style={{ width: `${Math.round(progress * 100)}%` }} />
+          </div>
+        )}
+      </Card>
+      {on ? (
+        Tab ? <Tab /> : <Loader variant="dots" size={22} label="Loading Packs" className="mx-auto my-10" />
+      ) : (
+        <ul className="grid list-disc gap-1.5 pl-5 text-sm text-muted-foreground">
+          <li>A pack can add commands to the menu and the command palette, its own key combinations, and dialogs, like <strong className="text-foreground">Alt+Enter</strong> to choose the form of an answer.</li>
+          <li>Packs come from GitHub repos you add. Each one runs sandboxed: no internet, and only what it asks for.</li>
+          <li>They never change the calculator's answers, its own menus or its own keys.</li>
+        </ul>
+      )}
+      <PacksWarning open={warn} {...(size !== undefined ? { size } : {})} onCancel={() => setWarn(false)} onAccept={() => void turnOn()} />
+    </Section>
+  );
+}
+
 export function AddonsPanel({ open, onOpenChange, installed, onChange, onOpen }: { open: boolean; onOpenChange: (o: boolean) => void } & Omit<Shared, "onShow">) {
   const sizes = useSizes(open);
   const [shelf, setShelf] = useState<Shelf>("discover");
@@ -589,8 +712,9 @@ export function AddonsPanel({ open, onOpenChange, installed, onChange, onOpen }:
   const shared: Shared = { installed, onChange, onShow: setShown, ...(onOpen ? { onOpen } : {}) };
   const nav: { id: Shelf; label: string; icon: LucideIcon; n?: number }[] = [
     { id: "discover", label: "Discover", icon: Compass },
-    { id: "installed", label: "Installed", icon: PackageCheck, n: installed.length },
+    { id: "installed", label: "Installed", icon: PackageCheck, n: installed.filter((id) => ADDONS.some((a) => a.id === id)).length },
     { id: "liked", label: "Liked", icon: Heart, n: liked.length },
+    { id: "packs", label: "Packs", icon: Blocks },
   ];
   const cats = categories.map((c) => ({ id: c as Shelf, label: CATEGORIES[c].name, icon: CATEGORIES[c].icon, n: ADDONS.filter((a) => a.category === c).length }));
   const here = (id: Shelf) => shelf === id && !shown && !q;
@@ -636,6 +760,7 @@ export function AddonsPanel({ open, onOpenChange, installed, onChange, onOpen }:
         <Empty icon={Search} title="No add-ons found" body={`Nothing matches “${query.trim()}”. Try a shorter word, or browse the shelves.`} />
       );
     }
+    if (shelf === "packs") return <PacksShelf installed={installed} onChange={onChange} {...(sizes[PACKS.id] !== undefined ? { size: sizes[PACKS.id] } : {})} />;
     if (shelf === "installed") {
       const list = ADDONS.filter((a) => installed.includes(a.id));
       return list.length ? (

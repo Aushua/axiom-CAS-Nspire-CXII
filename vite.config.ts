@@ -52,6 +52,9 @@ export default defineConfig({
     },
   },
   worker: { format: "es" },
+  // Packs' sandbox (features/cas/packs/vm.ts) loads only once Packs is on; listed so the dev server
+  // doesn't discover it then and reload the page mid-way through turning it on.
+  optimizeDeps: { include: ["quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync"] },
   plugins: [react(), tailwindcss(), precache()],
   resolve: { alias: { "@": fileURLToPath(new URL(".", import.meta.url)) } },
 });

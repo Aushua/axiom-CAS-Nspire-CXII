@@ -48,6 +48,8 @@ export type WizardField = {
   codes?: string[];
   /** Greyed and skipped, as the handheld shows a setting that doesn't apply here (Grid in Plane Geometry). */
   disabled?: boolean;
+  /** A dropdown's result for each of `options`, drawn as maths under it for the one chosen (a pack's Choose Form). */
+  previews?: string[];
 };
 
 export type MenuAction =
@@ -63,7 +65,17 @@ export type MenuAction =
       title: string;
       /** A line of text under the title, before the fields (Conflict Detected's formula). */
       note?: string;
+      /** More lines under the title, words or maths (a pack's dialog, extend.ts). */
+      blocks?: ({ text: string } | { math: string })[];
       fields: WizardField[];
+      /** The buttons, the first being Enter's; OK and Cancel when unset. */
+      buttons?: string[];
+      /**
+       * Set by a pack's dialog (extend.ts): the shell answers here instead of
+       * building, with the button pressed and the values, or null when it's
+       * cancelled or closed some other way.
+       */
+      resolve?: (r: { button: number; values: string[] } | null) => void;
       build: string;
       /** false: the arrow button only on dropdown fields (Window Settings). */
       arrows?: boolean;

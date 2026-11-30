@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parsePtt } from "../state/ptt";
 import { ACTIVE_KEY } from "../ai/threads";
-import { activeAddons, ADDONS, CATEGORIES, installedFrom } from "./registry";
+import { activeAddons, ADDONS, CATEGORIES, installedFrom, PACKS } from "./registry";
+import { PACK_DB, PACK_PREFS } from "../packs/store";
 
 describe("add-on registry", () => {
   it("names each add-on after the folder of its addon.tsx (scripts/precache.mjs splits the build by it)", () => {
@@ -27,6 +28,18 @@ describe("add-on registry", () => {
   });
   it("declares the assistant's chats for removal", () => {
     expect(ADDONS.find((a) => a.id === "ai")?.data.local).toContain(ACTIVE_KEY);
+  });
+  it("declares everything Packs keeps, so removing it with its data leaves nothing", () => {
+    const d = PACKS.data;
+    expect(d?.idb).toEqual([PACK_DB]);
+    expect(d?.prefs).toEqual([...PACK_PREFS]);
+  });
+  it("keeps Packs off the store's shelves, but installable, and off in a test", () => {
+    expect(ADDONS.some((a) => a.id === "packs")).toBe(false);
+    expect(activeAddons(["packs"], null)).toEqual([PACKS]);
+    expect(activeAddons(["packs"], parsePtt("ptt:Radian:No:No:No:No:No"))).toHaveLength(0);
+    // No panel or page: everything about packs is in the store's Packs tab.
+    expect(PACKS.permissions.some((x) => x.p === "panel" || x.p === "page")).toBe(false);
   });
   it("keeps the assistant for a student who set it up before Add-ons", () => {
     expect(installedFrom(null, { provider: "anthropic" })).toEqual(["ai"]);

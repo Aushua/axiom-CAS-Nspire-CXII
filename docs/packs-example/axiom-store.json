@@ -1,0 +1,16 @@
+{
+  "name": "VCE Packs",
+  "author": "Axiom",
+  "description": "An example pack repo: copy this folder into a GitHub repo of its own and add it in Add-ons ▸ Packs.",
+  "packs": [
+    {
+      "id": "vce-forms",
+      "path": "packs/vce-forms",
+      "name": "VCE Forms",
+      "description": "Alt+Enter offers the entry line in other forms (proper fraction, factorised, turning point …), each worked out first.",
+      "author": "Axiom",
+      "version": "1.0.0",
+      "permissions": ["entry", "cas", "read"]
+    }
+  ]
+}

@@ -4,17 +4,21 @@ import { useEffect, useState } from "react";
 import { cn } from "@/shared/lib/utils";
 import type { Key } from "../keys";
 import { DropArrow, DropdownList, listKeyPress, openList, type ListState } from "./dropdown";
+import { MathView } from "../math/render";
 import { ScrollBar } from "./scroll";
+import { parse } from "../math/ast";
+import { astToRow, chars } from "../math/tree";
 import type { MenuAction } from "./types";
 
 /**
  * Wizard dialogs ("Normal Cdf…", "Solve System of Equations…"): labelled
  * fields, Tab or the arrows between them, Enter for OK. OK pastes the built
  * command into the entry line, as the handheld does. A dropdown field opens
- * its list with ► or a click (dropdown.tsx), as on the handheld.
+ * its list with ► or a click (dropdown.tsx), as on the handheld. Focus runs
+ * on past the fields to the buttons (focus = fields.length + button).
  */
 type Wizard = Extract<MenuAction, { kind: "wizard" }>;
-/** `fresh`: the focused field's contents are selected, so typing replaces them. `list`: a dropdown's open list. */
+/** `focus`: a field, or past them a button. `fresh`: the focused field's contents are selected, so typing replaces them. `list`: a dropdown's open list. */
 export type WizardState = { wizard: Wizard; values: string[]; focus: number; fresh: boolean; list?: ListState | null; back?: WizardState };
 
 export const openWizard = (wizard: Wizard): WizardState => ({
@@ -54,7 +58,11 @@ export function missingField(w: WizardState): string | null {
   return i < 0 ? null : `Input Error: Required field is empty! Field # ${i + 1}: ${w.wizard.fields[i]!.label}`;
 }
 
-export function wizardKeyPress(w: WizardState, key: Key): { state: WizardState | null; done?: string; error?: string } {
+/** The dialog's buttons: a pack's own (extend.ts), or OK and Cancel. */
+export const wizardButtons = (w: WizardState) => w.wizard.buttons ?? ["OK", "Cancel"];
+
+/** `button`: a pack dialog's button other than the first was pressed (the first is `done`). */
+export function wizardKeyPress(w: WizardState, key: Key): { state: WizardState | null; done?: string; error?: string; button?: number } {
   if (w.list) {
     const r = listKeyPress(w.list, w.wizard.fields[w.list.field]?.options ?? [], key);
     if (r.pick !== undefined) return { state: wizardPick(w, r.pick) };
@@ -65,6 +73,17 @@ export function wizardKeyPress(w: WizardState, key: Key): { state: WizardState |
   const set = (v: string) => ({ state: { ...w, fresh: false, values: w.values.map((x, i) => (i === w.focus ? v : x)) } });
   const current = w.fresh ? "" : (w.values[w.focus] ?? "");
   const n = w.wizard.fields.length;
+  const buttons = wizardButtons(w).length;
+  const button = w.focus - n;
+  // On a button, Enter presses it; ◄ ► move between them; typing does nothing.
+  if (button >= 0) {
+    if ((key.k === "left" || key.k === "right") && buttons > 1) {
+      const b = Math.min(buttons - 1, Math.max(0, button + (key.k === "left" ? -1 : 1)));
+      return { state: { ...w, focus: n + b } };
+    }
+    if (key.k === "enter" && button > 0) return { state: null, button: w.wizard.buttons ? button : undefined };
+    if (key.k === "backspace" || key.k === "char" || key.k === "text") return { state: w };
+  }
   switch (key.k) {
     case "esc":
       return { state: w.back ?? null };
@@ -77,11 +96,12 @@ export function wizardKeyPress(w: WizardState, key: Key): { state: WizardState |
     case "tab":
     case "down":
     case "up": {
-      // A greyed field is passed over.
+      // A greyed field is passed over; after the last field come the buttons.
       const d = key.k === "up" ? -1 : 1;
+      const all = n + buttons;
       let f = w.focus;
-      for (let i = 0; i < n; i++) {
-        f = (f + d + n) % n;
+      for (let i = 0; i < all; i++) {
+        f = (f + d + all) % all;
         if (!w.wizard.fields[f]?.disabled) break;
       }
       return { state: { ...w, focus: f, fresh: true } };
@@ -113,6 +133,7 @@ export function WizardDialog({
   onPick,
   onHighlight,
   onCloseList,
+  onButton,
 }: {
   state: WizardState;
   onFocus: (i: number) => void;
@@ -124,6 +145,8 @@ export function WizardDialog({
   onPick: (i: number) => void;
   onHighlight: (i: number) => void;
   onCloseList: () => void;
+  /** A button other than the first (which is onOk) of a dialog that names its own (extend.ts). */
+  onButton?: (i: number) => void;
 }) {
   const arrows = state.wizard.arrows ?? true;
   // State, not a ref, so the scrollbar redraws once the box is there.
@@ -149,6 +172,11 @@ export function WizardDialog({
         <div role="dialog" aria-label={state.wizard.title} className="relative flex min-h-0 w-full flex-col border border-casRule bg-casScreen">
           <div className="px-[2cqw] pb-[2.4cqw] pt-[1.6cqw] text-[4.3cqw] font-bold">{state.wizard.title}</div>
           {state.wizard.note && <div className="-mt-[1cqw] px-[2cqw] pb-[1.8cqw] text-casLabel">{state.wizard.note}</div>}
+          {state.wizard.blocks?.map((b, i) => (
+            <div key={i} className="-mt-[1cqw] px-[2cqw] pb-[1.8cqw] text-casLabel">
+              {"math" in b ? <MathLine text={b.math} /> : b.text}
+            </div>
+          ))}
           <div className="flex min-h-0 pr-[1cqw]">
           <div
             ref={setFields}
@@ -217,6 +245,11 @@ export function WizardDialog({
                     </span>
                   )}
                 </button>
+                {f.previews && (
+                  <div className="col-span-2 -mt-[0.6cqw] min-h-[5cqw] px-[1.2cqw] text-casInk" aria-live="polite">
+                    <MathLine text={f.previews[f.options?.indexOf(state.values[i] ?? "") ?? -1] ?? ""} />
+                  </div>
+                )}
               </div>
               ),
             )}
@@ -224,24 +257,25 @@ export function WizardDialog({
           <ScrollBar target={fields} />
           </div>
           <div className="flex justify-end gap-[2cqw] px-[2cqw] pb-[2cqw] pt-[2.4cqw]">
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={onOk}
-              className="border-[0.25cqw] border-casRule px-[4.4cqw] py-[1cqw]"
-            >
-              OK
-            </button>
-            <button
-              type="button"
-              tabIndex={-1}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={onCancel}
-              className="px-[2cqw] py-[1cqw]"
-            >
-              Cancel
-            </button>
+            {wizardButtons(state).map((label, i) => (
+              <button
+                key={i}
+                type="button"
+                tabIndex={-1}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={i === 0 ? onOk : state.wizard.buttons && onButton ? () => onButton(i) : onCancel}
+                className={cn(
+                  "border-[0.25cqw] py-[1cqw]",
+                  i === 0 ? "px-[4.4cqw]" : "px-[2cqw]",
+                  // The focused button fills blue, as on the handheld; OK otherwise keeps its outline.
+                  state.focus === state.wizard.fields.length + i
+                    ? "border-casSelect bg-casSelect text-casScreen"
+                    : i === 0 ? "border-casRule" : "border-transparent",
+                )}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
@@ -259,6 +293,18 @@ export function WizardDialog({
       )}
     </div>
   );
+}
+
+/** Linear text drawn as the screen draws maths; text that doesn't parse is shown as it is. */
+function MathLine({ text }: { text: string }) {
+  if (!text) return null;
+  let row;
+  try {
+    row = astToRow(parse(text));
+  } catch {
+    row = chars(text);
+  }
+  return <MathView row={row} speak />;
 }
 
 /** The handheld's checkbox: a square, with a tick when on. */

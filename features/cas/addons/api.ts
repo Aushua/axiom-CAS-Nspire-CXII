@@ -12,7 +12,9 @@
  * same contract with CSP.
  *
  * Never allowed, whatever an add-on declares:
- * - adding, reordering or changing the handheld's menu items, keys or screen layout;
+ * - adding, reordering or changing the handheld's menu items, keys or screen layout
+ *   ("extend" adds only a Packs submenu after a menu's last item, and key
+ *   combinations the handheld and Axiom leave free: extend.ts);
  * - changing the engine's answers;
  * - reading another add-on's data (each declares its own keys in the registry);
  * - running in Press-to-Test unless its entry allows it;
@@ -31,6 +33,7 @@ import type { DeviceInfo, Entry } from "../link/navnet";
 import type { Shot } from "../link/screenshot";
 import type { LinkState } from "../link/manager";
 import type { LinkStats } from "../link/transport";
+import type { Contribution, DialogResult, DialogSpec, ExtEvents, KeyConflict } from "../extend";
 
 export type { AgentHost };
 
@@ -50,7 +53,9 @@ export type Permission =
   /** Talk to the hosts the entry lists. */
   | "network"
   /** A TI-Nspire on the USB cable: its files, its screen and what it is (HandheldLink). */
-  | "handheld";
+  | "handheld"
+  /** Add commands (a Packs submenu, the palette), free key combinations, dialogs and event listeners (ExtendApi). */
+  | "extend";
 
 export type Surface = "off" | "panel" | "page";
 
@@ -138,6 +143,21 @@ export type AddonProps = {
   onLiveSlot?: (el: HTMLDivElement | null) => void;
   /** Only with "handheld": the cable, its documents, and the shell's own file actions. */
   handheld?: HandheldApi;
+  /** Only with "extend". */
+  extend?: ExtendApi;
+};
+
+/**
+ * What packs add to the shell (extend.ts), each under its owner's name so it
+ * can all be taken away again.
+ */
+export type ExtendApi = {
+  /** Adds or replaces what owner contributes; returns the key combinations it couldn't have, and why. */
+  set(owner: string, c: Contribution): KeyConflict[];
+  clear(owner: string): void;
+  /** A dialog drawn as the calculator's own; null when it's cancelled or closed. */
+  dialog(spec: DialogSpec): Promise<DialogResult | null>;
+  on<E extends keyof ExtEvents>(event: E, fn: (p: ExtEvents[E]) => void): () => void;
 };
 
 /**

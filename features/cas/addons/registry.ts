@@ -12,6 +12,7 @@
 import {
   Accessibility,
   AudioLines,
+  Blocks,
   BookOpenText,
   Bot,
   CalendarClock,
@@ -402,6 +403,37 @@ export const ADDONS: AddonEntry[] = [
 ];
 
 /** How an add-on opens: its side panel, or its full page when it has no panel. */
+/**
+ * Packs: not on the store's shelves but its own tab there (addons-panel.tsx),
+ * off until the student switches it on and accepts the warning. Switching on
+ * installs this like any add-on, so its code (the packs' runtime, sandbox and
+ * the tab's own view) downloads only then; it has no panel of its own.
+ */
+export const PACKS: AddonEntry = {
+  id: "packs",
+  name: "Packs",
+  author: "Axiom",
+  category: "study",
+  tagline: "Commands, keys and forms of your own, from pack repos",
+  about: "Packs from GitHub repos, run sandboxed.",
+  features: [],
+  icon: Blocks,
+  tint: "from-emerald-400 via-teal-500 to-cyan-600",
+  permissions: [
+    { p: "extend", why: "Puts the packs' commands in a Packs menu after the page's own, their keys on the keyboard, and their dialogs on the screen." },
+    { p: "calculator", why: "Lets a pack read and change the entry line, work things out or press keys, only as far as that pack's own permissions say." },
+    { p: "network", why: "Lists and downloads packs from the GitHub repos you add, only when you add, check or install. The packs themselves get no internet." },
+  ],
+  hosts: ["raw.githubusercontent.com", "api.github.com"],
+  data: { what: "the packs you installed, what they keep, your keys and their settings", idb: ["axiom-packs"], prefs: ["packRepos", "packsOff", "packKeys", "packSettings"] },
+  // A pack can be anything, so none run in a test.
+  blocked: inTests,
+  load: () => import("../packs/addon"),
+};
+
+/** Everything that can be installed: the store's add-ons and Packs. */
+const INSTALLABLE = [...ADDONS, PACKS];
+
 export const opensAs = (a: AddonEntry): "panel" | "page" | null =>
   a.permissions.some((x) => x.p === "panel") ? "panel" : a.permissions.some((x) => x.p === "page") ? "page" : null;
 
@@ -432,7 +464,7 @@ export const setLiked = (id: string, on: boolean): string[] => {
   return ids;
 };
 
-export const addonById = (id: string) => ADDONS.find((a) => a.id === id);
+export const addonById = (id: string) => INSTALLABLE.find((a) => a.id === id);
 
 /**
  * The installed ids. Before Add-ons existed the assistant came with every
@@ -445,7 +477,7 @@ export const installed = (): string[] => installedFrom(pref<string[] | null>("ad
 
 /** The installed add-ons this session may run: Press-to-Test can switch some off. */
 export const activeAddons = (ids: string[], ptt: PressToTest | null): AddonEntry[] =>
-  ADDONS.filter((a) => ids.includes(a.id) && !(ptt && a.blocked?.(ptt)));
+  INSTALLABLE.filter((a) => ids.includes(a.id) && !(ptt && a.blocked?.(ptt)));
 
 /**
  * Downloads the add-on and keeps it for offline use; rejects if the download
