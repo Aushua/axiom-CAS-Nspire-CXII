@@ -53,6 +53,16 @@ const saveSeq = (n: number) => {
   }
 };
 
+/**
+ * A simulated calculator (fake-calc.ts) in place of a real one, for looking at
+ * the handheld's screens without a cable. Only link/sim.ts calls this.
+ */
+let simulated: (() => Promise<Handheld>) | null = null;
+export function setSimulated(make: (() => Promise<Handheld>) | null) {
+  simulated = make;
+  if (make) set({ status: "none" });
+}
+
 /** The connected handheld, or null. */
 export const connected = (): Handheld | null => (state.status === "connected" && !state.handheld.gone ? state.handheld : null);
 
@@ -73,6 +83,15 @@ async function openDevice(dev: UsbDevice) {
 
 /** Ask the browser for a handheld (needs a click) and open it. */
 export async function pickHandheld(): Promise<void> {
+  if (simulated) {
+    set({ status: "connecting" });
+    try {
+      set({ status: "connected", handheld: await simulated() });
+    } catch (e) {
+      set({ status: "error", error: (e as Error).message });
+    }
+    return;
+  }
   const u = usb();
   if (!u) return;
   let dev: UsbDevice;
