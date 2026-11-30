@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/shared/lib/utils";
 import { formatFloat } from "../engine/format";
 import type { Key } from "../keys";
 import { DropArrow, DropdownList, listKeyPress, openList, type ListState } from "../menus/dropdown";
+import { ScrollBar } from "../menus/scroll";
 import { solveTvm, type TvmField } from "./tvm";
 
 /**
@@ -140,10 +141,11 @@ export function FinanceSolver({
   onHighlight: (i: number) => void;
   onCloseList: () => void;
 }) {
-  const list = useRef<HTMLDivElement>(null);
+  // State, not a ref, so the scrollbar redraws once the box is there.
+  const [list, setList] = useState<HTMLDivElement | null>(null);
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    const box = list.current;
+    const box = list;
     const el = box?.querySelector<HTMLElement>(`[data-field="${state.focus}"]`);
     if (!box || !el) return;
     if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop - 4;
@@ -163,10 +165,11 @@ export function FinanceSolver({
       <div className="border-b-[0.25cqw] border-casRule px-[1.4cqw] pb-[1.2cqw] pt-[1.4cqw] text-[4.3cqw] font-bold">
         Finance Solver
       </div>
+      <div className="flex min-h-0 flex-1 pr-[1cqw]">
       <div
-        ref={list}
+        ref={setList}
         data-scroll
-        className="relative grid min-h-0 flex-1 grid-cols-[auto_1fr] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto py-[1.4cqw] pl-[2cqw] pr-[3cqw] scrollbar-thin"
+        className="relative grid min-h-0 flex-1 grid-cols-[auto_1fr] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto py-[1.4cqw] pl-[2cqw] pr-[3cqw] scrollbar-none"
       >
         {FIELDS.map((f, i) => {
           const focused = i === state.focus;
@@ -208,6 +211,8 @@ export function FinanceSolver({
             </div>
           );
         })}
+      </div>
+      <ScrollBar target={list} />
       </div>
       <div className="flex h-[16cqw] shrink-0 flex-col items-center justify-center gap-[1.4cqw] border-t-[0.5cqw] border-casRule text-casLabel">
         {solvable && <span>Enter works this one out from the others</span>}

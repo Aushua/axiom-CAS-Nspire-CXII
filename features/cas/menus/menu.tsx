@@ -6,7 +6,11 @@ import { cn } from "@/shared/lib/utils";
 import { presets } from "@/src/lib/presets";
 import { AppIcon } from "../files/home";
 import type { Key } from "../keys";
+import { MoreArrow } from "./scroll";
 import { isEnabled, menuIndexForKey, menuKey, type Menu, type MenuAction, type MenuItem } from "./types";
+
+/** A list's rows, without the ▲ ▼ marks that share its children. */
+const rowsOf = (el: HTMLElement) => el.querySelectorAll<HTMLElement>(":scope > [role=menuitem]");
 
 /** Menu motion: lists open in 200ms from their top-left corner, close in 140ms. */
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -140,15 +144,17 @@ export function MenuOverlay({
     state.path.forEach((sel, depth) => {
       const el = lists.current[depth];
       if (!el) return;
-      const row = el.children[sel] as HTMLElement | undefined;
+      const row = rowsOf(el)[sel];
+      // Keep the row clear of the ▲ ▼ strips (scroll.tsx), which sit over the list's edges.
+      const pad = el.querySelector<HTMLElement>("[data-more] > span")?.offsetHeight ?? 0;
       if (row) {
-        if (row.offsetTop < el.scrollTop) el.scrollTop = row.offsetTop;
-        else if (row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight)
-          el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight;
+        if (row.offsetTop - pad < el.scrollTop) el.scrollTop = row.offsetTop - pad;
+        else if (row.offsetTop + row.offsetHeight + pad > el.scrollTop + el.clientHeight)
+          el.scrollTop = row.offsetTop + row.offsetHeight + pad - el.clientHeight;
       }
       if (depth === 0) return;
       const parent = lists.current[depth - 1];
-      const prow = parent?.children[state.path[depth - 1]!] as HTMLElement | undefined;
+      const prow = parent && rowsOf(parent)[state.path[depth - 1]!];
       if (!parent || !prow) return;
       let left = parent.offsetLeft + parent.offsetWidth - 0.025 * W;
       if (left + el.offsetWidth > W) left = Math.max(0, W - el.offsetWidth);
@@ -175,6 +181,7 @@ export function MenuOverlay({
             {...OPEN}
             className="absolute left-0 top-0 max-h-full w-max min-w-[28cqw] max-w-[75cqw] origin-top-left overflow-y-auto border border-casRule bg-casScreen shadow-[0.6cqw_0.6cqw_0_rgba(0,0,0,0.12)] scrollbar-none"
           >
+            <MoreArrow dir="up" />
             {items.map((item, i) => (
               <MenuRow
                 key={`${depth}-${i}`}
@@ -190,6 +197,7 @@ export function MenuOverlay({
                 }}
               />
             ))}
+            <MoreArrow dir="down" />
           </motion.div>
         );
       })}

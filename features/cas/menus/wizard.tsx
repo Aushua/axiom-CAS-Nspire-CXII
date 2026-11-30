@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/shared/lib/utils";
 import type { Key } from "../keys";
 import { DropArrow, DropdownList, listKeyPress, openList, type ListState } from "./dropdown";
+import { ScrollBar } from "./scroll";
 import type { MenuAction } from "./types";
 
 /**
@@ -125,14 +126,15 @@ export function WizardDialog({
   onCloseList: () => void;
 }) {
   const arrows = state.wizard.arrows ?? true;
-  const fields = useRef<HTMLDivElement>(null);
+  // State, not a ref, so the scrollbar redraws once the box is there.
+  const [fields, setFields] = useState<HTMLDivElement | null>(null);
   // The whole screen: the open list is drawn over it, not cut off by the dialog.
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   const list = state.list;
   const listField = list ? state.wizard.fields[list.field] : undefined;
   // A long dialog (Document Settings) scrolls; keep the focused field in view.
   useEffect(() => {
-    const box = fields.current;
+    const box = fields;
     const el = box?.querySelector<HTMLElement>(`[data-field="${state.focus}"]`);
     if (!box || !el) return;
     if (el.offsetTop < box.scrollTop) box.scrollTop = el.offsetTop - 4;
@@ -147,10 +149,11 @@ export function WizardDialog({
         <div role="dialog" aria-label={state.wizard.title} className="relative flex min-h-0 w-full flex-col border border-casRule bg-casScreen">
           <div className="px-[2cqw] pb-[2.4cqw] pt-[1.6cqw] text-[4.3cqw] font-bold">{state.wizard.title}</div>
           {state.wizard.note && <div className="-mt-[1cqw] px-[2cqw] pb-[1.8cqw] text-casLabel">{state.wizard.note}</div>}
+          <div className="flex min-h-0 pr-[1cqw]">
           <div
-            ref={fields}
+            ref={setFields}
             data-scroll
-            className="relative grid min-h-0 grid-cols-[auto_1fr] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto px-[2cqw] py-[0.4cqw] scrollbar-thin"
+            className="relative grid min-h-0 flex-1 grid-cols-[auto_1fr] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto px-[2cqw] py-[0.4cqw] scrollbar-none"
           >
             {state.wizard.fields.map((f, i) =>
               f.check ? (
@@ -217,6 +220,8 @@ export function WizardDialog({
               </div>
               ),
             )}
+          </div>
+          <ScrollBar target={fields} />
           </div>
           <div className="flex justify-end gap-[2cqw] px-[2cqw] pb-[2cqw] pt-[2.4cqw]">
             <button
