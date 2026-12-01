@@ -28,3 +28,20 @@ export function dataKey(p: DataStatsPage, key: Key): DataStatsPage | null {
 
 /** Whether Esc belongs to the page (ending a trace, or letting go of what's selected) rather than leaving the document. */
 export const dataTakesEsc = (p: DataStatsPage) => Boolean(p.trace || p.selected || p.textSel !== undefined || p.imageSel);
+
+/**
+ * A click on the plot, as the handheld takes one: a point (or every point
+ * in a bar) is added to what's selected, or let go when it's all selected
+ * already; `add` (a box dragged round some points) only adds. Nothing left
+ * selected is undefined. `all` is every point's place in the list, for
+ * Select All Points' "all".
+ */
+export function toggleSelection(selected: DataStatsPage["selected"], ids: number[], all: number[], add = false): DataStatsPage["selected"] {
+  const now = new Set(selected === "all" ? all : (selected ?? []));
+  const every = ids.length > 0 && ids.every((i) => now.has(i));
+  for (const i of ids) {
+    if (every && !add) now.delete(i);
+    else now.add(i);
+  }
+  return now.size ? [...now].sort((a, b) => a - b) : undefined;
+}

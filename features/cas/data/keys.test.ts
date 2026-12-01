@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import type { DataStatsPage } from "../state/document";
-import { dataKey, dataTakesEsc } from "./keys";
+import { dataKey, dataTakesEsc, toggleSelection } from "./keys";
 
 const page = (more: Partial<DataStatsPage> = {}): DataStatsPage => ({ kind: "datastats", id: 1, plot: "dot", x: "a", ...more });
 
@@ -34,5 +34,20 @@ describe("data & statistics keys", () => {
     expect(dataKey(page({ selected: "all" }), { k: "esc" })!.selected).toBeUndefined();
     expect(dataKey(page(), { k: "left" })).toBeNull();
     expect(dataTakesEsc(page())).toBe(false);
+  });
+
+  it("adds a clicked point or bar to the selection, and lets it go when clicked again", () => {
+    let sel = toggleSelection(undefined, [3], [0, 1, 2, 3]);
+    expect(sel).toEqual([3]);
+    sel = toggleSelection(sel, [0, 1], [0, 1, 2, 3]);
+    expect(sel).toEqual([0, 1, 3]);
+    // A bar whose points are all selected lets them go; one partly selected selects the rest.
+    expect(toggleSelection(sel, [0, 1], [0, 1, 2, 3])).toEqual([3]);
+    expect(toggleSelection([0], [0, 2], [0, 1, 2, 3])).toEqual([0, 2]);
+    expect(toggleSelection([3], [3], [0, 1, 2, 3])).toBeUndefined();
+    // Select All Points, then a click lets that one go.
+    expect(toggleSelection("all", [1], [0, 1, 2])).toEqual([0, 2]);
+    // A box dragged round points only adds.
+    expect(toggleSelection([1], [1, 2], [0, 1, 2], true)).toEqual([1, 2]);
   });
 });

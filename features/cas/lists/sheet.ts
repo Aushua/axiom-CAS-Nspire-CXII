@@ -56,6 +56,9 @@ function setRaw(p: ListsPage, row: number, col: number, text: string): ListsPage
   return { ...p, cols };
 }
 
+/** A cell set to text as typed, as entering it would (a value dragged in Data & Statistics). */
+export const setCellText = (p: ListsPage, row: number, col: number, text: string): ListsPage => setRaw(p, row, col, text);
+
 const toRow = (t: string): Row => {
   try {
     return astToRow(parse(t.replace(/^=/, "")));

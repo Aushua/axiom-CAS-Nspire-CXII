@@ -1582,6 +1582,41 @@ export function CasApp() {
     [settings, updatePage],
   );
 
+  /**
+   * A point dragged in Data & Statistics: the values it now has, written back
+   * where they came from, as the handheld does. A spreadsheet column's cell
+   * takes the value (not a cell or column worked out by a formula, which
+   * stays as it is); any other list has the item set in the engine.
+   */
+  const dataDragged = useCallback(
+    async (changes: { name: string; index: number; value: number }[]) => {
+      const e = engine.current;
+      if (!e) return;
+      const problem = problemOf(page);
+      const sheets = new Map<number, ListsPage>();
+      for (const ch of changes) {
+        const name = ch.name.toLowerCase();
+        const held =
+          [...sheets.values()].find((q) => q.cols.some((c) => c.name === name)) ??
+          doc.pages.find((q): q is ListsPage => q.kind === "lists" && problemOf(q) === problem && q.cols.some((c) => c.name === name));
+        if (held) {
+          const col = held.cols.findIndex((c) => c.name === name);
+          const c = held.cols[col]!;
+          if (!c.formula && !(c.cells[ch.index] ?? "").startsWith("=")) sheets.set(held.id, sheet.setCellText(held, ch.index + 2, col, String(ch.value)));
+          continue;
+        }
+        const r = await evaluate(`${ch.name}[${ch.index + 1}]:=${ch.value}`, e.giac, { settings });
+        if (r.ok && r.definition) e.remember(r.definition);
+      }
+      for (const next of sheets.values()) {
+        updatePage(next.id, () => next);
+        await recalcLists(next);
+      }
+      setDefined(definedNames(e.saved));
+    },
+    [page, doc.pages, settings, updatePage, recalcLists],
+  );
+
   /** The handheld's Data Loss question before something overwrites a column. */
   const askDataLoss = (ok: () => void, cancel: () => void = () => undefined) =>
     setConfirm({
@@ -6116,6 +6151,7 @@ export function CasApp() {
                   toGiac={(text) => translate(parse(text), settings).giac}
                   onAxis={(axis) => runAction({ kind: "app", id: `dsAxis:${axis}` })}
                   onPage={setData}
+                  onData={(changes) => void dataDragged(changes)}
                   onWindow={(w) => (dataWindow.current = w)}
                   onInfo={(info) => (dataInfo.current = info)}
                   onSay={say}
