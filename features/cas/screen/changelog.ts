@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * What's new: CHANGELOG.md read from main (the release writes its notes as it
+ * ships) and cut into releases. A release is one `## ` heading, its version
+ * linked to the changes since the release before it and followed by the day it
+ * shipped. "Uncommitted" holds the next release's notes and is never shown:
+ * those lines belong to the release that ships them.
+ *
+ * A release's first picture is its hero, drawn above the title; the rest is
+ * ordinary markdown, split at its `### ` headings so the panel can bring each
+ * one in on its own. Relative pictures and links point at the repo on main, so
+ * the file can name `assets/readme/hero.svg` and mean the one that's there.
+ *
+ * A body is read in `blocks`: markdown, a task line (`- [x] …`, drawn with
+ * beUI's checkbox) and an embed (`:::addon assistant`, drawn as the store's
+ * card). The uncommitted notes are a draft the panel shows in a dev build only.
+ */
+import bundled from "../../../CHANGELOG.md?raw";
+
+const REPO = "https://raw.githubusercontent.com/notnooob/axiom/main/";
+/** The changelog on main, which a release keeps current. */
+export const CHANGELOG_URL = `${REPO}CHANGELOG.md`;
+/** A file in the repo on main, for `:::file` to link to. */
+export const SOURCE_URL = "https://github.com/notnooob/axiom/blob/main/";
+/** The version this page is running, as the changelog writes it. */
+export const APP_VERSION = `v${__APP_VERSION__}`;
+
+export type ReleaseSection = { title: string; body: string };
+
+export type Release = {
+  /** "v0.4.0", as its heading writes it. */
+  version: string;
+  /** The day it shipped, or "N/A" while it hasn't. */
+  date: string;
+  /** The version's comparison link, when the heading has one. */
+  url?: string;
+  /** The first picture in the release, drawn above its title. */
+  hero?: { src: string; alt: string };
+  /** What comes before the first `### ` heading. */
+  lede: string;
+  sections: ReleaseSection[];
+  /** The uncommitted notes: a draft, shown in a dev build only. */
+  draft?: boolean;
+};
+
+/** A relative path in the markdown, read from the repo on main. */
+const absolute = (url: string) => (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(url) ? url : REPO + url);
+/** `](path)` and `![alt](path)` in one pass: both name a file the same way. */
+const links = (md: string) => md.replace(/(!?\[[^\]]*\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g, (_, open: string, url: string, close: string) => open + absolute(url) + close);
+
+/**
+ * A markdown text cut at its `## ` (or `### `) headings, each block's heading
+ * text and the rest of it. What comes before the first heading is the first
+ * block, with no heading of its own; a `#` in a fenced block is code, not a
+ * section.
+ */
+function sections(md: string, level: 2 | 3): { head: string; body: string }[] {
+  const marker = "#".repeat(level) + " ";
+  const out: { head: string; body: string }[] = [{ head: "", body: "" }];
+  let fence = false;
+  for (const line of md.split("\n")) {
+    if (/^\s*(?:```|~~~)/.test(line)) fence = !fence;
+    if (!fence && line.startsWith(marker)) out.push({ head: line.slice(marker.length).trim(), body: "" });
+    else out[out.length - 1]!.body += line + "\n";
+  }
+  return out;
+}
+
+/** One `## ` heading: `[v0.4.0](compare) — 2026-12-01`, or `v0.4.0 — N/A`. */
+function build(head: string, body: string): Release {
+  const link = /^\[([^\]]+)\]\(([^)\s]+)\)/.exec(head);
+  const version = (link?.[1] ?? head.split(/[—–]/)[0] ?? "").replace(/^-+|-+$/g, "").trim();
+  const date = head.slice(link?.[0]?.length ?? version.length).replace(/^[\s—–-]+/, "").trim();
+  const hero = /^!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/m.exec(body);
+  const text = (hero ? body.replace(hero[0], "") : body).trim();
+  const [lede = { body: "" }, ...parts] = sections(links(text), 3);
+  /** The `---` that separates one release from the next isn't part of the last section. */
+  const clean = (s: string) => s.replace(/(\n\s*-{3,}\s*)+$/, "").trim();
+  return {
+    version,
+    date,
+    ...(link?.[2] ? { url: link[2] } : {}),
+    ...(hero?.[2] ? { hero: { src: absolute(hero[2]), alt: hero[1] ?? "" } } : {}),
+    lede: clean(lede.body),
+    sections: parts.map(({ head: title, body: rest }) => ({ title, body: clean(rest) })),
+  };
+}
+
+function release(head: string, body: string): Release | null {
+  if (/^uncommitted\b/i.test(head)) return null;
+  const r = build(head, body);
+  return r.version ? r : null;
+}
+
+/** The releases in a changelog, newest first, without the uncommitted notes. */
+export function parseChangelog(md: string): Release[] {
+  return sections(md, 2).flatMap(({ head, body }) => {
+    const r = head ? release(head, body) : null;
+    return r ? [r] : [];
+  });
+}
+
+/**
+ * The uncommitted notes as a draft release, or nothing when the file has none.
+ * A dev build opens on it, so CHANGELOG.md's next entry reads as it's written.
+ */
+export function uncommittedOf(md: string): Release | undefined {
+  const block = sections(md, 2).find(({ head }) => /^uncommitted\b/i.test(head));
+  return block ? { ...build(block.head, block.body), version: "Uncommitted", date: "N/A", draft: true } : undefined;
+}
+
+/** What a release's body is made of. */
+export type Block =
+  | { kind: "md"; text: string }
+  | { kind: "task"; done: boolean; text: string }
+  | { kind: "embed"; type: string; arg: string };
+
+/**
+ * A body cut into the markdown to draw, its `- [x] …` task lines (each its own
+ * beUI checkbox) and its `:::type arg` embeds. A `:::` or a task line inside a
+ * fenced block is code, not either of those.
+ */
+export function blocks(md: string): Block[] {
+  const out: Block[] = [];
+  let text: string[] = [];
+  let fence = false;
+  const flush = () => {
+    const t = text.join("\n").trim();
+    if (t) out.push({ kind: "md", text: t });
+    text = [];
+  };
+  for (const line of md.split("\n")) {
+    if (/^\s*(?:```|~~~)/.test(line)) fence = !fence;
+    const embed = fence ? null : /^:::(\w+)\s*(.*)$/.exec(line.trim());
+    const task = fence ? null : /^[-*]\s+\[([ xX])\]\s+(.*)$/.exec(line.trim());
+    if (embed) {
+      flush();
+      out.push({ kind: "embed", type: embed[1]!.toLowerCase(), arg: embed[2]!.trim() });
+    } else if (task) {
+      flush();
+      out.push({ kind: "task", done: task[1]!.toLowerCase() === "x", text: task[2]! });
+    } else text.push(line);
+  }
+  flush();
+  return out;
+}
+
+/** What this build ships with, so What's new opens before the network answers (and offline). */
+export const bundledReleases = parseChangelog(bundled);
+
+/** The next release's notes as this build knows them; a dev build's What's new opens here. */
+export const bundledDraft = uncommittedOf(bundled);
+
+/** The release a version's notes are in, or the newest. */
+export function releaseOf(releases: Release[], version: string): Release | undefined {
+  return releases.find((r) => r.version === version) ?? releases[0];
+}

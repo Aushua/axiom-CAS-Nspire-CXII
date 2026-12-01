@@ -28,18 +28,23 @@ export function Markdown({
   className,
   onPageLink,
   cites,
+  renderLink,
 }: {
   children: string
   streaming?: boolean
   className?: string
   onPageLink?: (page: number) => void
   cites?: MarkdownCites
+  /** Draws a link the reply owns (a changelog's `#addon:lessons`); undefined hands it back to Streamdown. */
+  renderLink?: (href: string, children: React.ReactNode) => React.ReactNode
 }) {
   // The newest handler, read at click time, so the components (and the parsed reply) stay the same between renders.
   const handler = React.useRef(onPageLink)
   handler.current = onPageLink
   const cited = React.useRef(cites)
   cited.current = cites
+  const linker = React.useRef(renderLink)
+  linker.current = renderLink
   const components = React.useMemo<Components>(
     () => ({
       code: (props) => {
@@ -49,7 +54,8 @@ export function Markdown({
         return (
           <CodeBlock
             code={String(props.children ?? "").replace(/\n$/, "")}
-            language={lang === "json" || lang === "bash" ? lang : "text"}
+            // `ts` is the fence most writers reach for; the highlighter spells it out.
+            language={lang === "ts" ? "typescript" : lang === "json" || lang === "bash" ? lang : "text"}
             showLineNumbers={false}
             wrap
             className="rounded-xl"
@@ -73,7 +79,10 @@ export function Markdown({
           )
         }
         const m = PAGE.exec(props.href ?? "")
-        if (!m || !handler.current) return <defaultComponents.a {...props} />
+        if (!m || !handler.current) {
+          const custom = linker.current?.(props.href ?? "", props.children)
+          return custom === undefined ? <defaultComponents.a {...props} /> : <>{custom}</>
+        }
         return (
           <a
             href={props.href}

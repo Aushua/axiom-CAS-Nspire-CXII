@@ -99,8 +99,8 @@ const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`
 const matches = (a: AddonEntry, q: string) =>
   [a.name, a.tagline, a.author, CATEGORIES[a.category].name, a.about, ...a.features.map((f) => `${f.title} ${f.body}`)].some((t) => t.toLowerCase().includes(q));
 
-/** The add-on's icon on its coloured tile, as an app icon. */
-function Tile({ a, className, iconSize }: { a: AddonEntry; className?: string; iconSize: number }) {
+/** An add-on's icon on its gradient, as the store and the changelog's embeds draw it. */
+export function Tile({ a, className, iconSize }: { a: AddonEntry; className?: string; iconSize: number }) {
   return (
     <span aria-hidden className={cn("grid shrink-0 place-items-center bg-linear-to-br text-white shadow-sm ring-1 ring-white/10 ring-inset", a.tint, className)}>
       <a.icon size={iconSize} strokeWidth={1.75} />
@@ -690,7 +690,7 @@ function PacksShelf({ installed, onChange, size }: Pick<Shared, "installed" | "o
   );
 }
 
-export function AddonsPanel({ open, onOpenChange, installed, onChange, onOpen }: { open: boolean; onOpenChange: (o: boolean) => void } & Omit<Shared, "onShow">) {
+export function AddonsPanel({ open, onOpenChange, at, installed, onChange, onOpen }: { open: boolean; onOpenChange: (o: boolean) => void; at?: string } & Omit<Shared, "onShow">) {
   const sizes = useSizes(open);
   const [shelf, setShelf] = useState<Shelf>("discover");
   const [shown, setShown] = useState<string | null>(null);
@@ -704,6 +704,10 @@ export function AddonsPanel({ open, onOpenChange, installed, onChange, onOpen }:
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 });
   }, [shelf, shown, q]);
+  // Opened from a changelog embed: its add-on's page, not the shelves.
+  useEffect(() => {
+    if (open && at) setShown(at);
+  }, [open, at]);
   const go = (s: Shelf) => {
     setShelf(s);
     setShown(null);

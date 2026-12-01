@@ -22,6 +22,7 @@ import { EASE_OUT } from "@/lib/ease";
 import { ChevronRight, Settings2 } from "lucide-react";
 import { toast } from "@/features/cas/toast";
 import { Button } from "@/components/motion/button/base";
+import { Tooltip } from "@/components/motion/tooltip";
 import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
 import { cue, setSounds, setVolume, unlockSounds } from "./sound";
@@ -143,6 +144,8 @@ import { PttPill } from "./screen/ptt-pill";
 import { placeImage, shrinkImage } from "./data/image";
 import { HandheldButton, HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
+import { ChangelogPanel } from "./screen/changelog-panel";
+import { APP_VERSION, bundledReleases } from "./screen/changelog";
 import { connected as connectedHandheld, disconnect as disconnectHandheld, linkState, pickHandheld, subscribe as subscribeLink } from "./link/manager";
 import { baseName as handheldName } from "./link/handheld";
 import { docDefaults, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
@@ -5319,6 +5322,8 @@ export function CasApp() {
   // Add-ons (addons/): the installed ones this session may run, and their code once it's arrived.
   const [addonIds, setAddonIds] = useState(installed);
   const [addonsOpen, setAddonsOpen] = useState(false);
+  /** The store opened from a link or a changelog embed: the listing to show. */
+  const [addonsAt, setAddonsAt] = useState<string | null>(null);
   // A link one add-on opens (a Key Recorder lesson) in a browser without it: say what it needs. The link stays
   // in the address bar, so the add-on opens it as soon as it's installed.
   useEffect(() => {
@@ -5369,6 +5374,28 @@ export function CasApp() {
   /** The connected handheld's documents (link/handheld-panel.tsx). */
   const [handheldOpen, setHandheldOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** What's new: the release to open on, or null while it's closed (screen/changelog-panel.tsx). */
+  const [changelog, setChangelog] = useState<string | null>(null);
+  const announced = useRef(false);
+  // It opens by itself once after an update: the version this browser last ran
+  // isn't this one. A first visit only records the version. Adding ?whatsnew to
+  // the address replays the update at any time, opening the newest release (which
+  // on a dev build is the next one, not the version package.json is still on).
+  useEffect(() => {
+    if (announced.current || status === "loading") return;
+    announced.current = true;
+    if (PTT) return;
+    const seen = pref<string | null>("seenVersion", null);
+    const replay = new URLSearchParams(window.location.search).has("whatsnew");
+    if (replay) {
+      cue("open");
+      setChangelog(bundledReleases[0]?.version ?? APP_VERSION);
+    } else if (seen !== null && seen !== __APP_VERSION__) {
+      cue("open");
+      setChangelog(APP_VERSION);
+    }
+    if (!replay) setPref("seenVersion", __APP_VERSION__);
+  }, [status]);
   /** A document from the handheld: into My Documents/Handheld, linked so Save writes it back. */
   const openFromHandheld = async (devPath: string, bytes: Uint8Array) => {
     const path = files.join(files.join(files.ROOT, "Handheld"), devPath.replace(/^\/+/, ""));
@@ -5872,9 +5899,20 @@ export function CasApp() {
       style={{ "--dock": `${dock}px`, ...look.vars } as CSSProperties}
     >
       <header className={cn("mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1", look.header)}>
-        <span className="flex items-baseline gap-2">
+        <span className="flex items-baseline gap-3.5">
           <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
-          <span className="text-[12px] text-neutral-500">v{__APP_VERSION__}</span>
+          {/* The version opens What's new: the releases, newest first. */}
+          <Tooltip content="What's new">
+            <button
+              type="button"
+              onClick={() => setChangelog(APP_VERSION)}
+              aria-haspopup="dialog"
+              data-cuelume-open
+              className="-mx-1.5 rounded-md px-1.5 py-1 text-[12px] text-neutral-500 underline-offset-4 transition-colors hover:bg-white/[0.04] hover:text-neutral-300 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            >
+              v{__APP_VERSION__}
+            </button>
+          </Tooltip>
         </span>
         <div className="flex flex-wrap items-center justify-end gap-2">
           {PTT && <PttPill test={PTT} />}
@@ -6395,11 +6433,25 @@ export function CasApp() {
     {/* On every screen, so the shortcut never does nothing: off a document it says why the list is empty. */}
     <CommandPalette items={commands} open={commandsOpen} onOpenChange={setCommandsOpen} shortcut="shift+k" placeholder="Search commands and menus…" emptyMessage={view === "doc" ? undefined : "Open a document to search its commands."} recent="axiom-command-palette" />
     <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} extraShortcuts={settingsOpen ? ext.shortcuts() : []} theme={theme} onPickTheme={pickTheme} />
+    <ChangelogPanel
+      open={changelog !== null}
+      onOpenChange={(o) => !o && setChangelog(null)}
+      {...(changelog ? { at: changelog } : {})}
+      onOpenAddon={(id) => {
+        setChangelog(null);
+        setAddonsAt(id);
+        setAddonsOpen(true);
+      }}
+    />
     {!PTT && <HandheldPanel open={handheldOpen} onOpenChange={setHandheldOpen} onOpenDoc={openFromHandheld} onCopyDoc={copyFromHandheld} current={currentOutgoing} />}
     {!PTT && (
       <AddonsPanel
         open={addonsOpen}
-        onOpenChange={setAddonsOpen}
+        onOpenChange={(o) => {
+          setAddonsOpen(o);
+          if (!o) setAddonsAt(null);
+        }}
+        {...(addonsAt ? { at: addonsAt } : {})}
         installed={addonIds}
         onChange={(ids) => {
           setAddonIds(ids);

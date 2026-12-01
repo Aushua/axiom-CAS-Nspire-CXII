@@ -1,0 +1,135 @@
+# Axiom changelog
+
+<!--
+  What's new reads this file from main (features/cas/screen/changelog.ts), so a
+  release's notes are right as soon as it's tagged. The newest release goes first.
+
+  - A release is one `## ` heading:  ## [v0.4.0](compare link) — 2026-12-01
+    The version is linked to the changes since the release before it; the date
+    after the dash is the day it shipped.
+  - "Uncommitted" is the next release's notes: what changed, where it lives (menu
+    path, key, file or app) and what it replaced, technical rather than
+    promotional. A dev build's What's new opens on them; a release build never
+    shows them, and a release rewrites them for the student.
+  - The first image in a release, alone on its line, is the hero above its title.
+    A relative path (assets/changelog/0.4.0.png) is read from the repo on main.
+  - Everything else is ordinary GitHub markdown: headings, lists, tables, code,
+    quotes, task lists, pictures.
+  - An add-on is an ordinary markdown link to `#addon:<id>` — `[Lessons](#addon:lessons)`
+    draws its name with a preview on hover, and either the name or the preview
+    opens its listing in Add-ons.
+  - Something live is one line of its own (features/cas/screen/changelog-embeds.tsx):
+      :::keys Ctrl+Shift+↓      the keys as keycaps
+      :::release v0.3.0         turns to that release's notes
+      :::file src/main.tsx      a file in the repo on main, opened on GitHub
+    Outside a list (an embed ends the list it interrupts). A `- [x] …` task line
+    is drawn with beUI's checkbox and reads as a record, not a to-do.
+-->
+
+## Uncommitted
+
+### Added
+
+- **Graphs**: a curve can be dragged by hand — the point under the pointer moves, the
+  function is rewritten to match, and the sliders follow (`graphs/model.ts`). **Analyze
+  Graph** names the zeros, turning points and asymptotes of what is on screen
+  (`graphs/analyze.ts`). `menu 3 1` also takes an inequality such as `y < x² + 1` and
+  fills the region it holds.
+- **Packs** (`features/cas/packs/`): a pack is a script from a GitHub repo, run in
+  QuickJS in a worker. It adds commands after the last item of a menu, claims a key
+  combination the handheld leaves free, and reads the calculator only through the
+  permissions it declares. Nothing downloads until Packs is switched on in **Add-ons ▸
+  Packs**.
+- **[Lessons](#addon:lessons)** records the keys a page takes, tidies them into steps
+  and shares them as a `#L=` link that plays back key by key, the menu picks spelled out
+  in a caption.
+- **Lists & Spreadsheet** fills a formula down a selected block in one go:
+
+:::keys Ctrl+Shift+↓
+
+- **Notes** opens the command palette (`Ctrl+Shift+K`) with the page's own commands in it.
+- **Data & Statistics** has the handheld's pointer: hover reads a point, click keeps it,
+  drag the plot to pan.
+- The installed app opens `.tns` and `.py` files from the file manager, and takes them
+  from the share sheet on a phone.
+
+### Changed
+
+- The **keypad** is drawn by Axiom now rather than borrowed from the handheld's artwork,
+  and the ABC and QWERTY layouts are the same keys in the same places.
+- **Undo** stops at an evaluated line, as the handheld's does: what it defined is already
+  in the engine.
+- The assistant answers in **Solve, Exam, Guide and Check** modes, each with the tools
+  its job needs and no others.
+- The assistant keeps a reply's maths when it is copied as LaTeX.
+
+### Fixed
+
+- `Enter` on an empty entry line after a long history no longer scrolls the page behind
+  the screen.
+- A Graphs function that is undefined at a point is no longer joined across the gap.
+- `solve(` with a decimal coefficient keeps all 14 digits, as the rest of the calculator
+  does.
+- A dragged slider on a Graphs page no longer leaves its old value behind in the entry line.
+- Saving a document with a Geometry page twice no longer doubles its measurements.
+- `binomPdf(` and `binomCdf(` say what they need when a trial count isn't a whole number.
+
+### Under the hood
+
+A pack's command is an ordinary function; the calculator hands it a small API and keeps
+everything else out of reach:
+
+```ts
+axiom.commands.add({
+  id: "choose-form",
+  title: "Choose Form",
+  run: async () => {
+    const ans = await axiom.cas.run("factor(x^2 - 5x + 6)");
+    axiom.insert(ans.text);
+  },
+});
+```
+
+| Page | What it gained | Where it is |
+| --- | --- | --- |
+| Graphs | Reshape a curve, Analyze Graph | `menu 4` |
+| Lists & Spreadsheet | Fill a block down | `Ctrl+Shift+↓` |
+| Geometry | Rotate and dilate by a number | `menu 7` |
+| Notes | Maths boxes in the problem's variables | `Ctrl+M` |
+
+:::file features/cas/packs/sandbox-worker.ts
+
+### Good to know
+
+- [x] Press-to-Test still turns add-ons and packs off
+- [x] My Documents survives the browser's clean-ups once you allow it
+- [ ] A pack that draws its own panel (not yet — it can add a page instead)
+
+> Packs are third-party code. Axiom asks before one is turned on, a pack can only reach
+> the calculator through the permissions its listing names, and Press-to-Test switches
+> every add-on off.
+
+---
+
+## [v0.3.0](https://github.com/notnooob/axiom/compare/v0.1.0...v0.3.0) — 2026-09-01
+
+![Axiom 0.3 on the handheld's own keypad](assets/readme/how-it-works.svg)
+
+The release that made Axiom behave like the handheld it copies.
+
+### Added
+
+- **Python** pages, with Pyodide running `ti_draw`, `ti_system` and the other `ti_*` modules.
+- **Program Editor**, whose Store goes through the engine's `Define`.
+- The **assistant**, with the student's own API key and nothing sent anywhere else.
+- **Geometry** transformations with rotation and dilation by a number.
+
+### Changed
+
+- Menus keep the handheld's positions, key for key, so `menu 3 1` is Solve on both.
+- Documents save to My Documents in IndexedDB, and the page works offline.
+
+### Fixed
+
+- A `.tns` file with two apps side by side opens as one grouped page again.
+- `Ctrl+Z` on a Graphs page no longer undoes an entry that has already been evaluated.
