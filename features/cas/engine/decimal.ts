@@ -84,16 +84,20 @@ function divide(a: Dec, b: Dec): Dec | null {
 
 /**
  * Float n: n significant digits, trailing zeros dropped, a whole number keeps
- * its point (5.), and scientific form past n digits or below 0.001, as
- * formatFloat writes a double.
+ * its point (5.), and scientific form from 10^n up. Below 1 the handheld
+ * keeps n places after the point instead of n digits (0.02275 for
+ * 0.0227501, 0.000012 for 1.234E−5) and goes to scientific form only below
+ * 10^−n (4.9E−7), as checked on TI's software at Float 6.
  */
 export function decimalText(d: Dec, digits: number): string {
-  const r = rounded(d, digits);
+  if (d.c === 0n) return "0.";
+  const p0 = magnitude(d);
+  const r = rounded(d, p0 < 0 && p0 >= -digits ? digits + p0 + 1 : digits);
   if (r.c === 0n) return "0.";
   const sign = r.c < 0n ? "-" : "";
   const s = (r.c < 0n ? -r.c : r.c).toString();
   const p = magnitude(r);
-  if (p >= digits || p < -3) return `${sign}${s[0]}.${s.slice(1)}E${p}`;
+  if (p0 >= digits || p0 < -digits) return `${sign}${s[0]}.${s.slice(1)}E${p}`;
   if (r.e >= 0) return `${sign}${s}${"0".repeat(r.e)}.`;
   const point = s.length + r.e;
   return point > 0 ? `${sign}${s.slice(0, point)}.${s.slice(point)}` : `${sign}0.${"0".repeat(-point)}${s}`;

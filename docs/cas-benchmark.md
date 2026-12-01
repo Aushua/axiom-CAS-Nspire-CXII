@@ -1,6 +1,6 @@
 # Calculator benchmark
 
-210 of 210 commands give the handheld's answer (100%).
+237 of 237 commands give the handheld's answer (100%).
 
 The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are greyed (not built yet).
 
@@ -22,7 +22,7 @@ The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are gr
 
 Each command is typed as a student would and run through the same `evaluate()` the page uses, on the real Giac build. Regenerate with `npm run bench`.
 
-### Algebra (28/28)
+### Algebra (40/40)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -54,8 +54,20 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | left/right of an equation | `right(y=3x+2)` | `3*x+2` | ✓ |
 | ▶ln | `log(x)▶ln` | `ln(x)/(ln(10))` | ✓ |
 | exact | `exact(0.25)` | `1/4` | ✓ |
+| domain (every real) | `domain(9x^2+3,x)` | `-∞<x<∞` | ✓ |
+| domain (a root) | `domain(9+√(x),x)` | `0≤x<∞` | ✓ |
+| domain (a point left out) | `domain(1/x,x)` | `x≠0` | ✓ |
+| domain (two points left out) | `domain(1/(x^2-4),x)` | `x≠-2 and x≠2` | ✓ |
+| domain (two pieces) | `domain(√(x^2-4),x)` | `-∞<x≤-2 or 2≤x<∞` | ✓ |
+| domain (a point out of a piece) | `domain(ln(x)/(x-1),x)` | `x≠1 and 0<x<∞` | ✓ |
+| domain (an odd root) | `domain(x^(1/3),x)` | `-∞<x<∞` | ✓ |
+| domain (no reals) | `domain(ln(x)+ln(-x),x)` | `false` | ✓ |
+| solve (exponential, one log each side) | `solve(10^x=20,x)` | `x=ln(20)/(ln(10))` | ✓ |
+| solve (with a condition joined by and) | `solve(x^2=4 and x>0,x)` | `x=2` | ✓ |
+| product order | `d(a*x^2+b*x,x)` | `2*a*x+b` | ✓ |
+| power of a product | `(2x)^3` | `8*x^3` | ✓ |
 
-### Calculus (29/29)
+### Calculus (34/34)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -88,8 +100,13 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | nInt | `nInt(ℯ^(-x^2),x,0,1)` | `0.746824` | ✓ |
 | nfMin | `nfMin(x^2-4x,x)` | `2.` | ✓ |
 | nfMax | `nfMax(-x^2+6x,x)` | `3.` | ✓ |
+| derivative of tan | `d(tan(x),x)` | `1/(cos(x))^2` | ✓ |
+| derivative of ln(cos) | `d(ln(cos(x)),x)` | `-tan(x)` | ✓ |
+| derivative, ℯ taken out | `d(x^3*ℯ^(2x),x)` | `(2*x^3+3*x^2)*ℯ^(2*x)` | ✓ |
+| integral of a root | `∫(√(x),x)` | `2*x^(3/2)/3` | ✓ |
+| fMin at 1/ℯ | `fMin(x*ln(x),x)` | `x=ℯ^(-1)` | ✓ |
 
-### Number (23/23)
+### Number (27/27)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -116,8 +133,12 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | exact surds | `√(8)` | `2*√(2)` | ✓ |
 | powers of ℯ | `ln(ℯ^3)` | `3` | ✓ |
 | log base | `log(8,2)` | `3` | ✓ |
+| log over log | `ln(8)/ln(2)` | `3` | ✓ |
+| ℯ to a log | `ℯ^(3ln(2))` | `8` | ✓ |
+| Float 6 below 1: six places | `normCdf(80,∞,70,5)` | `0.02275` | ✓ |
+| Float 6 below 10^−6: E form | `binomPdf(20,0.5,0)` | `9.53674E-7` | ✓ |
 
-### Trigonometry (9/9)
+### Trigonometry (14/14)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -129,6 +150,11 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | tExpand | `tExpand(sin(2x))` | `2*sin(x)*cos(x)` | ✓ |
 | tCollect | `tCollect(2*sin(x)*cos(x))` | `sin(2*x)` | ✓ |
 | sinh | `sinh(0)` | `0` | ✓ |
+| sin(π/12), the handheld's form | `sin(π/12)` | `(√(3)-1)*√(2)/4` | ✓ |
+| tan(π/8), the handheld's form | `tan(π/8)` | `(√(8)-2)/2` | ✓ |
+| general solution of cos(x)=0 | `solve(cos(x)=0,x)` | `x=(2*n1-1)*π/2` | ✓ |
+| domain of tan | `domain(tan(x),x)` | `x≠(2*n1-1)*π/2` | ✓ |
+| domain of √(sin(x)) | `domain(√(sin(x)),x)` | `2*n1*π≤x≤2*n1*π+π` | ✓ |
 | solve trig on an interval | `solve(2sin(x)=1,x)\|0≤x≤2π` | `x=π/6 or x=5*π/6` | ✓ |
 
 ### Complex (8/8)
@@ -238,22 +264,23 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | Quadratic Regression | `stat.a` | `1.` | ✓ |
 | Exponential Regression | `stat.b` | `2.` | ✓ |
 | z Interval | `zInterval 1,{1,2,3,4,5},0.95` | `[["Title","z Interval"]["CLower",2.10071]["CUpper",3.89929]["x̄",3.]["ME",0.899293]["sx := sₙ₋₁x",1.59164]["n",4.75]["σ",1.]]` | ✓ |
-| z Test | `zTest 0,1,{1,2,3},1,0` | `[["Title","z Test"]["Alternate Hyp","μ ≠ μ0"]["z",3.4641]["PVal",5.32006E-4]["x̄",2.]["sx := sₙ₋₁x",1.]["n",3.]]` | ✓ |
+| z Test | `zTest 0,1,{1,2,3},1,0` | `[["Title","z Test"]["Alternate Hyp","μ ≠ μ0"]["z",3.4641]["PVal",0.000532]["x̄",2.]["sx := sₙ₋₁x",1.]["n",3.]]` | ✓ |
 | 2-Sample z Test | `stat.z` | `-3.34108` | ✓ |
 | 2-Sample t Interval (pooled) | `stat.sp` | `2.62062` | ✓ |
 | 2-Prop z Test | `stat.z` | `-1.16855` | ✓ |
-| χ² GOF | `stat.pval` | `0.00673795` | ✓ |
+| χ² GOF | `stat.pval` | `0.006738` | ✓ |
 | χ² 2-way | `stat.χ²` | `0.793651` | ✓ |
 | Linear Reg t Test | `stat.t` | `33.3213` | ✓ |
 | One-way ANOVA | `stat.F` | `20.8462` | ✓ |
 | Multiple Linear Regression | `stat.b1` | `2.03333` | ✓ |
 | Correlation Matrix | `corrMat({1,2,3},{3,2,1})` | `[[1.,-1.][-1.,1.]]` | ✓ |
 
-### Finance (16/16)
+### Finance (17/17)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
 | tvmFV | `tvmFV(10,5,-1000,0,1,1)` | `1628.89` | ✓ |
+| tvmI (a very high rate) | `tvmI(60,-500,25000,0,12,12)` | `60000.` | ✓ |
 | tvmPmt | `tvmPmt(12,6,10000,0,12,12)` | `-860.664` | ✓ |
 | tvmN | `tvmN(5,-1000,0,1276.28,1,1)` | `4.99997` | ✓ |
 | tvmI | `tvmI(10,-1000,0,2593.74,1,1)` | `9.99999` | ✓ |
