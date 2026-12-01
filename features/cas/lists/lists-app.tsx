@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/shared/lib/utils";
 import { MathView } from "../math/render";
 import type { Row } from "../math/tree";
 import type { Highlight } from "../screen/highlights";
 import { FlagBadge, flagRing } from "../screen/flag";
 import type { ListsPage, ListsSel } from "../state/document";
-import { cellLine, COLS, displayRow, fillRange, heightOf, letter, rowsUsed, styleAt, textAt, widthOf } from "./sheet";
+import { blockCells, cellLine, COLS, displayRow, fillRange, heightOf, letter, rowsUsed, styleAt, textAt, widthOf } from "./sheet";
 
 /** Maths two or more lines tall (a fraction, a matrix …) is drawn smaller in a cell so it fits the row; the cell line shows it full size. */
 const tall = (row: Row) => /"t":"(frac|matrix|piecewise|system|integral|bigop|limit|deriv)"/.test(JSON.stringify(row));
@@ -52,9 +52,21 @@ export function ListsApp({
   highlights = [],
 }: {
   page: ListsPage;
-  onSelect: (sel: ListsSel) => void;
+  /** A cell clicked, or (with block) the far corner of cells dragged across from sel. */
+  onSelect: (sel: ListsSel, block?: ListsSel) => void;
   highlights?: Highlight[];
 }) {
+  // A drag across the values: the cell it started on, while the button is down.
+  const dragFrom = useRef<ListsSel | null>(null);
+  useEffect(() => {
+    const up = () => (dragFrom.current = null);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
   const box = useRef<HTMLDivElement>(null);
   const rows = Math.max(rowsUsed(page) + 12, page.sel.row + 6, 24);
   // How far the spreadsheet can still scroll each way, for the cell line's ◄ ► (greyed at either end).
@@ -90,7 +102,8 @@ export function ListsApp({
     const filling = (page.mode?.kind === "fill" || page.mode?.kind === "range") && fill.has(`${row}:${col}`);
     const style = styleAt(page, row, col);
     // A row or column picked with Actions ▸ Select is shaded, as the handheld marks it.
-    const picked = page.pick === "col" ? col === page.sel.col : page.pick === "row" && row === page.sel.row;
+    // So is a block of cells dragged across or grown with shift and the arrows.
+    const picked = (page.pick === "col" ? col === page.sel.col : page.pick === "row" && row === page.sel.row) || block.has(`${row}:${col}`);
     const editing = on && page.edit;
     // Text (a result's name, a category) reads as words on the left, as the handheld shows it.
     const text = editing ? null : textAt(page, row, col);
@@ -102,7 +115,18 @@ export function ListsApp({
         key={col}
         {...(on ? { "data-sel": true } : {})}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => onSelect({ row, col })}
+        // A press picks the cell; dragging on across the values picks the block between, as on the handheld.
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          dragFrom.current = row >= 2 ? { row, col } : null;
+          onSelect({ row, col });
+        }}
+        onPointerEnter={(e) => {
+          const from = dragFrom.current;
+          if (!from || !(e.buttons & 1)) return;
+          const to = { row: Math.max(2, row), col };
+          onSelect(from, to.row === from.row && to.col === from.col ? undefined : to);
+        }}
         style={{ width: `${widthOf(page, col)}cqw`, height: `${heightOf(page, row)}cqw`, background: style?.fill, color: style?.text }}
         className={cn(
           "relative flex shrink-0 items-center overflow-hidden whitespace-nowrap border-b border-r border-casRule px-[1cqw]",
@@ -134,6 +158,7 @@ export function ListsApp({
   };
 
   const fill = new Set(fillRange(page).map((c) => `${c.row}:${c.col}`));
+  const block = new Set(blockCells(page).map((c) => `${c.row}:${c.col}`));
   const line = cellLine(page);
   return (
     <div className="absolute inset-0 flex flex-col bg-casScreen font-casui text-[calc(4cqw*var(--axiom-text,1))] text-casInk">

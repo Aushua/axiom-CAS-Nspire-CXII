@@ -4907,6 +4907,12 @@ export function CasApp() {
     if (!key) return;
     e.preventDefault();
     tapped([key]);
+    // Ctrl+C and Ctrl+X on a spreadsheet's cells (a block, a picked row or column, or one cell) do what its Copy and Cut do.
+    const onCells = page?.kind === "lists" && !page.edit && !page.table && !error && !warning && !wizard && !menu && palette === null;
+    if ((key.k === "copy" || key.k === "cut") && onCells) {
+      runAction({ kind: "app", id: key.k === "copy" ? "listsCopy" : "listsCut" });
+      return;
+    }
     if (key.k === "copy") {
       copySelection();
       return;
@@ -6068,7 +6074,7 @@ export function CasApp() {
                 <ListsApp
                   page={page}
                   highlights={pageHighlights}
-                  onSelect={(sel) => setLists((p) => ({ ...p, sel, edit: null, pick: undefined }))}
+                  onSelect={(sel, block) => setLists((p) => ({ ...p, sel, edit: null, pick: undefined, block }))}
                 />
               )}
               {view === "doc" && page?.kind === "lists" && page.table && (

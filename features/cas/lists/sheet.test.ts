@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { newPage, type ListsPage } from "../state/document";
 import { rowText } from "../math/editor";
 import { listsContextMenu } from "./lists-menu";
-import { cellLine, columnRefs, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, startRange, startRowResize, startTableResize, tableResizeKey, maximizeTableColumn, fitTableColumn, type Evaluate } from "./sheet";
+import { blockCells, cellLine, columnRefs, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, startRange, startRowResize, startTableResize, tableResizeKey, maximizeTableColumn, fitTableColumn, type Evaluate } from "./sheet";
 
 const page = () => newPage("lists") as ListsPage;
 const type = (p: ListsPage, s: string) => [...s].reduce((q, c) => listsKey(q, { k: "char", c }).page, p);
@@ -267,5 +267,37 @@ describe("function table resize", () => {
     expect(maximizeTableColumn(table()).table!.widths![1]).toBe(88);
     expect(fitTableColumn(table(), 0, 4).table!.widths![0]).toBe(23);
     expect(tableResizeKey(table(), { k: "right" }, 2)).toBeNull();
+  });
+});
+
+describe("a block of cells", () => {
+  const grid = (): ListsPage => ({ ...page(), cols: [{ cells: ["1", "2", "3"] }, { cells: ["4", "5", "6"] }], sel: { row: 2, col: 0 } });
+  it("grows with shift and the arrows, and copies and empties as one", () => {
+    let p = listsKey(grid(), { k: "selectDown" }).page;
+    p = listsKey(p, { k: "selectRight" }).page;
+    expect(p.block).toEqual({ row: 3, col: 1 });
+    expect(blockCells(p)).toHaveLength(4);
+    expect(copyCells(p)).toEqual([
+      ["1", "4"],
+      ["2", "5"],
+    ]);
+    const { page: cleared, effect } = listsKey(p, { k: "delete" });
+    expect(effect).toEqual({ recalc: true });
+    expect(cleared.block).toBeUndefined();
+    expect(cleared.cols.map((c) => c.cells)).toEqual([
+      ["", "", "3"],
+      ["", "", "6"],
+    ]);
+  });
+  it("lets go at any other key, which then does what it does", () => {
+    const p = listsKey({ ...grid(), block: { row: 4, col: 1 } }, { k: "down" }).page;
+    expect(p.block).toBeUndefined();
+    expect(p.sel).toEqual({ row: 3, col: 0 });
+  });
+  it("stays among the values, and pastes from its top left corner", () => {
+    expect(listsKey({ ...grid(), sel: { row: 2, col: 0 } }, { k: "selectUp" }).page.block).toEqual({ row: 2, col: 0 });
+    const p = pasteCells({ ...grid(), sel: { row: 4, col: 1 }, block: { row: 3, col: 0 } }, [["9"]]);
+    expect(p.cols[0]!.cells[1]).toBe("9");
+    expect(p.block).toBeUndefined();
   });
 });

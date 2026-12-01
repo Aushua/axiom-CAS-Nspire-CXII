@@ -179,6 +179,18 @@ export function listsKey(p: ListsPage, key: Key): { page: ListsPage; effect: Lis
     const { pick: _, ...rest } = p;
     return key.k === "down" && p.pick === "col" ? done(rest) : listsKey(rest, key);
   }
+  // Shift and an arrow grow a block of cells from the selected one (among the values, as on the handheld).
+  const grow = ({ selectUp: [-1, 0], selectDown: [1, 0], selectLeft: [0, -1], selectRight: [0, 1] } as Record<string, [number, number]>)[key.k];
+  if (grow && !p.edit && p.sel.row >= 2) {
+    const from = p.block ?? p.sel;
+    return done({ ...p, block: { row: Math.max(2, from.row + grow[0]), col: Math.max(0, Math.min(COLS - 1, from.col + grow[1])) } });
+  }
+  // A block lets go at any other key; del empties every cell of it first.
+  if (p.block) {
+    const { block: _, ...rest } = p;
+    if (key.k === "backspace" || key.k === "delete" || key.k === "clear") return done(clearCells(p), { recalc: true });
+    return listsKey(rest, key);
+  }
   const { row, col } = p.sel;
   const move = (dr: number, dc: number) => ({ ...p, sel: { row: Math.max(0, row + dr), col: Math.max(0, Math.min(COLS - 1, col + dc)) } });
 
@@ -432,23 +444,44 @@ function modeKey(p: ListsPage, key: Key): { page: ListsPage; effect: ListsEffect
 
 // ---- Cut, Copy and Paste (the context menu)
 
-/** What Copy takes: the picked column or row, else the selected cell, as rows of cells as typed. */
+/** The block's cells, row by row (none without a block): from the selected cell to its far corner. */
+export function blockCells(p: ListsPage): { row: number; col: number }[] {
+  const far = p.block;
+  if (!far) return [];
+  const out: { row: number; col: number }[] = [];
+  for (let r = Math.min(p.sel.row, far.row); r <= Math.max(p.sel.row, far.row); r++)
+    for (let c = Math.min(p.sel.col, far.col); c <= Math.max(p.sel.col, far.col); c++) out.push({ row: r, col: c });
+  return out;
+}
+
+/** What Copy takes: the block, else the picked column or row, else the selected cell, as rows of cells as typed. */
 export function copyCells(p: ListsPage): string[][] {
+  if (p.block) {
+    const rows = new Map<number, string[]>();
+    for (const { row, col } of blockCells(p)) rows.set(row, [...(rows.get(row) ?? []), rawAt(p, row, col)]);
+    return [...rows.values()];
+  }
   if (p.pick === "col") return Array.from({ length: Math.max(1, p.cols[p.sel.col]?.cells.length ?? 0) }, (_, i) => [rawAt(p, i + 2, p.sel.col)]);
   if (p.pick === "row") return [Array.from({ length: Math.max(1, p.cols.length) }, (_, c) => rawAt(p, p.sel.row, c))];
   return [[rawAt(p, p.sel.row, p.sel.col)]];
 }
 /** Cut: Copy, then the cells emptied. */
 export function clearCells(p: ListsPage): ListsPage {
+  if (p.block) {
+    const { block: _, ...rest } = p;
+    return blockCells(p).reduce((q, c) => setRaw(q, c.row, c.col, ""), rest as ListsPage);
+  }
   if (p.pick === "col") return clearColumn(p);
   if (p.pick === "row") return p.cols.reduce((q, _, c) => setRaw(q, p.sel.row, c, ""), p);
   return setRaw(p, p.sel.row, p.sel.col, "");
 }
 /** Paste: the copied cells with their top left at the selection (a column's first value for a picked column). */
 export function pasteCells(p: ListsPage, grid: string[][]): ListsPage {
-  const top = p.pick === "col" || p.sel.row < 2 ? 2 : p.sel.row;
-  const left = p.pick === "row" ? 0 : p.sel.col;
-  let out: ListsPage = { ...p, pick: undefined };
+  // Into a block: from its top left corner.
+  const corner = p.block ? { row: Math.min(p.sel.row, p.block.row), col: Math.min(p.sel.col, p.block.col) } : p.sel;
+  const top = p.pick === "col" || corner.row < 2 ? 2 : corner.row;
+  const left = p.pick === "row" ? 0 : corner.col;
+  let out: ListsPage = { ...p, pick: undefined, block: undefined };
   grid.forEach((cells, r) => cells.forEach((text, c) => left + c < COLS && (out = setRaw(out, top + r, left + c, text))));
   return out;
 }

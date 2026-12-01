@@ -68,6 +68,8 @@ const NAMES: Partial<Record<Key["k"], string>> = {
   selectAll: "ctrl A",
   selectLeft: "shift ◀",
   selectRight: "shift ▶",
+  selectUp: "shift ▲",
+  selectDown: "shift ▼",
   switchApp: "ctrl tab",
 };
 

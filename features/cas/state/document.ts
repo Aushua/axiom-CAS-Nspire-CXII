@@ -237,6 +237,12 @@ export type ListsPage = {
   sel: ListsSel;
   /** Actions ▸ Select (or ▲ from a column's name): the whole row or column of the selection is picked, for its context menu. Any key lets it go. */
   pick?: "row" | "col";
+  /**
+   * A block of cells, from the selected cell to this corner: dragged across with the
+   * mouse or grown with shift and the arrows, as on the handheld. Copy, Cut and del
+   * work on all of it; any other key lets it go.
+   */
+  block?: ListsSel;
   /** The cell being edited, or null. */
   edit: EditState | null;
   /**
