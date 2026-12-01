@@ -6243,6 +6243,8 @@ export function CasApp() {
                   onWindow={(window) => setGraphs((g) => ({ ...g, window }))}
                   onToolX={onToolX}
                   onPick={(n) => setGraphs((g) => (g.pick === (n ?? undefined) ? g : { ...g, pick: n ?? undefined }))}
+                  onShape={(n, text) => void runGraphEffect(page, { define: { n, text } })}
+                  degrees={settings.angle === "deg"}
                   onMathDraw={(pts) => {
                     const rel = recognise(pts, page.window.xmax - page.window.xmin);
                     if (!rel) return;

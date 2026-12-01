@@ -146,6 +146,34 @@ const MODE_NAMES: Record<GeoMode["kind"], string> = {
   label: "Label",
 };
 
+/** What hovering over an object calls it, as the handheld names what's under the pointer: point A, segment, circle. */
+const HOVER_NAMES: Record<string, string> = {
+  point: "point",
+  pointon: "point",
+  intersection: "intersection point",
+  midpoint: "midpoint",
+  segment: "segment",
+  line: "line",
+  ray: "ray",
+  vector: "vector",
+  circle: "circle",
+  compass: "circle",
+  arc: "arc",
+  conic: "conic",
+  polygon: "polygon",
+  rectangle: "rectangle",
+  regpoly: "regular polygon",
+  tangent: "tangent",
+  perpendicular: "perpendicular",
+  bisector: "perpendicular bisector",
+  anglebisector: "angle bisector",
+  locus: "locus",
+  transform: "image",
+  measure: "measurement",
+  calc: "result",
+};
+const hoverName = (o: GeoObj | undefined): string => (o ? `${HOVER_NAMES[o.kind] ?? o.kind}${o.label ? ` ${o.label}` : ""}` : "");
+
 /**
  * Geometry: points, lines, circles and polygons on a plane, built with the
  * menu's tools by pointing (a tool takes points, lines or shapes, and puts a
@@ -334,6 +362,8 @@ export function GeometryApp({
   // MathDraw's stroke as it's drawn, and where Calculate's result will go.
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
   const [hover, setHover] = useState<Pt | null>(null);
+  // The object under the pointer with no tool chosen: named beside the pointer, as the handheld does (point A, segment).
+  const [hoverObj, setHoverObj] = useState<{ id: string; x: number; y: number } | null>(null);
   const tool = page.tool ?? null;
   const mode = page.mode ?? null;
   const marked = new Set([...(tool?.picked ?? []), ...(page.sel ? [page.sel] : []), ...(page.multi ?? []), ...(mode?.kind === "redefine" && mode.id ? [mode.id] : [])]);
@@ -469,7 +499,8 @@ export function GeometryApp({
           height={size.h}
           // Over a graph with no tool chosen, only the construction's own objects take the pointer; the graph gets the rest.
           className={overlay && !tool ? "pointer-events-none absolute inset-0 select-none [&>*]:pointer-events-auto" : "absolute inset-0 touch-none select-none"}
-          style={{ cursor: tool || mode ? "crosshair" : drag.current && "pan" in drag.current ? "grabbing" : "default" }}
+          style={{ cursor: tool || mode ? "crosshair" : drag.current && "pan" in drag.current ? "grabbing" : hoverObj ? "pointer" : "default" }}
+          onPointerLeave={() => setHoverObj(null)}
           role="img"
           aria-label={`Geometry: ${page.objects.length} objects${shapes.size < all.size ? ` (${all.size - shapes.size} hidden)` : ""}${tool ? `; ${TOOL_NAMES[tool.name]} tool` : ""}`}
           onPointerDown={(e) => {
@@ -566,7 +597,12 @@ export function GeometryApp({
               return;
             }
             if (mode?.kind === "calculate" && mode.expr !== undefined) setHover(raw);
-            if (!d) return;
+            if (!d) {
+              const id = tool || mode ? null : hitAt(raw);
+              setHoverObj(id ? { id, x: X(raw.x), y: Y(raw.y) } : null);
+              return;
+            }
+            if (hoverObj) setHoverObj(null);
             if ("stroke" in d) {
               d.stroke.push([raw.x, raw.y]);
               setStroke([...d.stroke]);
@@ -804,6 +840,11 @@ export function GeometryApp({
             </text>
           ))}
         </svg>
+      )}
+      {hoverObj && size.w > 0 && (
+        <div aria-hidden className="pointer-events-none absolute whitespace-nowrap text-casInk" style={{ left: hoverObj.x + fs * 0.6, top: hoverObj.y + fs * 0.4, fontSize: fs * 0.85 }}>
+          {hoverName(page.objects.find((o) => o.id === hoverObj.id))}
+        </div>
       )}
       {badgeSpots(flags.map((f) => ({ x: f.at.x + 6, y: f.at.y - 26 })), fs * 1.6).map((at, i) => (
         <FlagBadge key={`badge${flags[i]!.h.n}`} n={flags[i]!.h.n} tone={flags[i]!.h.tone} className="absolute" style={{ left: at.x, top: at.y }} />
