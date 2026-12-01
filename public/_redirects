@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# /privacy is the app, so the notice opens like any other page. The SPA fallback
+# isn't available on every host, and the offline cache needs the file listed.
+/privacy / 200
+/privacy/ / 200

@@ -68,6 +68,9 @@ node scripts/make-banners.mjs [id …]              # the add-on store's banners
 ```
 index.html, src/main.tsx      entry: fonts, global CSS, <CasApp/>, toasts
 src/index.css                 Tailwind v4 theme (cas* colours, fonts, motion)
+src/privacy.tsx, src/route.ts the privacy notice at /privacy (PRIVACY.md, after a plain-language
+                              summary) and the address helpers both pages share; main.tsx draws one
+                              or the other, and public/_redirects rewrites /privacy to the app
 components/motion/, components/agents/
                               beUI components (MIT, beui.dev), the whole UI around the screen and the
                               assistant: buttons, menus, dialogs, tooltips, the chat (agents/); helpers in lib/
@@ -105,6 +108,7 @@ The `@/` import alias is the repo root (`vite.config.ts`, `tsconfig.json`).
 | `files/home.tsx`, `files/browse.tsx` | The Home screen and the file browser. |
 | `files/share.ts` | Share links: the whole document, with what it holds twice left out where it comes back exactly (`lean`/`fatten`: a row beside its text, a column's values beside its cells, a list's definition beside its column), packed and deflated against a frozen dictionary (`share-dictionary.ts`: never edit it, a new one needs a new prefix), in the URL's `#=` fragment (never sent to the server); opened as a new unsaved document. |
 | `screen/share-menu.tsx` | The Share panel under the screen (not on the handheld, so not in the doc menu): the document's link with Copy, the share sheet, email and a QR code (`qrPath`, drawn with uqr; none for a link too long for one), then the document as a file (`.axiom`, Axiom's own JSON with nothing lost, which `files/upload.ts` reads back, or `.tns`). Hidden in Press-to-Test. My Documents ▸ Back Up Everything (`backupAll` in `files/store.ts`) zips every document the same lossless way. |
+| `screen/footer.tsx` | The foot of the page: Axiom's mark and name, who made it (an independent project, not TI's), and **Privacy**, which opens `/privacy` (`src/privacy.tsx`). Two quiet lines, under the bar, in every theme. |
 | `files/disk.ts` | Writing back to the computer's file the installed app was opened with (a record's `handle`); `public/sw.js` also takes files from the share sheet (`share_target`). |
 | `screen/screen.tsx` | The 4:3 screen frame and its top bar. All sizes are in `cqw` units, so the screen scales as one piece. |
 | `screen/capture.ts` | PNG screenshots. |

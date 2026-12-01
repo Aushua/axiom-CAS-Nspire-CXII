@@ -145,6 +145,7 @@ import { placeImage, shrinkImage } from "./data/image";
 import { HandheldButton, HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
 import { ChangelogPanel } from "./screen/changelog-panel";
+import { Footer } from "./screen/footer";
 import { APP_VERSION, bundledReleases } from "./screen/changelog";
 import { connected as connectedHandheld, disconnect as disconnectHandheld, linkState, pickHandheld, subscribe as subscribeLink } from "./link/manager";
 import { baseName as handheldName } from "./link/handheld";
@@ -6392,6 +6393,7 @@ export function CasApp() {
           )}
         </ScreenBar>
       </div>
+      <Footer />
       <input
         ref={imageInput}
         type="file"

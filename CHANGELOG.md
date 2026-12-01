@@ -52,6 +52,11 @@
   drag the plot to pan.
 - The installed app opens `.tns` and `.py` files from the file manager, and takes them
   from the share sheet on a phone.
+- **Privacy** (`/privacy`, `src/privacy.tsx`): what Axiom does with your information, in
+  a plain-language summary first and the full notice after it (`PRIVACY.md`). The
+  calculator's new footer carries Axiom's mark, a **Privacy** link to it and a line saying
+  it isn't Texas Instruments' project; the notice is the same page, so it opens offline
+  like the calculator does.
 
 ### Changed
 

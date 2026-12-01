@@ -14,17 +14,23 @@ import { TooltipProvider } from "@/components/motion/tooltip";
 import { registerOffline } from "./offline";
 import { installed } from "@/features/cas/addons/registry";
 import { listenForInstall } from "./install";
+import { PrivacyPage } from "./privacy";
+import { isPrivacy } from "./route";
 
 listenForInstall();
+
+// The calculator and its privacy notice are the whole site (route.ts): the
+// host rewrites /privacy to this page, and the path picks which one draws.
+const privacy = isPrivacy(location.pathname);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     {/* Every animation follows the system's reduced-motion setting. */}
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
-      <main className="relative flex min-h-dvh flex-col items-center justify-center px-3 py-5 sm:px-6">
-        <h1 className="sr-only">Axiom calculator</h1>
-        <CasApp />
+      <main className={privacy ? "relative mx-auto flex min-h-dvh w-full max-w-3xl flex-col items-start px-4 py-6 sm:px-6" : "relative flex min-h-dvh flex-col items-center justify-center px-3 py-5 sm:px-6"}>
+        {privacy ? <PrivacyPage /> : <h1 className="sr-only">Axiom calculator</h1>}
+        {privacy ? null : <CasApp />}
       </main>
       <Toaster />
       </TooltipProvider>

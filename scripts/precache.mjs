@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { join, relative, sep } from "node:path";
 
 /** Not cached: the worker itself, its list, and host config. */
-const SKIP = new Set(["sw.js", "precache.json", "_headers"]);
+const SKIP = new Set(["sw.js", "precache.json", "_headers", "_redirects"]);
 
 /** @param {string} dir @returns {{ version: string, files: string[] }} */
 export function precacheManifest(dir) {
