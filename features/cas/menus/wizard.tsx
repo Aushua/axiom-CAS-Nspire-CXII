@@ -172,12 +172,11 @@ export function WizardDialog({
     else if (el.offsetTop + el.offsetHeight > box.scrollTop + box.clientHeight)
       box.scrollTop = el.offsetTop + el.offsetHeight - box.clientHeight + 4;
   }, [state.focus]);
-  // A box floating over the page, as on the handheld, with a flat offset shadow.
+  // A box floating over the page, as on the handheld: a thin rule round it and no shadow.
   return (
     <div ref={setRoot} className="absolute inset-0 flex items-start justify-center py-[3.4cqw] font-casui text-[3.9cqw]">
-      <div className="relative flex max-h-full w-[76%] animate-pop">
-        <div aria-hidden className="absolute inset-0 translate-x-[0.6cqw] translate-y-[0.6cqw] bg-casRule" />
-        <div role="dialog" aria-label={state.wizard.title} className="relative flex min-h-0 w-full flex-col border border-casRule bg-casScreen">
+      <div className="flex max-h-full w-[76%] animate-pop">
+        <div role="dialog" aria-label={state.wizard.title} className="flex min-h-0 w-full flex-col border border-casRule bg-casScreen">
           <div className="px-[2cqw] pb-[2.4cqw] pt-[1.6cqw] text-[4.3cqw] font-bold">{state.wizard.title}</div>
           {state.wizard.note && <div className="-mt-[1cqw] px-[2cqw] pb-[1.8cqw] text-casLabel">{state.wizard.note}</div>}
           {state.wizard.blocks?.map((b, i) => (
@@ -189,7 +188,7 @@ export function WizardDialog({
           <div
             ref={setFields}
             data-scroll
-            className="relative grid min-h-0 flex-1 grid-cols-[auto_1fr] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto px-[2cqw] py-[0.4cqw] scrollbar-none"
+            className="relative grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto px-[2cqw] py-[0.4cqw] scrollbar-none"
           >
             {state.wizard.fields.map((f, i) =>
               f.check ? (

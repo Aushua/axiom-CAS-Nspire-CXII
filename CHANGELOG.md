@@ -70,6 +70,10 @@
 
 ### Fixed
 
+- A long dialog (Document Settings, Finance Solver) keeps a gap between its fields and
+  the scrollbar, and no dialog casts an offset shadow any more: a plain rule round the
+  box, as on the handheld (`menus/scroll.tsx`, `menus/wizard.tsx`,
+  `finance/finance-solver.tsx`, `screen/dialogs.tsx`).
 - `Enter` on an empty entry line after a long history no longer scrolls the page behind
   the screen.
 - A Graphs function that is undefined at a point is no longer joined across the gap.

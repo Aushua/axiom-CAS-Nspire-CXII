@@ -363,9 +363,8 @@ export function SliderPrompt({
 }) {
   return (
     <div className="absolute inset-0 flex items-center justify-center font-casui text-[3.9cqw]">
-      <div className="relative animate-pop">
-        <div aria-hidden className="absolute inset-0 translate-x-[0.6cqw] translate-y-[0.6cqw] bg-casRule" />
-        <div role="dialog" aria-label="Create Sliders" className="relative border border-casRule bg-casScreen px-[2cqw] py-[1.6cqw]">
+      <div className="animate-pop">
+        <div role="dialog" aria-label="Create Sliders" className="border border-casRule bg-casScreen px-[2cqw] py-[1.6cqw]">
           <div className="pb-[2.4cqw] text-[4.3cqw] font-bold">Create Sliders</div>
           <div className="pb-[1.4cqw] text-casLabel">Create a slider for:</div>
           {ask.names.map((n, i) => (
