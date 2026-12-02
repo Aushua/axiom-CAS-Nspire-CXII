@@ -34,16 +34,24 @@ async function installedAddons(ids) {
   return Array.isArray(ids) ? ids : [];
 }
 
-/** ids: the installed add-ons, from the page; the last ones it named otherwise. progress(done, total) as files arrive. */
-async function precache(ids, progress) {
+/** ids: the installed add-ons, from the page; the last ones it named otherwise. progress(done, total) as files arrive. only: the one add-on whose install or removal asked. */
+async function precache(ids, progress, only) {
   const list = await (await fetch(new URL("precache.json", scope()), { cache: "no-cache" })).json();
   const addons = list.addons ?? {};
   const keep = await installedAddons(ids);
   const cache = await caches.open(CACHE);
-  const wanted = [...list.files, ...keep.flatMap((id) => addons[id]?.files ?? [])];
+  // An add-on's own fill touches only its files, so it never waits on the core's,
+  // which a new version fills in the background (the page can install meanwhile).
+  const wanted = !only
+    ? [...list.files, ...keep.flatMap((id) => addons[id]?.files ?? [])]
+    : keep.includes(only)
+      ? (addons[only]?.files ?? [])
+      : [];
   // A removed add-on's files go, unless an installed one shares them.
-  const need = new Set(wanted);
-  for (const a of Object.values(addons)) for (const f of a.files) if (!need.has(f)) await cache.delete(new URL(f, scope()).href, ANY);
+  if (only) {
+    const needed = new Set(keep.flatMap((id) => addons[id]?.files ?? []));
+    for (const a of Object.values(addons)) for (const f of a.files) if (!needed.has(f)) await cache.delete(new URL(f, scope()).href, ANY);
+  }
   // Only what's missing, so an interrupted fill carries on where it stopped.
   const missing = [];
   for (const f of wanted) if (!(await cache.match(new URL(f, scope()).href, ANY))) missing.push(f);
@@ -58,7 +66,7 @@ async function precache(ids, progress) {
   return added;
 }
 
-/** One fill at a time: a second ask waits for the first, then fills with its own list. */
+/** The core's fills run one at a time: a second ask waits for the first, then fills with its own list. */
 let filling = Promise.resolve();
 const fill = (ids, progress) => (filling = filling.catch(() => undefined).then(() => precache(ids, progress)));
 
@@ -85,7 +93,12 @@ self.addEventListener("message", (e) => {
     // An add-on's install (reason) hears how far its files have got.
     const progress = reason ? (done, total) => e.source?.postMessage({ type: "progress", done, total, reason }) : undefined;
     e.waitUntil(
-      fill(Array.isArray(ask.addons) ? ask.addons : undefined, progress).then(
+      // An add-on's install or removal goes straight through: the core's fill can
+      // take minutes after a new version, and it must not hold the button at 30%.
+      (ask.reason
+        ? precache(Array.isArray(ask.addons) ? ask.addons : undefined, progress, ask.reason)
+        : fill(Array.isArray(ask.addons) ? ask.addons : undefined, progress)
+      ).then(
         (added) => e.source?.postMessage({ type: "cached", added, reason }),
         (err) => e.source?.postMessage({ type: "cache-failed", error: String(err), reason }),
       ),

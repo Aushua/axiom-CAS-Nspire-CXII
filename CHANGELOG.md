@@ -116,6 +116,9 @@
   is drawn by the shell, so its pointer moves never reached the presenter's own). Its
   header switches give the keyboard back to the calculator after a mouse click, so typing
   works straight after turning Laser, Keystrokes or Keypad on or off.
+- **Installing or removing an add-on** no longer waits on the offline cache's background
+  fill: the button finishes as soon as that add-on's own files arrive, instead of sitting
+  at 30% while the whole build downloads after a deploy (`public/sw.js`, `src/offline.ts`).
 
 ### Under the hood
 
@@ -141,6 +144,11 @@ axiom.commands.add({
 | Notes | Maths boxes in the problem's variables | `Ctrl+M` |
 
 :::file features/cas/packs/sandbox-worker.ts
+
+- **Code blocks** load only the syntax highlighting they use: Shiki's full bundle
+  brought a chunk for every language and theme, so opening the chat or **What's new**
+  fetched and cached hundreds of files. The highlighter now asks for the five languages
+  a block can have, in `components/agents/agent-code.tsx`.
 
 ### Good to know
 

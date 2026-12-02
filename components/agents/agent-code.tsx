@@ -6,7 +6,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import type { Highlighter } from "shiki";
+import type { HighlighterCore } from "shiki/core";
 import { cn } from "@/lib/utils";
 
 export type AgentCodeLanguage =
@@ -40,7 +40,7 @@ export interface AgentCodeLineProps {
 
 const LIGHT_THEME = "github-light-high-contrast";
 const DARK_THEME = "github-dark-high-contrast";
-let agentCodeHighlighter: Promise<Highlighter> | null = null;
+let agentCodeHighlighter: Promise<HighlighterCore> | null = null;
 
 // Streamed code changes on every chunk, and each version is a new key, so the
 // cache keeps only the most recently used entries.
@@ -68,11 +68,24 @@ function storeTokens(key: string, lines: AgentCodeTokenLines) {
 
 function getAgentCodeHighlighter() {
   if (!agentCodeHighlighter) {
-    // Axiom: shiki loads with the first code block, not with the page.
-    agentCodeHighlighter = import("shiki").then(({ createHighlighter }) =>
-      createHighlighter({
-        themes: [LIGHT_THEME, DARK_THEME],
-        langs: ["bash", "diff", "json", "tsx", "typescript"],
+    // Axiom: shiki loads with the first code block, not with the page, and only
+    // the languages and themes a block can use: its full bundle bundles all of
+    // them, which is a few hundred files to download and cache.
+    agentCodeHighlighter = Promise.all([
+      import("shiki/core"),
+      import("shiki/engine/javascript"),
+      import("@shikijs/themes/github-light-high-contrast"),
+      import("@shikijs/themes/github-dark-high-contrast"),
+      import("@shikijs/langs/bash"),
+      import("@shikijs/langs/diff"),
+      import("@shikijs/langs/json"),
+      import("@shikijs/langs/tsx"),
+      import("@shikijs/langs/typescript"),
+    ]).then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark, ...langs]) =>
+      createHighlighterCore({
+        themes: [light.default, dark.default],
+        langs: langs.map((l) => l.default),
+        engine: createJavaScriptRegexEngine(),
       }),
     );
     // A failed load is not kept, so the next block tries again.
