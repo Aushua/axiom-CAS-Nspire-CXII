@@ -226,8 +226,8 @@ export function ChangelogPanel({
           </nav>
 
           <div className="flex min-w-0 flex-1 flex-col">
-            {/* A phone has no room for the rail: the same list as a row of chips. The update notice keeps the title and no list. */}
-            <div className={cn("flex items-center gap-2 border-b border-border p-2 pr-14", !single && "md:hidden")}>
+            {/* A phone has no room for the rail: the same list as a row of chips. The update notice keeps the title and no list. As tall as the close button sits (top-4, 8 tall), so it never crosses the border into what's below. */}
+            <div className={cn("flex h-16 items-center gap-2 border-b border-border p-2 pr-14", !single && "md:hidden")}>
               <p className="flex shrink-0 items-center gap-1.5 pl-1 text-sm font-semibold">
                 <Sparkles size={15} aria-hidden /> What's new
               </p>
