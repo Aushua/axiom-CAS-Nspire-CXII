@@ -57,6 +57,12 @@
   calculator's new footer carries Axiom's mark, a **Privacy** link to it and a line saying
   it isn't Texas Instruments' project; the notice is the same page, so it opens offline
   like the calculator does.
+- **Profiles** in the header: a named set of the Document Settings (display digits, angle,
+  complex format, calculation mode) with the theme and maths face. Picking one applies it
+  to the open document and makes it what new documents start with, so General Mathematics
+  and Maths Methods swap in a click. The current settings are saved under a new name, and
+  a profile can be updated from the current settings or deleted, from the same menu
+  (`state/profiles.ts`, `screen/profiles-menu.tsx`).
 
 ### Changed
 

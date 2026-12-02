@@ -138,12 +138,14 @@ import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./add
 import { AddonsLauncher, AddonsPanel } from "./addons/addons-panel";
 import { PanelWindow } from "./addons/kit/panel";
 import { clearPrefs, clearTestPrefs, load, pref, restoreOf, save, setPref, type Saved } from "./state/persist";
+import { captureProfile, loadProfiles, sameAsProfile, saveProfiles, type Profile } from "./state/profiles";
 import { blockedCommands, parsePtt, PTT, PTT_OPTIONS, pttLines, setPtt, type PressToTest } from "./state/ptt";
 import { setBlocked } from "./engine/restrict";
 import { PttPill } from "./screen/ptt-pill";
 import { placeImage, shrinkImage } from "./data/image";
 import { HandheldButton, HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
+import { ProfilesMenu } from "./screen/profiles-menu";
 import { ChangelogPanel } from "./screen/changelog-panel";
 import { Footer } from "./screen/footer";
 import { APP_VERSION, bundledReleases } from "./screen/changelog";
@@ -342,6 +344,8 @@ export function CasApp() {
     setThemeState(id);
     saveTheme(id);
   }, []);
+  /** Profiles: named sets of document settings and look (state/profiles.ts). */
+  const [profiles, setProfiles] = useState<Profile[]>(loadProfiles);
   const [doc, setDoc] = useState<CasDocument>(newDocument);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [status, setStatus] = useState<EngineStatus>("loading");
@@ -426,6 +430,48 @@ export function CasApp() {
     setSetupState(next);
     setPref("setup", next);
   }, []);
+  /**
+   * Applying a profile: its document settings go into this document and become
+   * what new documents start with, and its theme and maths face are picked.
+   * Press-to-Test keeps the angle it was entered with.
+   */
+  const applyProfile = useCallback(
+    (id: string) => {
+      const p = profiles.find((x) => x.id === id);
+      if (!p) return;
+      const next: Settings = PTT ? { ...p.settings, angle: PTT.angle } : p.settings;
+      setSettings(next);
+      void engine.current?.applySettings(next);
+      setPref("docDefaults", next);
+      pickTheme(p.theme);
+      applySetup({ ...setup, mathFont: p.mathFont });
+    },
+    [profiles, setup, pickTheme, applySetup],
+  );
+  const addProfile = useCallback(
+    (name: string) => {
+      const next = [...profiles, captureProfile(name, settings, theme, setup.mathFont)];
+      setProfiles(next);
+      saveProfiles(next);
+    },
+    [profiles, settings, theme, setup.mathFont],
+  );
+  const updateProfile = useCallback(
+    (id: string) => {
+      const next = profiles.map((p) => (p.id === id ? captureProfile(p.name, settings, theme, setup.mathFont, p.id) : p));
+      setProfiles(next);
+      saveProfiles(next);
+    },
+    [profiles, settings, theme, setup.mathFont],
+  );
+  const removeProfile = useCallback(
+    (id: string) => {
+      const next = profiles.filter((p) => p.id !== id);
+      setProfiles(next);
+      saveProfiles(next);
+    },
+    [profiles],
+  );
   const [recent, setRecent] = useState<string[]>(() => pref<string[]>("recent", []));
   /** The Page Sorter's chosen page, while it's open. */
   const [sorter, setSorter] = useState<number | null>(null);
@@ -5936,6 +5982,15 @@ export function CasApp() {
               ),
           )}
           {!PTT && <AddonsLauncher className={HEADER_PILL} addons={addons} open={surfaces} onBrowse={() => setAddonsOpen(true)} onOpen={openAddon} />}
+          <ProfilesMenu
+            className={HEADER_PILL}
+            profiles={profiles}
+            current={profiles.find((p) => sameAsProfile(p, settings)) ?? null}
+            onApply={applyProfile}
+            onCreate={addProfile}
+            onUpdate={updateProfile}
+            onRemove={removeProfile}
+          />
           <Button
             variant="outline"
             size="sm"
