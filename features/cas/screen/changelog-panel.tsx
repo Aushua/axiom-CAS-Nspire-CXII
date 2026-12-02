@@ -184,7 +184,13 @@ export function ChangelogPanel({
         onOpenChange(o);
       }}
     >
-      <CenterMorphModalContent ariaLabel="What's new in Axiom" showCloseButton className="dark max-w-4xl font-sans text-foreground">
+      <CenterMorphModalContent
+        ariaLabel="What's new in Axiom"
+        showCloseButton
+        // The notice's title bar is thin, so its close button is too: seated in the bar rather than over it.
+        {...(single ? { closeClassName: "top-1 right-3 h-7 w-7" } : {})}
+        className="dark max-w-4xl font-sans text-foreground"
+      >
         <div className="flex h-[min(42rem,calc(100dvh-5rem))] flex-col md:flex-row">
           {/* Every release, newest first: the flick through earlier ones. */}
           <nav aria-label="Releases" className={cn("w-48 shrink-0 flex-col border-r border-border bg-white/[0.015] p-3", single ? "hidden" : "hidden md:flex")}>
@@ -226,8 +232,8 @@ export function ChangelogPanel({
           </nav>
 
           <div className="flex min-w-0 flex-1 flex-col">
-            {/* A phone has no room for the rail: the same list as a row of chips. The update notice keeps the title and no list. As tall as the close button sits (top-4, 8 tall), so it never crosses the border into what's below. */}
-            <div className={cn("flex h-16 items-center gap-2 border-b border-border p-2 pr-14", !single && "md:hidden")}>
+            {/* A phone has no room for the rail: the same list as a row of chips. The update notice keeps the title and no list. */}
+            <div className={cn("flex items-center gap-2 border-b border-border p-2 pr-14", !single && "md:hidden")}>
               <p className="flex shrink-0 items-center gap-1.5 pl-1 text-sm font-semibold">
                 <Sparkles size={15} aria-hidden /> What's new
               </p>
