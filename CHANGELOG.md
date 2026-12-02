@@ -94,6 +94,10 @@
 
 ### Fixed
 
+- **Dock** and **Split** now sit centred on the screen: their device has no padding of its
+  own, but the page still reserved room for it, so the screen started about 2.5rem in from
+  the left with that much empty space beside it — most noticeable with Handheld Setup's
+  **Show keypad** off (`screen/themes.ts`, `cas-app.tsx`).
 - The keypad's **ctrl** and **shift** click like every other key, and only one of them
   is on at a time: pressing one lets go of the other, whether it was pressed on the
   keypad or held on the keyboard (`keypad/keypad.tsx`).

@@ -184,10 +184,12 @@ import * as prg from "./program/model";
 /**
  * The device's width: the page's column on phones; on wide screens the
  * keypad and its gap (--cas-kp), the screen and the body's padding at their
- * largest, the screen as tall as the window leaves room for (--cas-h).
+ * largest, the screen as tall as the window leaves room for (--cas-h). A theme
+ * whose body has no padding of its own sets --cas-pad to 0, or the device would
+ * be that much wider than the screen, with the slack left at one end.
  */
 const DEVICE_WIDTH =
-  "w-full max-w-136 [--cas-h:calc(100dvh-12.5rem)] [--cas-kp:calc(min(24rem,var(--cas-h)/2.1)+1.25rem)] lg:max-w-[calc(var(--cas-kp)+var(--cas-h)*4/3+2.5rem)]";
+  "w-full max-w-136 [--cas-h:calc(100dvh-12.5rem)] [--cas-kp:calc(min(24rem,var(--cas-h)/2.1)+1.25rem)] lg:max-w-[calc(var(--cas-kp)+var(--cas-h)*4/3+var(--cas-pad,2.5rem))]";
 
 /**
  * The last answer on the page, for ans when this visit has none yet (after a

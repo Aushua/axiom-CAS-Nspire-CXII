@@ -132,8 +132,8 @@ export const THEMES: Record<ThemeId, Theme> = {
     header: "[&>span:first-child]:hidden",
     body: "border-transparent bg-transparent p-0 shadow-none lg:gap-6 lg:p-0",
     screen: "rounded-[12px] ring-white/10 shadow-[0_30px_90px_-30px_rgba(90,174,230,0.55)]",
-    // Room for the dock under the calculator.
-    page: "pb-24",
+    // Room for the dock under the calculator. The body has no padding of its own, so the page adds none.
+    page: "pb-24 [--cas-pad:0px]",
     bar: `fixed inset-x-0 bottom-14 z-50 mx-auto mt-0 w-fit max-w-[calc(100%-1.5rem)] ${CLEAR_OF_PANEL} [&>div]:rounded-full [&>div]:border [&>div]:border-white/10 [&>div]:bg-[#141414]/90 [&>div]:px-2 [&>div]:py-1.5 [&>div]:shadow-2xl [&>div]:backdrop-blur-xl`,
   },
 
@@ -237,7 +237,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       "--color-casCtrlText": "#ffffff",
     },
     header: `fixed inset-x-0 top-0 z-40 mb-0 border-b border-border bg-bg/85 px-4 py-2.5 backdrop-blur-xl ${CLEAR_OF_PANEL}`,
-    page: "pt-16",
+    page: "pt-16 [--cas-pad:0px]",
     // No device at all: the screen and the keys sit on the page, a workspace rather than an object.
     body: "border-transparent bg-transparent p-0 shadow-none lg:gap-8 lg:p-0",
     screen: "rounded-[10px] ring-white/20 shadow-[0_24px_70px_-30px_rgba(0,0,0,0.9)]",
