@@ -4,7 +4,7 @@
  * every file in dist/ the service worker should keep, and a version that
  * changes whenever any of them does. finishPrecache writes dist/precache.json
  * and stamps the version into dist/sw.js, so each deploy installs as an update.
- * Add-ons' own files (features/cas/<id>/addon.tsx and what only it reaches,
+ * Add-ons' own files (features/cas/addons/<id>/addon.tsx and what only it reaches,
  * read from Vite's manifest) are listed apart, kept only once installed.
  */
 import { createHash } from "node:crypto";
@@ -37,8 +37,8 @@ export function precacheManifest(dir) {
   return { version: hash.digest("hex").slice(0, 12), files };
 }
 
-/** An add-on's entry module, and its id (the folder it's in). */
-export const ADDON_ENTRY = /\/features\/cas\/([^/]+)\/addon\.tsx$/;
+/** An add-on's entry module, and its id (the folder it's in under addons/). */
+export const ADDON_ENTRY = /\/features\/cas\/addons\/([^/]+)\/addon\.tsx$/;
 
 /**
  * Splits the build's files into the core and each add-on's own, from Vite's

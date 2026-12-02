@@ -24,7 +24,7 @@ import type { ComponentType } from "react";
 import type { HighlightInput } from "../screen/highlights";
 import type { Saved } from "../state/persist";
 import type { PressToTest } from "../state/ptt";
-import type { AgentHost } from "../ai/tools";
+import type { AgentHost } from "./ai/tools";
 import type { Key } from "../keys";
 import type { KeypadLayout, Opener } from "../keypad/keypad";
 import type { Panel } from "../menus/panels";

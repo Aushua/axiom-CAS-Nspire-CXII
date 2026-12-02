@@ -3,13 +3,13 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parsePtt } from "../state/ptt";
-import { ACTIVE_KEY } from "../ai/threads";
+import { ACTIVE_KEY } from "./ai/threads";
 import { activeAddons, ADDONS, CATEGORIES, installedFrom, PACKS } from "./registry";
-import { PACK_DB, PACK_PREFS } from "../packs/store";
+import { PACK_DB, PACK_PREFS } from "./packs/store";
 
 describe("add-on registry", () => {
   it("names each add-on after the folder of its addon.tsx (scripts/precache.mjs splits the build by it)", () => {
-    for (const a of ADDONS) expect(existsSync(fileURLToPath(new URL(`../${a.id}/addon.tsx`, import.meta.url))), a.id).toBe(true);
+    for (const a of ADDONS) expect(existsSync(fileURLToPath(new URL(`./${a.id}/addon.tsx`, import.meta.url))), a.id).toBe(true);
   });
   it("gives every permission a reason, and network a host", () => {
     for (const a of ADDONS) {

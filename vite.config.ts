@@ -14,7 +14,7 @@ const isolation = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-E
 /** After the build: the offline cache's file list and the worker's version (scripts/precache.mjs). */
 const precache = (): Plugin => {
   let outDir = "dist";
-  /** Each add-on's entry chunk (features/cas/<id>/addon.tsx), so its files are cached only once it's installed. */
+  /** Each add-on's entry chunk (features/cas/addons/<id>/addon.tsx), so its files are cached only once it's installed. */
   const addons: Record<string, string> = {};
   return {
     name: "axiom-precache",
@@ -41,7 +41,7 @@ export default defineConfig({
   server: { headers: isolation, warmup: { clientFiles: ["./src/main.tsx"] } },
   preview: { headers: isolation },
   // The chunk graph, so scripts/precache.mjs can keep add-ons out of the core offline cache.
-  // Store screenshots (features/cas/<id>/screenshots) go in assets/shots/, which the offline cache skips.
+  // Store screenshots (features/cas/addons/<id>/screenshots) go in assets/shots/, which the offline cache skips.
   build: {
     manifest: true,
     rollupOptions: {
@@ -52,7 +52,7 @@ export default defineConfig({
     },
   },
   worker: { format: "es" },
-  // Packs' sandbox (features/cas/packs/vm.ts) loads only once Packs is on; listed so the dev server
+  // Packs' sandbox (features/cas/addons/packs/vm.ts) loads only once Packs is on; listed so the dev server
   // doesn't discover it then and reload the page mid-way through turning it on.
   optimizeDeps: { include: ["quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync"] },
   plugins: [react(), tailwindcss(), precache()],

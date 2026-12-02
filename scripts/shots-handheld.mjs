@@ -2,13 +2,13 @@
 /**
  * Handheld Extended's store screenshots, from the app itself with a simulated
  * calculator on the cable (features/cas/link/sim.ts): `npm run dev`, then
- * `node scripts/shots-handheld.mjs`. Writes features/cas/handheld-extended/
+ * `node scripts/shots-handheld.mjs`. Writes features/cas/addons/handheld-extended/
  * screenshots/1.png, 2.png …, in the order the store shows them.
  */
 import { chromium } from "playwright";
 import { copyFileSync, mkdirSync } from "node:fs";
 
-const OUT = "features/cas/handheld-extended/screenshots";
+const OUT = "features/cas/addons/handheld-extended/screenshots";
 const TMP = "/tmp/axiom-handheld-shots";
 const URL = process.env.AXIOM_DEV_URL ?? "http://localhost:5173";
 mkdirSync(TMP, { recursive: true });

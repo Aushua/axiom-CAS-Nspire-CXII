@@ -35,7 +35,7 @@
   Graph** names the zeros, turning points and asymptotes of what is on screen
   (`graphs/analyze.ts`). `menu 3 1` also takes an inequality such as `y < x² + 1` and
   fills the region it holds.
-- **Packs** (`features/cas/packs/`): a pack is a script from a GitHub repo, run in
+- **Packs** (`features/cas/addons/packs/`): a pack is a script from a GitHub repo, run in
   QuickJS in a worker. It adds commands after the last item of a menu, claims a key
   combination the handheld leaves free, and reads the calculator only through the
   permissions it declares. Nothing downloads until Packs is switched on in **Add-ons ▸
@@ -143,12 +143,16 @@ axiom.commands.add({
 | Geometry | Rotate and dilate by a number | `menu 7` |
 | Notes | Maths boxes in the problem's variables | `Ctrl+M` |
 
-:::file features/cas/packs/sandbox-worker.ts
+:::file features/cas/addons/packs/sandbox-worker.ts
 
 - **Code blocks** load only the syntax highlighting they use: Shiki's full bundle
   brought a chunk for every language and theme, so opening the chat or **What's new**
   fetched and cached hundreds of files. The highlighter now asks for the five languages
   a block can have, in `components/agents/agent-code.tsx`.
+- Every add-on moved under `features/cas/addons/<id>/`, beside the registry, the API and
+  the kit it uses, so the rest of `features/cas/` is the handheld alone. An add-on's `id`
+  is still its folder name; `scripts/precache.mjs` now finds the entries one level down
+  and still lists each add-on's files apart from the core in `precache.json`.
 
 ### Good to know
 

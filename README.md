@@ -101,7 +101,7 @@ The `.tns` tests can also run against your own documents, which can't be committ
 |---|---|
 | `features/cas/` | The handheld: screen, keypad, menus, and each app (`calculator`, `graphs`, `lists`, `data`, `notes`, `geometry`, `python`). |
 | `features/cas/tns/` | `.tns` container, encryption, XML, import and export. |
-| `features/cas/ai/` | The assistant: tools (shared with WebMCP), services, system prompt, chat and AI mode. |
+| `features/cas/addons/ai/` | The assistant: tools (shared with WebMCP), services, system prompt, chat and AI mode. |
 | `components/motion/`, `components/agents/` | beUI components (buttons, menus, dialogs, the assistant's chat). |
 | `public/cas/` | The Giac worker and its source notes. |
 

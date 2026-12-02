@@ -132,7 +132,7 @@ import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Noti
 import { loadTheme, saveTheme, THEMES, type ThemeId } from "./screen/themes";
 import { applyMathFont } from "./math/font";
 import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./screen/highlights";
-import type { AgentDialog } from "./ai/tools";
+import type { AgentDialog } from "./addons/ai/tools";
 import type { AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, ExtendApi, KeypadProps, MenuWatcher, Surface } from "./addons/api";
 import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./addons/registry";
 import { AddonsLauncher, AddonsPanel } from "./addons/addons-panel";

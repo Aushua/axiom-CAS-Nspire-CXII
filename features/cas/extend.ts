@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The extension host: what an add-on with the "extend" permission (Packs,
- * features/cas/packs/) adds to the shell on behalf of third-party packs.
+ * features/cas/addons/packs/) adds to the shell on behalf of third-party packs.
  * Commands, key combinations and dialogs, never changes to the handheld:
  *
  * - commands go in one Packs submenu appended after the last item of the

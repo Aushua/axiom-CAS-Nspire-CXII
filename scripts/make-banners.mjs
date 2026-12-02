@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The add-on store's banners, drawn as HTML and photographed: writes
- * features/cas/<id>/banner.png for each add-on below. Run it again after
+ * features/cas/addons/<id>/banner.png for each add-on below. Run it again after
  * changing one: `node scripts/make-banners.mjs [id …]`. The PNGs are
  * committed, so builds don't need a browser.
  *
@@ -224,7 +224,7 @@ for (const [id, b] of Object.entries(BANNERS)) {
   if (only.length && !only.includes(id)) continue;
   await page.setContent(`<style>${CSS}</style><body style="--hue:${b.hue}; --x:${b.x ?? "72%"}; --y:${b.y ?? "45%"}"><div class="lamp"></div><div class="dots"></div>${b.art}</body>`);
   await page.evaluate(() => document.fonts.ready);
-  writeFileSync(new URL(`../features/cas/${id}/banner.png`, import.meta.url), await page.screenshot());
-  console.log(`features/cas/${id}/banner.png`);
+  writeFileSync(new URL(`../features/cas/addons/${id}/banner.png`, import.meta.url), await page.screenshot());
+  console.log(`features/cas/addons/${id}/banner.png`);
 }
 await browser.close();

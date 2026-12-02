@@ -219,4 +219,4 @@ Students press ⟳ on the repo to see that an update is available. Installing pi
 
 Repos Axiom has reviewed are listed for everyone and marked **Reviewed**. Each one is pinned to the exact commit that was read.
 
-To be listed, open a pull request that adds your repo and commit to `OFFICIAL_REPOS` in `features/cas/packs/official.ts`. A new commit needs a new review.
+To be listed, open a pull request that adds your repo and commit to `OFFICIAL_REPOS` in `features/cas/addons/packs/official.ts`. A new commit needs a new review.

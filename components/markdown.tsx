@@ -1,7 +1,7 @@
 // The assistant's replies: Streamdown (streaming-safe markdown) with KaTeX for $…$ and $$…$$.
 // While a reply streams, each new word fades in (opacity only, so it never moves or reflows the line)
 // on the strong ease-out; there's no caret, as the arriving words already mark where the reply is.
-// With onPageLink, a page link (#axiom-page-N, made by features/cas/ai/page-links.ts) opens that page;
+// With onPageLink, a page link (#axiom-page-N, made by features/cas/addons/ai/page-links.ts) opens that page;
 // a citation (#axiom-cite-N) is beUI's numbered marker; every other link renders as Streamdown's own. Code blocks are beUI's CodeBlock, like the tool results.
 import * as React from "react"
 import { createMathPlugin } from "@streamdown/math"
@@ -16,7 +16,7 @@ import { Citation } from "@/components/agents/citations"
 const math = createMathPlugin({ singleDollarTextMath: true })
 
 const PAGE = /^#axiom-page-(\d+)$/
-// A citation's marker (#axiom-cite-N, made by features/cas/ai/citations.ts), drawn as beUI's Citation.
+// A citation's marker (#axiom-cite-N, made by features/cas/addons/ai/citations.ts), drawn as beUI's Citation.
 const CITE = /^#axiom-cite-(\d+)$/
 
 /** What a reply's citation markers need: the list's id prefix, each source's name, and what a click does. */

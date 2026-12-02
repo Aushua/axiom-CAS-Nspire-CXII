@@ -60,7 +60,7 @@ describe("add-ons in the precache", () => {
     const d = dist();
     mkdirSync(join(d, ".vite"));
     writeFileSync(join(d, "assets", "addon.js"), "12345");
-    writeFileSync(join(d, ".vite", "manifest.json"), JSON.stringify({ "index.html": { file: "index.html", isEntry: true, imports: ["a"] }, a: { file: "assets/app.js" }, "features/cas/ai/addon.tsx": { file: "assets/addon.js" } }));
+    writeFileSync(join(d, ".vite", "manifest.json"), JSON.stringify({ "index.html": { file: "index.html", isEntry: true, imports: ["a"] }, a: { file: "assets/app.js" }, "features/cas/addons/ai/addon.tsx": { file: "assets/addon.js" } }));
     const m = finishPrecache(d, { ai: "assets/addon.js" });
     expect(m.files).toEqual(["assets/app.js", "index.html"]);
     expect(m.addons).toEqual({ ai: { files: ["assets/addon.js"], size: 5 } });

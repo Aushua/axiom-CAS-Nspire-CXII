@@ -5,8 +5,8 @@
  * do, and which ones this browser has installed. An add-on's code is a chunk
  * of its own, loaded by `load` only once it's installed; the service worker
  * keeps it for offline use alongside the core (scripts/precache.mjs splits
- * the build by the `features/cas/<id>/addon.tsx` entries, so `id` must name
- * that folder). Screenshots are `features/cas/<id>/screenshots/1.png`, 2.png …,
+ * the build by the `features/cas/addons/<id>/addon.tsx` entries, so `id` must name
+ * that folder). Screenshots are `features/cas/addons/<id>/screenshots/1.png`, 2.png …,
  * shown in that order.
  */
 import {
@@ -152,7 +152,7 @@ export const ADDONS: AddonEntry[] = [
     hosts: ["The AI provider you choose in its settings, with your own key"],
     data: { what: "its chats and saved settings (including your API key)", prefs: ["ai"], local: ["axiom.chat.active"], idb: ["axiom-chats"] },
     blocked: (p) => p.noAssistant,
-    load: () => import("../ai/addon"),
+    load: () => import("./ai/addon"),
   },
   {
     id: "practice",
@@ -177,7 +177,7 @@ export const ADDONS: AddonEntry[] = [
     ],
     data: { what: "your streaks and totals", prefs: ["practice"] },
     blocked: inTests,
-    load: () => import("../practice/addon"),
+    load: () => import("./practice/addon"),
   },
   {
     id: "formulas",
@@ -201,7 +201,7 @@ export const ADDONS: AddonEntry[] = [
     ],
     data: {},
     blocked: inTests,
-    load: () => import("../formulas/addon"),
+    load: () => import("./formulas/addon"),
   },
   {
     id: "keycoach",
@@ -225,7 +225,7 @@ export const ADDONS: AddonEntry[] = [
     ],
     data: { what: "your progress through the menu", prefs: ["keycoach"] },
     blocked: inTests,
-    load: () => import("../keycoach/addon"),
+    load: () => import("./keycoach/addon"),
   },
   {
     id: "worksheet",
@@ -248,7 +248,7 @@ export const ADDONS: AddonEntry[] = [
       { p: "panel", why: "Its options in a panel beside the calculator." },
     ],
     data: {},
-    load: () => import("../worksheet/addon"),
+    load: () => import("./worksheet/addon"),
   },
   {
     id: "teacher",
@@ -272,7 +272,7 @@ export const ADDONS: AddonEntry[] = [
     ],
     data: { what: "the quiz you're writing", prefs: ["teacher"] },
     blocked: inTests,
-    load: () => import("../teacher/addon"),
+    load: () => import("./teacher/addon"),
   },
   {
     id: "presenter",
@@ -299,7 +299,7 @@ export const ADDONS: AddonEntry[] = [
     ],
     data: {},
     blocked: inTests,
-    load: () => import("../presenter/addon"),
+    load: () => import("./presenter/addon"),
   },
   {
     id: "lessons",
@@ -325,7 +325,7 @@ export const ADDONS: AddonEntry[] = [
     link: "#L=",
     data: { what: "your lessons", prefs: ["lessons"] },
     blocked: inTests,
-    load: () => import("../lessons/addon"),
+    load: () => import("./lessons/addon"),
   },
   {
     id: "snapshot",
@@ -348,7 +348,7 @@ export const ADDONS: AddonEntry[] = [
       { p: "panel", why: "The card and its buttons in a panel beside the calculator." },
     ],
     data: {},
-    load: () => import("../snapshot/addon"),
+    load: () => import("./snapshot/addon"),
   },
   {
     id: "read-aloud",
@@ -371,7 +371,7 @@ export const ADDONS: AddonEntry[] = [
       { p: "panel", why: "What to read and the controls in a panel beside the calculator." },
     ],
     data: { what: "your voice and speed", prefs: ["readAloud"] },
-    load: () => import("../read-aloud/addon"),
+    load: () => import("./read-aloud/addon"),
   },
   {
     id: "handheld-extended",
@@ -398,7 +398,7 @@ export const ADDONS: AddonEntry[] = [
     data: {},
     // A document going onto a calculator during a test is exactly what Press-to-Test is for.
     blocked: inTests,
-    load: () => import("../handheld-extended/addon"),
+    load: () => import("./handheld-extended/addon"),
   },
 ];
 
@@ -428,7 +428,7 @@ export const PACKS: AddonEntry = {
   data: { what: "the packs you installed, what they keep, your keys and their settings", idb: ["axiom-packs"], prefs: ["packRepos", "packsOff", "packKeys", "packSettings"] },
   // A pack can be anything, so none run in a test.
   blocked: inTests,
-  load: () => import("../packs/addon"),
+  load: () => import("./packs/addon"),
 };
 
 /** Everything that can be installed: the store's add-ons and Packs. */
@@ -441,20 +441,20 @@ export const opensAs = (a: AddonEntry): "panel" | "page" | null =>
 export const offInTests = (a: AddonEntry) =>
   Boolean(a.blocked?.({ since: 0, angle: "rad", noIsPrime: false, noVectors: false, no3d: false, noPython: false, noAssistant: false }));
 
-const SHOTS = import.meta.glob<string>("../*/screenshots/*.png", { eager: true, query: "?url", import: "default" });
+const SHOTS = import.meta.glob<string>("./*/screenshots/*.png", { eager: true, query: "?url", import: "default" });
 
 /** An add-on's screenshots, 1.png first. */
 export const screenshotsOf = (id: string): string[] =>
   Object.entries(SHOTS)
-    .map(([path, url]) => ({ n: Number(new RegExp(`^\\.\\./${id}/screenshots/(\\d+)\\.png$`).exec(path)?.[1]), url }))
+    .map(([path, url]) => ({ n: Number(new RegExp(`^\\./${id}/screenshots/(\\d+)\\.png$`).exec(path)?.[1]), url }))
     .filter((s) => Number.isFinite(s.n))
     .sort((a, b) => a.n - b.n)
     .map((s) => s.url);
 
-const BANNERS = import.meta.glob<string>("../*/banner.png", { eager: true, query: "?url", import: "default" });
+const BANNERS = import.meta.glob<string>("./*/banner.png", { eager: true, query: "?url", import: "default" });
 
-/** An add-on's store banner (`features/cas/<id>/banner.png`), which takes the whole Featured slide when it has one. */
-export const bannerOf = (id: string): string | undefined => BANNERS[`../${id}/banner.png`];
+/** An add-on's store banner (`features/cas/addons/<id>/banner.png`), which takes the whole Featured slide when it has one. */
+export const bannerOf = (id: string): string | undefined => BANNERS[`./${id}/banner.png`];
 
 /** The add-ons this student liked, kept in this browser only. */
 export const likedAddons = (): string[] => pref<string[]>("addonLikes", []);
