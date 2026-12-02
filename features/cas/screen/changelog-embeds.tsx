@@ -77,8 +77,8 @@ export function Embed({
 }: {
   type: string;
   arg: string;
-  /** Turn to this release's notes. */
-  onShow: (version: string) => void;
+  /** Turn to this release's notes; without it the line is plain, as in the update notice. */
+  onShow?: (version: string) => void;
 }) {
   if (type === "keys") {
     const caps = arg.split(/[+\s]+/).filter(Boolean);
@@ -99,14 +99,22 @@ export function Embed({
 
   if (type === "release") {
     if (!arg) return null;
+    const pill = "my-2 inline-flex items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-neutral-300";
+    const label = (
+      <>
+        <Sparkles size={12} aria-hidden /> What changed in {arg}
+      </>
+    );
+    // Nowhere to go in the update notice, which shows one release.
+    if (!onShow) return <span className={pill}>{label}</span>;
     return (
       <button
         type="button"
         onClick={() => onShow(arg)}
         data-cuelume-navigate
-        className="my-2 inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-neutral-300 transition-colors hover:bg-white/[0.09] hover:text-foreground"
+        className={`${pill} cursor-pointer transition-colors hover:bg-white/[0.09] hover:text-foreground`}
       >
-        <Sparkles size={12} aria-hidden /> What changed in {arg}
+        {label}
       </button>
     );
   }

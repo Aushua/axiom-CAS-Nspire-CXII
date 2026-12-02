@@ -5442,7 +5442,7 @@ export function CasApp() {
   const [handheldOpen, setHandheldOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** What's new: the release to open on, or null while it's closed (screen/changelog-panel.tsx). */
-  const [changelog, setChangelog] = useState<string | null>(null);
+  const [changelog, setChangelog] = useState<{ at: string; single: boolean } | null>(null);
   const announced = useRef(false);
   // It opens by itself once after an update: the version this browser last ran
   // isn't this one. A first visit only records the version. Adding ?whatsnew to
@@ -5456,10 +5456,11 @@ export function CasApp() {
     const replay = new URLSearchParams(window.location.search).has("whatsnew");
     if (replay) {
       cue("open");
-      setChangelog(bundledReleases[0]?.version ?? APP_VERSION);
+      setChangelog({ at: bundledReleases[0]?.version ?? APP_VERSION, single: false });
     } else if (seen !== null && seen !== __APP_VERSION__) {
+      // The update notice is that release alone: no rail of older ones.
       cue("open");
-      setChangelog(APP_VERSION);
+      setChangelog({ at: APP_VERSION, single: true });
     }
     if (!replay) setPref("seenVersion", __APP_VERSION__);
   }, [status]);
@@ -5973,7 +5974,7 @@ export function CasApp() {
           <Tooltip content="What's new">
             <button
               type="button"
-              onClick={() => setChangelog(APP_VERSION)}
+              onClick={() => setChangelog({ at: APP_VERSION, single: false })}
               aria-haspopup="dialog"
               data-cuelume-open
               className="-mx-1.5 rounded-md px-1.5 py-1 text-[12px] text-neutral-500 underline-offset-4 transition-colors hover:bg-white/[0.04] hover:text-neutral-300 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
@@ -6514,7 +6515,7 @@ export function CasApp() {
     <ChangelogPanel
       open={changelog !== null}
       onOpenChange={(o) => !o && setChangelog(null)}
-      {...(changelog ? { at: changelog } : {})}
+      {...(changelog ? { at: changelog.at, single: changelog.single } : {})}
       onOpenAddon={(id) => {
         setChangelog(null);
         setAddonsAt(id);

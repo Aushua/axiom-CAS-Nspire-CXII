@@ -76,6 +76,10 @@
 
 ### Changed
 
+- **What's new after an update** opens on that release alone: no rail of older releases,
+  no Older/Newer and no `:::release` jump, since only the one just updated to is news. The
+  version in the header still opens the whole list, and `?whatsnew` replays it that way
+  (`screen/changelog-panel.tsx`).
 - **Printed quizzes and worksheets** read like a test paper: a title, a name line,
   numbered questions, indented options and an answer rule under each short answer. The
   page has no margin of its own, so the browser prints no date, address or page numbers

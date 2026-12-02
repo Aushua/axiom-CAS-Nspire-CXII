@@ -5,6 +5,8 @@
  *
  * The rail down the left is every release, newest first, so an earlier one is
  * one click away; a phone gets the same list as a row of chips instead. The
+ * notice that opens by itself after an update (`single`) shows that release
+ * alone: nothing to browse to, since only the one it updated to is news. The
  * release's first picture is its hero above the title, then its markdown, a
  * section at a time (Added, Changed, Fixed, …), each with its own icon and
  * brought in on its own beat as the release changes.
@@ -71,7 +73,7 @@ const WIDE = `${NOTES} [&_table]:w-full [&_table]:table-fixed [&_table]:text-[11
  * checkbox, read-only because the notes are a record, not a to-do list) and
  * its `:::type` embeds.
  */
-function Body({ md, className, onShow, onAddon }: { md: string; className: string; onShow: (version: string) => void; onAddon?: (id: string) => void }) {
+function Body({ md, className, onShow, onAddon }: { md: string; className: string; onShow?: (version: string) => void; onAddon?: (id: string) => void }) {
   // `[Lessons](#addon:lessons)` is the add-on link; every other link stays as it is.
   const addonLinks = onAddon
     ? (href: string, children: React.ReactNode) => (href.startsWith("#addon:") ? <AddonLink href={href} onOpen={onAddon}>{children}</AddonLink> : undefined)
@@ -108,11 +110,14 @@ export function ChangelogPanel({
   at = APP_VERSION,
   /** An add-on embed's card opens its listing in Add-ons. */
   onOpenAddon,
+  /** The notice after an update: that release alone, with nothing to flick through. */
+  single = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   at?: string;
   onOpenAddon?: (id: string) => void;
+  single?: boolean;
 }) {
   const [releases, setReleases] = useState(bundledReleases);
   const [picked, setPicked] = useState<string | null>(null);
@@ -182,7 +187,7 @@ export function ChangelogPanel({
       <CenterMorphModalContent ariaLabel="What's new in Axiom" showCloseButton className="dark max-w-4xl font-sans text-foreground">
         <div className="flex h-[min(42rem,calc(100dvh-5rem))] flex-col md:flex-row">
           {/* Every release, newest first: the flick through earlier ones. */}
-          <nav aria-label="Releases" className="hidden w-48 shrink-0 flex-col border-r border-border bg-white/[0.015] p-3 md:flex">
+          <nav aria-label="Releases" className={cn("w-48 shrink-0 flex-col border-r border-border bg-white/[0.015] p-3", single ? "hidden" : "hidden md:flex")}>
             <p className="flex items-center gap-2 px-2 pt-1 pb-3 text-base font-semibold">
               <Sparkles size={16} aria-hidden /> What's new
             </p>
@@ -221,28 +226,30 @@ export function ChangelogPanel({
           </nav>
 
           <div className="flex min-w-0 flex-1 flex-col">
-            {/* A phone has no room for the rail: the same list as a row of chips. */}
-            <div className="flex items-center gap-2 border-b border-border p-2 pr-14 md:hidden">
+            {/* A phone has no room for the rail: the same list as a row of chips. The update notice keeps the title and no list. */}
+            <div className={cn("flex items-center gap-2 border-b border-border p-2 pr-14", !single && "md:hidden")}>
               <p className="flex shrink-0 items-center gap-1.5 pl-1 text-sm font-semibold">
                 <Sparkles size={15} aria-hidden /> What's new
               </p>
-              <div className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                {all.map((r) => (
-                  <button
-                    key={r.version}
-                    type="button"
-                    data-cuelume-select
-                    aria-current={r.version === release?.version ? "true" : undefined}
-                    onClick={() => show(r)}
-                    className={cn(
-                      "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors",
-                      r.version === release?.version ? "bg-white/[0.1] text-foreground" : "text-neutral-400 hover:bg-white/[0.05]",
-                    )}
-                  >
-                    {r.version}
-                  </button>
-                ))}
-              </div>
+              {!single && (
+                <div className="flex min-w-0 gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  {all.map((r) => (
+                    <button
+                      key={r.version}
+                      type="button"
+                      data-cuelume-select
+                      aria-current={r.version === release?.version ? "true" : undefined}
+                      onClick={() => show(r)}
+                      className={cn(
+                        "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors",
+                        r.version === release?.version ? "bg-white/[0.1] text-foreground" : "text-neutral-400 hover:bg-white/[0.05]",
+                      )}
+                    >
+                      {r.version}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -292,7 +299,7 @@ export function ChangelogPanel({
                     </header>
 
                     <div className="px-6 pt-4 pb-8">
-                      <Body md={release.lede} className={NOTES} onShow={jump} {...(onOpenAddon ? { onAddon: onOpenAddon } : {})} />
+                      <Body md={release.lede} className={NOTES} {...(single ? {} : { onShow: jump })} {...(onOpenAddon ? { onAddon: onOpenAddon } : {})} />
                       {release.sections.map((section, i) => {
                         const [, Icon, tint] = kindOf(section.title);
                         return (
@@ -309,7 +316,7 @@ export function ChangelogPanel({
                               </span>
                               {section.title}
                             </h3>
-                            <Body md={section.body} className={WIDE} onShow={jump} {...(onOpenAddon ? { onAddon: onOpenAddon } : {})} />
+                            <Body md={section.body} className={WIDE} {...(single ? {} : { onShow: jump })} {...(onOpenAddon ? { onAddon: onOpenAddon } : {})} />
                           </motion.section>
                         );
                       })}
@@ -320,7 +327,7 @@ export function ChangelogPanel({
             </div>
 
             {/* Flick to the release either side of this one. */}
-            {all.length > 0 && (
+            {!single && all.length > 0 && (
               <div className="flex items-center justify-between gap-2 border-t border-border p-2">
                 <Tooltip content={all[index + 1] ? `${all[index + 1]!.version} — ${when(all[index + 1]!.date)}` : "No earlier release"}>
                   <Button variant="ghost" size="sm" disabled={!all[index + 1]} onClick={() => step(1)} data-cuelume-navigate className="rounded-full pl-2">
