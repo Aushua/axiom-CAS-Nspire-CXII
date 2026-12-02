@@ -169,7 +169,7 @@ export function FinanceSolver({
       <div
         ref={setList}
         data-scroll
-        className="relative grid min-h-0 flex-1 grid-cols-[auto_minmax(min(max-content,100%),1fr)] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto py-[1.4cqw] pl-[2cqw] pr-[3cqw] scrollbar-none"
+        className="relative grid min-h-0 min-w-0 flex-1 grid-cols-[auto_minmax(min(max-content,100%),1fr)] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto py-[1.4cqw] pl-[2cqw] pr-[3cqw] scrollbar-none"
       >
         {FIELDS.map((f, i) => {
           const focused = i === state.focus;
