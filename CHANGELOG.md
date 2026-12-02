@@ -94,6 +94,9 @@
 
 ### Fixed
 
+- The keypad's **ctrl** and **shift** click like every other key, and only one of them
+  is on at a time: pressing one lets go of the other, whether it was pressed on the
+  keypad or held on the keyboard (`keypad/keypad.tsx`).
 - An add-on's **size** in the store reads in B or KB when it's under 1 MB, instead of
   always "0.0 MB" (`addons/addons-panel.tsx`).
 - A **link that opens in an add-on** (a Lessons lesson, say) now says so in a banner

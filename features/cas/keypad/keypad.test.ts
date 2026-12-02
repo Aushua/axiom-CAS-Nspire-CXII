@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The keypad's letter block in both of Handheld Setup's layouts.
 import { describe, expect, it } from "vitest";
-import { letterRows, heldKey } from "./keypad";
+import { letterRows, heldKey, holding } from "./keypad";
 
 describe("letterRows", () => {
   for (const layout of ["ABC", "QWERTY"] as const) {
@@ -48,5 +48,22 @@ describe("heldKey", () => {
   it("lights nothing for the other keys", () => {
     expect(heldKey("a")).toBeNull();
     expect(heldKey("Alt")).toBeNull();
+  });
+});
+
+describe("holding", () => {
+  const none = { ctrl: false, shift: false, del: false };
+
+  it("keeps only the one pressed last", () => {
+    const ctrl = holding(none, "ctrl", true);
+    const both = holding(ctrl, "shift", true);
+    expect(both).toEqual({ ctrl: false, shift: true, del: false });
+    expect(holding(both, "ctrl", true)).toEqual({ ctrl: true, shift: false, del: false });
+  });
+
+  it("lets each key go, and leaves delete alone", () => {
+    const held = holding(holding(holding(none, "del", true), "ctrl", true), "shift", true);
+    expect(held).toEqual({ ctrl: false, shift: true, del: true });
+    expect(holding(held, "shift", false)).toEqual({ ctrl: false, shift: false, del: true });
   });
 });

@@ -6,6 +6,7 @@ import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/shared/lib/utils";
 import type { Key } from "../keys";
 import { constantsPanel, punctuationPanel, relationsPanel, trigPanel, type Panel } from "../menus/panels";
+import { cue } from "../sound";
 
 /**
  * The on-screen keypad: our own drawing, keys where a student's fingers
@@ -126,6 +127,19 @@ export function heldKey(key: string): "ctrl" | "shift" | "del" | null {
   if (key === "Shift") return "shift";
   if (key === "Delete" || key === "Backspace") return "del";
   return null;
+}
+
+type Held = { ctrl: boolean; shift: boolean; del: boolean };
+
+/**
+ * ctrl and shift are never both down: whichever went down last is the one that
+ * counts, so holding both does what Ctrl alone does.
+ */
+export function holding(h: Held, k: "ctrl" | "shift" | "del", down: boolean): Held {
+  if (!down) return h[k] ? { ...h, [k]: false } : h;
+  if (k === "del") return h.del ? h : { ...h, del: true };
+  const other = k === "ctrl" ? "shift" : "ctrl";
+  return h[k] && !h[other] ? h : { ...h, ctrl: k === "ctrl", shift: k === "shift" };
 }
 const stacked = (top: string, below: string) => (
   <span className="flex flex-col items-center leading-none">
@@ -298,7 +312,7 @@ export function Keypad({
   const [shift, setShift] = useState(false);
   const [caps, setCaps] = useState(false);
   /** The keyboard's Ctrl, Shift and Delete, while they're held: they light their keypad keys, and Ctrl and Shift do their job on the next one. */
-  const [held, setHeld] = useState({ ctrl: false, shift: false, del: false });
+  const [held, setHeld] = useState<Held>({ ctrl: false, shift: false, del: false });
   const ctrlOn = ctrl || held.ctrl;
   const shiftOn = shift || held.shift;
   const alpha = letterRows(layout);
@@ -306,7 +320,13 @@ export function Keypad({
   useEffect(() => {
     const hold = (e: KeyboardEvent, down: boolean) => {
       const k = heldKey(e.key);
-      if (k) setHeld((h) => (h[k] === down ? h : { ...h, [k]: down }));
+      // A modifier repeats while it's held; only the press itself arms it.
+      if (!k || (down && e.repeat)) return;
+      if (!down) return setHeld((h) => holding(h, k, false));
+      // One modifier at a time: Ctrl lets go of the keypad's shift, and the other way round.
+      if (k === "ctrl") setShift(false);
+      if (k === "shift") setCtrl(false);
+      setHeld((h) => holding(h, k, true));
     };
     const down = (e: KeyboardEvent) => hold(e, true);
     const up = (e: KeyboardEvent) => hold(e, false);
@@ -323,14 +343,21 @@ export function Keypad({
 
   const press = (s: Spec) => {
     if (s.act === "ctrl") {
+      // The modifier keys click like any other: the shell only sounds keys it handles.
+      cue("type", { key: "printable", emphasis: "subtle" });
       setCtrl((v) => !v);
+      // One modifier at a time, from the keypad or a key being held.
+      setShift(false);
+      setHeld((h) => (h.shift ? { ...h, shift: false } : h));
       return;
     }
     if (s.act === "shift") {
-      if (ctrlOn) {
-        setCaps((v) => !v);
-        setCtrl(false);
-      } else setShift((v) => !v);
+      cue("type", { key: "printable", emphasis: "subtle" });
+      setCtrl(false);
+      setHeld((h) => (h.ctrl ? { ...h, ctrl: false } : h));
+      // ctrl then shift is caps lock; ctrl is let go either way.
+      if (ctrlOn) setCaps((v) => !v);
+      else setShift((v) => !v);
       return;
     }
     // Shift, not caps lock: with caps on, + still types +.
