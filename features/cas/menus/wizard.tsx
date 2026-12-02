@@ -188,7 +188,7 @@ export function WizardDialog({
           <div
             ref={setFields}
             data-scroll
-            className="relative grid min-h-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto px-[2cqw] py-[0.4cqw] scrollbar-none"
+            className="relative grid min-h-0 flex-1 grid-cols-[auto_minmax(min(max-content,100%),1fr)] items-center gap-x-[2cqw] gap-y-[1.8cqw] overflow-y-auto px-[2cqw] py-[0.4cqw] scrollbar-none"
           >
             {state.wizard.fields.map((f, i) =>
               f.check ? (

@@ -77,6 +77,9 @@
 
 ### Fixed
 
+- A **dialog dropdown** no longer clips its selected text ("Approximate" lost its last
+  letters): the field is never narrower than the text it holds, so it widens to fit the
+  longest option (`menus/wizard.tsx`, `finance/finance-solver.tsx`).
 - The **Rail** theme puts the header in a column of its own beside the calculator instead
   of a fixed strip over the keypad, so nothing overlaps and the page stays inside the
   window; every header control shares the rail's width, so a long profile name truncates
