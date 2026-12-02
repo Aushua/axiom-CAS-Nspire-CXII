@@ -96,7 +96,9 @@ function useSizes(open: boolean) {
   return sizes;
 }
 
-const mb = (bytes: number) => `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+/** A size as a person reads it: bytes, KB or MB (an add-on is usually well under 1 MB). */
+const sizeText = (bytes: number) =>
+  bytes < 1000 ? `${bytes} B` : bytes < 1e6 ? `${(bytes / 1000).toFixed(bytes < 1e4 ? 1 : 0)} KB` : `${(bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
 const matches = (a: AddonEntry, q: string) =>
   [a.name, a.tagline, a.author, CATEGORIES[a.category].name, a.about, ...a.features.map((f) => `${f.title} ${f.body}`)].some((t) => t.toLowerCase().includes(q));
 
@@ -508,7 +510,7 @@ function Detail({ a, size, liked, onLike, ...shared }: Shared & { a: AddonEntry;
       <dl className="m-0 grid grid-cols-2 gap-y-3 border-y border-border py-4 sm:grid-cols-[repeat(auto-fit,minmax(0,1fr))] sm:[&>*+*]:border-l sm:[&>*+*]:border-border">
         <Fact label="Developer">{a.author}</Fact>
         <Fact label="Category">{CATEGORIES[a.category].name}</Fact>
-        <Fact label="Size">{size !== undefined ? mb(size) : "—"}</Fact>
+        <Fact label="Size">{size !== undefined ? sizeText(size) : "—"}</Fact>
         {a.stats?.installs !== undefined && (
           <Fact label="Installs">
             <NumberTicker value={a.stats.installs} locale startOnView={false} />
@@ -572,7 +574,7 @@ function Detail({ a, size, liked, onLike, ...shared }: Shared & { a: AddonEntry;
           <ShieldCheck size={18} aria-hidden className="text-emerald-400" /> Good to know
         </h3>
         <ul className="grid list-disc gap-1 pl-5 text-sm text-muted-foreground">
-          <li>Downloads {size !== undefined ? `${mb(size)} ` : ""}only when you install it, then works offline like the rest of Axiom.</li>
+          <li>Downloads {size !== undefined ? `${sizeText(size)} ` : ""}only when you install it, then works offline like the rest of Axiom.</li>
           {a.hosts?.map((h) => <li key={h}>Talks to: {h}.</li>)}
           {!network && <li>Never uses the internet: everything happens on this computer.</li>}
           {a.data.what && <li>Keeps {a.data.what} in this browser only.</li>}
@@ -611,7 +613,7 @@ function PacksWarning({ open, size, onCancel, onAccept }: { open: boolean; size?
               <li>Packs can't use the internet or open your documents. If one asks for your password or personal details, it isn't safe: remove it.</li>
               <li>Packs are switched off in Press-to-Test, and they aren't allowed in exams.</li>
             </ul>
-            <p className="text-xs">Turning Packs on downloads {size !== undefined ? `${mb(size)} ` : ""}to run them. You can turn it off again at any time.</p>
+            <p className="text-xs">Turning Packs on downloads {size !== undefined ? `${sizeText(size)} ` : ""}to run them. You can turn it off again at any time.</p>
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" onClick={onCancel} data-cuelume-close>

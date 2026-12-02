@@ -23,6 +23,11 @@ export type PressToTest = {
   noPython: boolean;
   /** Not on the handheld, which has no assistant: Axiom's AI chat and WebMCP tools. */
   noAssistant: boolean;
+  /**
+   * A quiz's own test: the quiz ends it, and it isn't offered a way out
+   * (menus/doc-menus.ts). Its documents are kept when it ends, not deleted.
+   */
+  quiz?: string;
 };
 
 const KEY = "axiom.ptt";
@@ -66,6 +71,11 @@ export function parsePtt(built: string, now = Date.now()): PressToTest {
   const p: PressToTest = { since: now, angle: angle === "Degree" ? "deg" : "rad", noIsPrime: false, noVectors: false, no3d: false, noPython: false, noAssistant: false };
   PTT_OPTIONS.forEach((o, i) => (p[o.key] = checks[i] === "Yes"));
   return p;
+}
+
+/** A quiz's locked test: it ends with the quiz, not from a menu, and keeps what was made during it. */
+export function quizTest(quiz: string, now = Date.now()): PressToTest {
+  return { since: now, angle: "rad", noIsPrime: false, noVectors: false, no3d: false, noPython: true, noAssistant: true, quiz };
 }
 
 /** Commands the calculator refuses during the test. */

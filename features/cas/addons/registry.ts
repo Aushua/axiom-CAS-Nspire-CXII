@@ -53,6 +53,7 @@ import {
   Target,
   Undo2,
   Usb,
+  Users,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -254,22 +255,26 @@ export const ADDONS: AddonEntry[] = [
     name: "Teacher Kit",
     author: "Axiom",
     category: "teaching",
-    tagline: "Write a quiz once, then print it and mark it",
+    tagline: "Write a quiz, send it, and mark what comes back",
     about:
-      "Write the questions and their answers once. **Print the quiz or its answer key**, then **mark** a student's answers against that key, one question at a time.\n\nMarking uses the engine, so *equivalent* answers are right, and the quiz and the answers you're marking stay in this browser.",
+      "Write the questions once: a **choice**, **true/false**, an **answer** the engine compares, or **working** read from the student's calculator. Print the quiz and its key, or send an online quiz as a link.\n\nA student answers in a bar over their calculator and sends back one short code; paste those in and the choices and equivalent answers are marked at once, with the working there to read.",
     features: [
-      { icon: ClipboardCheck, title: "Mark question by question", body: "Type each of a student's answers beside its question. Right and wrong show on the spot, with the key for any that are missed." },
-      { icon: Printer, title: "Quiz and answer key", body: "Print either, or save them as PDFs." },
-      { icon: ShieldCheck, title: "Ready next time", body: "The quiz and the answers you're marking are kept in this browser, so closing the panel or reloading loses nothing." },
+      { icon: ClipboardCheck, title: "Online quiz", body: "A link holds the whole quiz. Students answer on the calculator; no text boxes, no server." },
+      { icon: ShieldCheck, title: "Lock the calculator", body: "Optionally Press-to-Test until they finish: their documents are put away and come back, and nothing is deleted." },
+      { icon: Printer, title: "Quiz and answer key", body: "Print either, or save them as PDFs, for a room without devices." },
+      { icon: Users, title: "Collect and mark", body: "Paste each student's code: choices and equivalent answers are marked, and the working is shown for you to mark." },
     ],
     icon: Presentation,
     tint: "from-fuchsia-400 via-purple-500 to-indigo-600",
     permissions: [
-      { p: "calculator", why: "Uses the calculator's engine to mark answers. It doesn't change your document." },
-      { p: "panel", why: "Its tools in a panel beside the calculator." },
+      { p: "calculator", why: "Uses the calculator's engine to mark an equivalent answer, and reads the result a student sends." },
+      { p: "panel", why: "Writing the quiz and collecting the codes, in a panel beside the calculator." },
+      { p: "bar", why: "A student answers a quiz link in a bar over the calculator, with no panel." },
     ],
-    data: { what: "the quiz and the answers you're marking", prefs: ["teacher", "teacherAnswers"] },
-    blocked: inTests,
+    link: "#Q=",
+    data: { what: "the quiz, the codes students send, and the quiz in progress", prefs: ["teacher", "teacherAnswers", "teacherReports", "teacherAttempts"] },
+    // Out of a normal test, in a quiz's own (the quiz runs in it).
+    blocked: (p) => !p.quiz,
     load: () => import("./teacher/addon"),
   },
   {

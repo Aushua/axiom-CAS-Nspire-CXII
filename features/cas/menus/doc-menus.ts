@@ -78,7 +78,8 @@ export const SETTINGS_MENU: Menu = [
   off("Network..."),
   app("Restore Factory Defaults...", "factoryReset"),
   // The handheld starts Press-to-Test from a key combination as it turns on; here it's after its Settings items.
-  app(PTT ? "Exit Press-to-Test..." : "Press-to-Test...", "pressToTest"),
+  // A quiz's own test offers no way out: the quiz ends it (state/ptt.ts).
+  ...(PTT?.quiz ? [] : [app(PTT ? "Exit Press-to-Test..." : "Press-to-Test...", "pressToTest")]),
 ];
 
 /** The menu key in My Documents. */

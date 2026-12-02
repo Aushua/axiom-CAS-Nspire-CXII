@@ -46,6 +46,37 @@ export async function clearTestFiles(): Promise<void> {
   await delMany((await entries<string, FileRecord>(test)).map(([k]) => k), test);
 }
 
+/**
+ * A quiz's ending: what was made during it is kept, not deleted, by moving it
+ * into My Documents (a name already taken gets " 2"). Folders are merged where
+ * they exist; files are the only things renamed.
+ */
+export async function mergeTestFiles(): Promise<void> {
+  const test = createStore("axiom-ptt-files", "files");
+  const normal = createStore("axiom-files", "files");
+  const moved = await entries<string, FileRecord>(test);
+  if (!moved.length) return;
+  const taken = new Set((await entries<string, FileRecord>(normal)).map(([k]) => k.toLowerCase()));
+  const out: [string, FileRecord][] = [];
+  for (const [, r] of moved) {
+    let path = r.path;
+    if (r.type === "file" && taken.has(path.toLowerCase())) {
+      const folder = parentOf(path);
+      const name = nameOf(path);
+      const dot = name.lastIndexOf(".");
+      const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+      for (let n = 2; taken.has(path.toLowerCase()); n++) path = join(folder, `${stem} ${n}${ext}`);
+    }
+    if (taken.has(path.toLowerCase())) {
+      if (r.type === "folder") continue;
+    }
+    taken.add(path.toLowerCase());
+    out.push([path, { ...r, path, modified: r.modified || Date.now() }]);
+  }
+  await setMany(out, normal);
+  await delMany(moved.map(([k]) => k), test);
+}
+
 export const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const join = (folder: string, name: string) => `${folder}/${name}`;

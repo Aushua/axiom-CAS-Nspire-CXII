@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * An add-on's bar (the "bar" permission): a small floating strip at the
- * bottom centre of the window, over the page rather than on the
- * calculator's screen, for controls that should stay in view without a panel: Lessons'
+ * bottom centre of the window (or the top, for a quiz, so it never covers the
+ * calculator's entry line), over the page rather than on the calculator's
+ * screen, for controls that should stay in view without a panel: Lessons'
  * player. AddonGlow is the light round the window's edge while an add-on is
  * working the calculator, so the student can see it isn't them.
  */
@@ -11,18 +12,20 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 
-export function AddonBar({ open, label, className, children }: { open: boolean; label: string; className?: string; children: ReactNode }) {
+export function AddonBar({ open, label, className, position = "bottom", children }: { open: boolean; label: string; className?: string; position?: "top" | "bottom"; children: ReactNode }) {
+  const top = position === "top";
   return createPortal(
     <AnimatePresence>
       {open && (
         <motion.section
           role="region"
           aria-label={label}
-          initial={{ opacity: 0, y: 16, scale: 0.97 }}
+          initial={{ opacity: 0, y: top ? -16 : 16, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1, transition: { type: "spring", duration: 0.4, bounce: 0.2 } }}
-          exit={{ opacity: 0, y: 12, scale: 0.98, transition: { duration: 0.15 } }}
+          exit={{ opacity: 0, y: top ? -12 : 12, scale: 0.98, transition: { duration: 0.15 } }}
           className={cn(
-            "dark fixed bottom-3 left-1/2 z-50 w-[min(560px,calc(100vw-24px))] -translate-x-1/2 rounded-2xl border border-white/[0.08] bg-[#141414]/95 font-sans text-foreground shadow-2xl shadow-black/40 backdrop-blur-xl",
+            "dark fixed left-1/2 z-50 w-[min(560px,calc(100vw-24px))] -translate-x-1/2 rounded-2xl border border-white/[0.08] bg-[#141414]/95 font-sans text-foreground shadow-2xl shadow-black/40 backdrop-blur-xl",
+            top ? "top-3" : "bottom-3",
             className,
           )}
         >

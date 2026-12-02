@@ -325,9 +325,14 @@ export interface SelectTriggerProps {
   /** Classes merged onto the trigger button. */
   className?: string;
   children: ReactNode;
+  /**
+   * Axiom: an accessible name where the value alone doesn't say what the
+   * select is for (a quiz's kind, one per question).
+   */
+  ariaLabel?: string;
 }
 
-export function SelectTrigger({ className, children }: SelectTriggerProps) {
+export function SelectTrigger({ className, children, ariaLabel }: SelectTriggerProps) {
   const ctx = useSelectContext("SelectTrigger");
   const isTop = ctx.placement === "top";
   // The edge facing the panel flattens while the panel is attached to it and
@@ -346,6 +351,7 @@ export function SelectTrigger({ className, children }: SelectTriggerProps) {
       type="button"
       id={ctx.triggerId}
       disabled={ctx.disabled}
+      aria-label={ariaLabel}
       aria-haspopup="listbox"
       aria-expanded={ctx.open}
       aria-controls={ctx.listId}

@@ -3257,7 +3257,9 @@ export function CasApp() {
         );
       else if (action.id === "status") void showStatus();
       else if (action.id === "pressToTest") {
-        if (PTT)
+        // A quiz's test has no way out of its own: the quiz finishes it.
+        if (PTT?.quiz) toast("This test belongs to a quiz. Finish the quiz to end it.");
+        else if (PTT)
           setConfirm({
             title: "Exit Press-to-Test",
             lines: ["End the test? Everything made during it is deleted, and your own documents come back."],

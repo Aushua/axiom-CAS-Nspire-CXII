@@ -43,9 +43,13 @@
 - **[Lessons](#addon:lessons)** records the keys a page takes, tidies them into steps
   and shares them as a `#L=` link that plays back key by key, the menu picks spelled out
   in a caption.
-- **[Teacher Kit](#addon:teacher)** writes a quiz and its answer key once, prints the
-  handout or the key, and marks a student's answers beside their questions; the quiz and
-  the answers being marked are kept in this browser, so a reload loses neither.
+- **[Teacher Kit](#addon:teacher)** writes a quiz once — choices, true/false, an
+  answer the engine compares, or working from the calculator — prints it or its key, and
+  sends an **online quiz** as a `#Q=` link. A student answers in a bar over the
+  calculator and sends back a short code; pasting codes under **Collect** marks the
+  choices and equivalent answers, with the working there to read. A link can lock the
+  calculator in Press-to-Test until the quiz is finished, and ending it keeps whatever was
+  made during it.
 - **Lists & Spreadsheet** fills a formula down a selected block in one go:
 
 :::keys Ctrl+Shift+↓
@@ -80,6 +84,8 @@
 
 ### Fixed
 
+- An add-on's **size** in the store reads in B or KB when it's under 1 MB, instead of
+  always "0.0 MB" (`addons/addons-panel.tsx`).
 - A **link that opens in an add-on** (a Lessons lesson, say) now says so in a banner
   across the top and opens that add-on's page in Add-ons by itself, instead of a
   notification that appeared twice; installing it closes the store and starts the link
