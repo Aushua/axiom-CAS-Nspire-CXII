@@ -70,6 +70,10 @@
 
 ### Fixed
 
+- The **keypad** shows the keyboard's modifiers: holding ctrl lights `ctrl` (and ctrl then
+  a keypad key does its ctrl function, as the keypad's own ctrl does), holding Shift
+  lights `shift` and shifts the next keypad key, and holding Delete or Backspace lights
+  `del` (`keypad/keypad.tsx`).
 - A long dialog (Document Settings, Finance Solver) keeps a gap between its fields and
   the scrollbar, and no dialog casts an offset shadow any more: a plain rule round the
   box, as on the handheld (`menus/scroll.tsx`, `menus/wizard.tsx`,

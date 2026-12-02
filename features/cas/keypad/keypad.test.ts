@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The keypad's letter block in both of Handheld Setup's layouts.
 import { describe, expect, it } from "vitest";
-import { letterRows } from "./keypad";
+import { letterRows, heldKey } from "./keypad";
 
 describe("letterRows", () => {
   for (const layout of ["ABC", "QWERTY"] as const) {
@@ -33,5 +33,20 @@ describe("letterRows", () => {
 
   it("QWERTY starts with the keyboard's top row", () => {
     expect(letterRows("QWERTY").rows[0]!.map((s) => s!.label).join("")).toBe("qwertyuiop");
+  });
+});
+
+describe("heldKey", () => {
+  it("lights ctrl for Control and Meta, shift for Shift, del for both delete keys", () => {
+    expect(heldKey("Control")).toBe("ctrl");
+    expect(heldKey("Meta")).toBe("ctrl");
+    expect(heldKey("Shift")).toBe("shift");
+    expect(heldKey("Delete")).toBe("del");
+    expect(heldKey("Backspace")).toBe("del");
+  });
+
+  it("lights nothing for the other keys", () => {
+    expect(heldKey("a")).toBeNull();
+    expect(heldKey("Alt")).toBeNull();
   });
 });

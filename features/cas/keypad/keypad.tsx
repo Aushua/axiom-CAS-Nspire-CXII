@@ -2,7 +2,7 @@
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 "use client";
 
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/shared/lib/utils";
 import type { Key } from "../keys";
 import { constantsPanel, punctuationPanel, relationsPanel, trigPanel, type Panel } from "../menus/panels";
@@ -119,6 +119,14 @@ const spoken = (s: Spec) => {
 };
 
 const typed = (s: string): Key[] => [...s].map((c) => ({ k: "char", c }));
+
+/** The keypad key a keyboard key holds down, if any: ctrl, shift and the delete keys light their keypad keys. */
+export function heldKey(key: string): "ctrl" | "shift" | "del" | null {
+  if (key === "Control" || key === "Meta") return "ctrl";
+  if (key === "Shift") return "shift";
+  if (key === "Delete" || key === "Backspace") return "del";
+  return null;
+}
 const stacked = (top: string, below: string) => (
   <span className="flex flex-col items-center leading-none">
     {top}
@@ -151,7 +159,7 @@ const MODS: (Spec | null)[] = [
   key("⇧ shift", "shift", "shift", { alt: "CAPS" }),
   null,
   key("var", "var", { k: "vars" }, { ctrl: { k: "text", text: "→" }, alt: "sto →", kbd: "store is typed ->" }),
-  key(stacked("del", "←"), "del", { k: "backspace" }, { ctrl: { k: "clear" }, alt: "clear", kbd: "Backspace" }),
+  key(stacked("del", "←"), "del", { k: "backspace" }, { ctrl: { k: "clear" }, alt: "clear", kbd: "Backspace or Delete" }),
 ];
 
 /** Main grid rows: a pair of function keys, three keys, then a pair (or enter). */
@@ -289,7 +297,29 @@ export function Keypad({
   const [ctrl, setCtrl] = useState(false);
   const [shift, setShift] = useState(false);
   const [caps, setCaps] = useState(false);
+  /** The keyboard's Ctrl, Shift and Delete, while they're held: they light their keypad keys, and Ctrl and Shift do their job on the next one. */
+  const [held, setHeld] = useState({ ctrl: false, shift: false, del: false });
+  const ctrlOn = ctrl || held.ctrl;
+  const shiftOn = shift || held.shift;
   const alpha = letterRows(layout);
+
+  useEffect(() => {
+    const hold = (e: KeyboardEvent, down: boolean) => {
+      const k = heldKey(e.key);
+      if (k) setHeld((h) => (h[k] === down ? h : { ...h, [k]: down }));
+    };
+    const down = (e: KeyboardEvent) => hold(e, true);
+    const up = (e: KeyboardEvent) => hold(e, false);
+    const clear = () => setHeld({ ctrl: false, shift: false, del: false });
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", clear);
+    };
+  }, []);
 
   const press = (s: Spec) => {
     if (s.act === "ctrl") {
@@ -297,24 +327,24 @@ export function Keypad({
       return;
     }
     if (s.act === "shift") {
-      if (ctrl) {
+      if (ctrlOn) {
         setCaps((v) => !v);
         setCtrl(false);
       } else setShift((v) => !v);
       return;
     }
     // Shift, not caps lock: with caps on, + still types +.
-    const act = ctrl && s.ctrl !== undefined ? s.ctrl : shift && s.shift !== undefined ? s.shift : s.act;
+    const act = ctrlOn && s.ctrl !== undefined ? s.ctrl : shiftOn && s.shift !== undefined ? s.shift : s.act;
     setCtrl(false);
     setShift(false);
     if (act === null || act === "ctrl" || act === "shift") return;
     if ("panel" in act) onPanel(act.panel);
     else if ("open" in act) onOpen(act);
     else if (Array.isArray(act)) onKeys(act);
-    else if (s.letter && act.k === "char" && shift !== caps) onKey({ k: "char", c: act.c.toUpperCase() });
+    else if (s.letter && act.k === "char" && shiftOn !== caps) onKey({ k: "char", c: act.c.toUpperCase() });
     else onKey(act);
   };
-  const isOn = (s: Spec) => (s.act === "ctrl" && ctrl) || (s.act === "shift" && (shift || caps));
+  const isOn = (s: Spec) => (s.act === "ctrl" && ctrlOn) || (s.act === "shift" && (shiftOn || caps)) || (s.label === "del" && held.del);
   const k = (s: Spec, className?: string) => <KeyButton spec={s} onPress={press} on={isOn(s)} className={className} />;
   const cell = (s: Spec, className?: string) => (
     <Cell key={s.label} alt={s.alt}>
@@ -331,7 +361,7 @@ export function Keypad({
       {/* Touchpad, with esc, scratchpad and tab on the left and on, doc and menu on the right. */}
       <div className="grid grid-cols-[17cqw_1fr_17cqw] items-center gap-x-[4cqw] px-[2cqw] pb-[3cqw] pt-[2cqw]">
         <div className="flex flex-col gap-y-[1.4cqw]">{NAV_LEFT.map((s) => cell(s))}</div>
-        <Touchpad onKey={onKey} ctrl={ctrl} clearCtrl={() => setCtrl(false)} />
+        <Touchpad onKey={onKey} ctrl={ctrlOn} clearCtrl={() => setCtrl(false)} />
         <div className="flex flex-col gap-y-[1.4cqw]">{NAV_RIGHT.map((s) => cell(s))}</div>
       </div>
 
@@ -423,8 +453,8 @@ function KeyButton({
         spec.tone === "num" && "bg-casKeyNum text-[max(4.6cqw,17px)] text-casKeyNumText",
         spec.tone === "light" && "bg-casKeyLight text-casKeyLightText",
         spec.tone === "ctrl" && "bg-casCtrl text-casCtrlText",
-        // Held for the next key: ctrl turns red, shift (and caps lock) blue.
-        on && spec.act === "ctrl" && "bg-[#e5484d] text-white",
+        // Lit for the next key: ctrl and del turn red, shift (and caps lock) blue.
+        on && spec.act !== "shift" && "bg-[#e5484d] text-white",
         on && spec.act === "shift" && "bg-casSelect text-white",
         className,
       )}
