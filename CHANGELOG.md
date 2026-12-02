@@ -94,10 +94,6 @@
 
 ### Fixed
 
-- **Split**'s keypad now starts on the same line as the screen. With no frame around
-  them it was centred against the screen, so it sat about 3.5rem below the screen's top
-  and ended that far above its bottom, which read as the keypad having slipped down
-  (`screen/themes.ts`).
 - **Dock** and **Split** now sit centred on the screen: their device has no padding of its
   own, but the page still reserved room for it, so the screen started about 2.5rem in from
   the left with that much empty space beside it — most noticeable with Handheld Setup's

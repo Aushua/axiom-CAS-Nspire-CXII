@@ -239,8 +239,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     header: `fixed inset-x-0 top-0 z-40 mb-0 border-b border-border bg-bg/85 px-4 py-2.5 backdrop-blur-xl ${CLEAR_OF_PANEL}`,
     page: "pt-16 [--cas-pad:0px]",
     // No device at all: the screen and the keys sit on the page, a workspace rather than an object.
-    // With no frame around them, the keys stand on the same line as the screen rather than floating centred.
-    body: "border-transparent bg-transparent p-0 shadow-none lg:items-start lg:gap-8 lg:p-0",
+    body: "border-transparent bg-transparent p-0 shadow-none lg:gap-8 lg:p-0",
     screen: "rounded-[10px] ring-white/20 shadow-[0_24px_70px_-30px_rgba(0,0,0,0.9)]",
     bar: "[&>div]:rounded-full [&>div]:border [&>div]:border-white/10 [&>div]:bg-white/[0.04] [&>div]:px-3 [&>div]:py-2",
   },
