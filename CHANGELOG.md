@@ -43,13 +43,15 @@
 - **[Lessons](#addon:lessons)** records the keys a page takes, tidies them into steps
   and shares them as a `#L=` link that plays back key by key, the menu picks spelled out
   in a caption.
-- **[Teacher Kit](#addon:teacher)** writes a quiz once — choices, true/false, an
-  answer the engine compares, or working from the calculator — prints it or its key, and
-  sends an **online quiz** as a `#Q=` link. A student answers in a bar over the
-  calculator and sends back a short code; pasting codes under **Collect** marks the
-  choices and equivalent answers, with the working there to read. A link can lock the
-  calculator in Press-to-Test until the quiz is finished, and ending it keeps whatever was
-  made during it.
+- **[Teacher Kit](#addon:teacher)** writes a quiz once — choices, true/false, a short
+  **answer** typed in its box or taken from the calculator, or **working** from any page —
+  prints it or its key, and sends an **online quiz** as a full `#Q=` link. A student
+  answers in a bar they can drag anywhere (at the bottom by default): maths answers are
+  compared, prose and working are marked by the teacher, and a question can require
+  working, sent as several lines from one page or the whole document. Pasting codes under
+  **Collect** marks the automatic ones and shows an amber **to mark** badge for the rest,
+  with every line there to read. A link can lock the calculator in Press-to-Test until the
+  quiz is finished, and ending it keeps whatever was made during it.
 - **Lists & Spreadsheet** fills a formula down a selected block in one go:
 
 :::keys Ctrl+Shift+↓
@@ -74,6 +76,10 @@
 
 ### Changed
 
+- **Printed quizzes and worksheets** read like a test paper: a title, a name line,
+  numbered questions, indented options and an answer rule under each short answer. The
+  page has no margin of its own, so the browser prints no date, address or page numbers
+  on it, and the content carries its own margin (`addons/kit/files.ts`).
 - The **keypad** is drawn by Axiom now rather than borrowed from the handheld's artwork,
   and the ABC and QWERTY layouts are the same keys in the same places.
 - **Undo** stops at an evaluated line, as the handheld's does: what it defined is already

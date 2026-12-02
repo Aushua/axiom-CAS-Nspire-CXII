@@ -13,6 +13,7 @@
  */
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
 import { fromBase64Url, toBase64Url } from "../../files/share";
+import { read, splitValues } from "../kit/check";
 
 export type Kind = "choice" | "bool" | "answer" | "work";
 export type Item = {
@@ -25,6 +26,8 @@ export type Item = {
   a?: string;
   /** A choice's or true/false answer. */
   correct?: number;
+  /** An answer question that must come with working. */
+  working?: boolean;
 };
 export type Quiz = {
   title: string;
@@ -36,7 +39,8 @@ export type Quiz = {
   /** Lock the calculator in Press-to-Test until the quiz is finished. */
   lock?: boolean;
 };
-export type Work = { i: string; o: string };
+/** A line of working: a calculator entry (input and output), or a page's content (p). */
+export type Work = { i: string; o: string; p?: true };
 export type Answer = { id: number; v: string; work?: Work[] };
 export type Report = { fp: string; name: string; answers: Answer[] };
 
@@ -47,7 +51,7 @@ const KINDS: Kind[] = ["choice", "bool", "answer", "work"];
 const MAX_ITEMS = 100;
 const MAX_TEXT = 4000;
 const MAX_OPTIONS = 26;
-const MAX_WORK = 40;
+const MAX_WORK = 80;
 
 /**
  * Deflate's preset dictionary: what a quiz keeps saying, so it costs a few
@@ -60,13 +64,13 @@ const DICT = strToU8(
 
 /** A quiz's identity: its title and questions, not its settings, so a time limit can change after sending. */
 export function fingerprint(q: Quiz): string {
-  const s = JSON.stringify([q.title, q.items.map((i) => [i.id, i.kind, i.q, i.options ?? [], i.a ?? "", i.correct ?? -1])]);
+  const s = JSON.stringify([q.title, q.items.map((i) => [i.id, i.kind, i.q, i.options ?? [], i.a ?? "", i.correct ?? -1, i.working ? 1 : 0])]);
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);
 }
 
-const packQuiz = (q: Quiz) => [1, q.title, q.limit ?? 0, q.lock ? 1 : 0, q.items.map((i) => [i.id, KINDS.indexOf(i.kind), i.q, i.options ?? 0, i.a ?? "", i.correct ?? -1])];
+const packQuiz = (q: Quiz) => [1, q.title, q.limit ?? 0, q.lock ? 1 : 0, q.items.map((i) => [i.id, KINDS.indexOf(i.kind), i.q, i.options ?? 0, i.a ?? "", i.correct ?? -1, i.working ? 1 : 0])];
 
 /** The fragment for a quiz: #Q=<packed JSON deflated, base64url>. */
 export function quizLink(q: Quiz): string {
@@ -90,8 +94,8 @@ export function readQuizLink(hash: string): Quiz | null {
     const lock = rawLock === 1;
     const items: Item[] = [];
     for (const raw of rawItems as unknown[]) {
-      if (!Array.isArray(raw) || raw.length !== 6) return null;
-      const [id, kind, q, options, a, correct] = raw;
+      if (!Array.isArray(raw) || (raw.length !== 6 && raw.length !== 7)) return null;
+      const [id, kind, q, options, a, correct, working] = raw;
       if (!int(id, 0, 1e9) || !int(kind, 0, KINDS.length - 1) || !str(q, MAX_TEXT) || !str(a, 2000) || !int(correct, -1, MAX_OPTIONS - 1)) return null;
       if (options !== 0 && (!Array.isArray(options) || options.length > MAX_OPTIONS || !options.every((o) => str(o, 200)))) return null;
       const k = KINDS[kind]!;
@@ -102,6 +106,7 @@ export function readQuizLink(hash: string): Quiz | null {
         ...(k === "choice" && Array.isArray(options) ? { options } : {}),
         ...(k === "answer" ? { a } : {}),
         ...(k === "choice" || k === "bool" ? { correct: Math.max(0, correct) } : {}),
+        ...(k === "answer" && working === 1 ? { working: true } : {}),
       });
     }
     return { title, items, ...(limit ? { limit } : {}), ...(lock ? { lock } : {}) };
@@ -128,12 +133,13 @@ export function migrateQuiz(raw: unknown): Quiz {
         ...(typeof i.a === "string" ? { a: i.a } : {}),
         ...(Array.isArray(i.options) ? { options: i.options.map(String) } : {}),
         ...(typeof i.correct === "number" ? { correct: i.correct } : {}),
+        ...(i.working ? { working: true } : {}),
       };
     }),
   };
 }
 
-const packReport = (r: Report) => [1, r.fp, r.name, r.answers.map((a) => [a.id, a.v, a.work ? a.work.map((w) => [w.i, w.o]) : 0])];
+const packReport = (r: Report) => [1, r.fp, r.name, r.answers.map((a) => [a.id, a.v, a.work ? a.work.map((w) => [w.i, w.o, w.p ? 1 : 0]) : 0])];
 
 /** A student's answers as one code for the teacher to paste in. */
 export function encodeReport(r: Report): string {
@@ -160,8 +166,8 @@ export function readReport(code: string): Report | null {
       const w: Work[] = [];
       if (Array.isArray(work))
         for (const e of work) {
-          if (!Array.isArray(e) || e.length !== 2 || !str(e[0], MAX_TEXT) || !str(e[1], MAX_TEXT)) return null;
-          w.push({ i: e[0], o: e[1] });
+          if (!Array.isArray(e) || (e.length !== 2 && e.length !== 3) || !str(e[0], MAX_TEXT) || !str(e[1], MAX_TEXT)) return null;
+          w.push({ i: e[0], o: e[1], ...(e[2] === 1 ? { p: true as const } : {}) });
         }
       answers.push({ id, v: value, ...(w.length ? { work: w } : {}) });
     }
@@ -173,3 +179,19 @@ export function readReport(code: string): Report | null {
 
 /** A choice's or true/false answer, as the student picked it. */
 export const optionText = (i: Item, n: number | undefined) => (i.kind === "bool" ? ["True", "False"][n ?? -1] ?? "—" : i.options?.[n ?? -1] ?? "—");
+
+/**
+ * An answer the engine can compare: every value parses as maths and has a
+ * digit or an operator, so "4", "2,3" and "x=2 or x=3" do, and prose ("the
+ * answer is four") doesn't — that is the teacher's to mark. A word longer than
+ * one letter has to be a name the calculator knows, or "because 2+2" would
+ * read as a product.
+ */
+const NAMES = /^(sin|cos|tan|csc|sec|cot|asin|acos|atan|sinh|cosh|tanh|ln|log|log10|sqrt|abs|exp|floor|ceil|round|sign|min|max|mod|gcd|lcm|ncr|npr|solve|zeros|factor|expand|approx|deg|rad|pi|e)$/i;
+export function isMathsAnswer(text: string): boolean {
+  const parts = splitValues(text);
+  if (!parts.length) return false;
+  const words = parts.flatMap((p) => p.match(/[a-zA-Z]+/g) ?? []);
+  if (words.some((w) => w.length > 1 && !NAMES.test(w))) return false;
+  return parts.every((p) => read(p) !== null && /[0-9=+\-*/^<>()[\],.]/.test(p));
+}

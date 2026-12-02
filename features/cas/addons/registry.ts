@@ -259,7 +259,7 @@ export const ADDONS: AddonEntry[] = [
     about:
       "Write the questions once: a **choice**, **true/false**, an **answer** the engine compares, or **working** read from the student's calculator. Print the quiz and its key, or send an online quiz as a link.\n\nA student answers in a bar over their calculator and sends back one short code; paste those in and the choices and equivalent answers are marked at once, with the working there to read.",
     features: [
-      { icon: ClipboardCheck, title: "Online quiz", body: "A link holds the whole quiz. Students answer on the calculator; no text boxes, no server." },
+      { icon: ClipboardCheck, title: "Online quiz", body: "A link holds the whole quiz. Choices are tapped, answers typed or taken from the calculator; no server." },
       { icon: ShieldCheck, title: "Lock the calculator", body: "Optionally Press-to-Test until they finish: their documents are put away and come back, and nothing is deleted." },
       { icon: Printer, title: "Quiz and answer key", body: "Print either, or save them as PDFs, for a room without devices." },
       { icon: Users, title: "Collect and mark", body: "Paste each student's code: choices and equivalent answers are marked, and the working is shown for you to mark." },

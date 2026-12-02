@@ -12,11 +12,11 @@
  * codes stay in this browser.
  */
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, ClipboardCheck, Plus, Presentation, Printer, ShieldCheck, Sparkles, Users, X } from "lucide-react";
+import { Check, ChevronDown, ClipboardCheck, Loader2, Plus, Presentation, Printer, ShieldCheck, Sparkles, Users, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { appHref } from "@/src/route";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
 import { Button } from "@/components/motion/button/base";
-import { StatefulButton, type ButtonState } from "@/components/motion/button/stateful";
 import { Card } from "@/components/motion/card";
 import { CopyButton } from "@/components/motion/copy-button";
 import { DeleteButton } from "@/components/motion/delete-button";
@@ -33,17 +33,18 @@ import { sameAnswer } from "../kit/check";
 import { escapeHtml, printHtml } from "../kit/files";
 import { LinearMath, mathmlOf } from "../kit/math";
 import { AddonPanel } from "../kit/panel";
-import { fingerprint, migrateQuiz, optionText, quizLink, readReport, type Item, type Kind, type Quiz, type Report } from "./quiz";
+import { fingerprint, isMathsAnswer, migrateQuiz, optionText, quizLink, readReport, type Item, type Kind, type Quiz, type Report, type Work } from "./quiz";
 import { StudentQuiz } from "./student";
 
 const TINT = "from-fuchsia-400 via-purple-500 to-indigo-600";
 const START: Quiz = { title: "Quiz", items: [{ id: 1, kind: "answer", q: "", a: "" }] };
 const KINDS: { kind: Kind; label: string; hint: string }[] = [
-  { kind: "answer", label: "Answer", hint: "The engine marks an equivalent answer right." },
+  { kind: "answer", label: "Answer", hint: "Typed or from the calculator. The engine marks maths that means the same; anything else is yours to mark." },
   { kind: "choice", label: "Multiple choice", hint: "Pick one of up to six options." },
   { kind: "bool", label: "True / false", hint: "Two buttons, one right." },
-  { kind: "work", label: "Working", hint: "The student sends their calculator steps; you mark them." },
+  { kind: "work", label: "Working", hint: "The student sends their lines from any page; you mark them." },
 ];
+
 
 type Student = { code: string; report: Report; auto: Record<number, boolean>; manual: Record<number, boolean> };
 
@@ -63,11 +64,12 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
   const [limitText, setLimitText] = useState(() => String(migrateQuiz(pref<Quiz>("teacher", START)).limit ?? ""));
   const [students, setStudentsState] = useState<Student[]>(() => pref<Student[]>("teacherReports", []));
   const [paste, setPaste] = useState("");
-  const [adding, setAdding] = useState<ButtonState>("idle");
+  const [adding, setAdding] = useState<"idle" | "loading" | "success">("idle");
   const [expanded, setExpanded] = useState<string | null>(null);
   const items = quiz.items.filter((i) => i.q.trim() || i.a?.trim() || i.options?.some((o) => o.trim()));
   const fp = fingerprint(quiz);
-  const link = useMemo(() => quizLink(quiz), [quiz]);
+  const fragment = useMemo(() => quizLink(quiz), [quiz]);
+  const url = `${location.origin}${appHref(location.pathname)}${fragment}`;
 
   const setQuiz = (q: Quiz) => {
     setQuizState(q);
@@ -106,16 +108,19 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
     const list = quiz.items
       .map((i) => {
         const options = i.kind === "choice" || i.kind === "bool" ? (i.kind === "bool" ? ["True", "False"] : (i.options ?? [])).filter((o) => o.trim()) : [];
-        const body = `<div>${escapeHtml(i.q)}</div>`;
+        const body = `<div class="q">${escapeHtml(i.q)}</div>`;
         const choice = options.length ? `<ol type="A" class="opts">${options.map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ol>` : "";
-        const space = i.kind === "answer" || i.kind === "work" ? '<span class="blank"></span>' : "";
+        const space = !withAnswers && (i.kind === "answer" || i.kind === "work") ? '<span class="blank"></span>' : "";
         const key = withAnswers
           ? `<div class="answer">${i.kind === "answer" ? `Answer: ${i.a ? mathmlOf(i.a) : "—"}` : i.kind === "work" ? "Mark the working" : `Answer: ${String.fromCharCode(65 + (i.correct ?? 0))}`}</div>`
           : "";
         return `<li>${body}${choice}${space}${key}</li>`;
       })
       .join("");
-    printHtml(`${quiz.title}${withAnswers ? " (answers)" : ""}`, `<h1>${escapeHtml(quiz.title)}${withAnswers ? " — answers" : ""}</h1><div class="meta">${withAnswers ? "Answer key" : "Name: ______________________"}</div><ol>${list}</ol>`);
+    printHtml(
+      `${quiz.title}${withAnswers ? " (answers)" : ""}`,
+      `<h1>${escapeHtml(quiz.title)}${withAnswers ? " — answers" : ""}</h1><div class="meta">${withAnswers ? "Answer key" : 'Name: <span class="name"></span>'}</div><ol class="quiz">${list}</ol>`,
+    );
   };
 
   const addStudent = async () => {
@@ -138,7 +143,9 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
       const given = report.answers.find((a) => a.id === item.id);
       if (!given) continue;
       if (item.kind === "choice" || item.kind === "bool") auto[item.id] = Number(given.v) === item.correct;
-      else if (item.kind === "answer" && given.v.trim() && item.a?.trim()) {
+      // Maths that means the same is marked here; anything typed as prose is
+      // left for the teacher, with a badge saying so.
+      else if (item.kind === "answer" && given.v.trim() && item.a?.trim() && isMathsAnswer(given.v) && isMathsAnswer(item.a)) {
         if (!h || h.snapshot().engine !== "ready") {
           cue("error");
           toast("The calculator's engine is still starting. Try again in a moment.");
@@ -157,8 +164,17 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
     if (report.fp !== fp) toast("This code is from a different version of the quiz. It's marked against the first questions that still match.");
   };
 
-  const scoreOf = (s: Student) => quiz.items.filter((i) => (i.kind === "work" ? s.manual[i.id] : s.auto[i.id])).length;
-  const markWork = (code: string, id: number, ok: boolean) => {
+  const scoreOf = (s: Student) => quiz.items.filter((i) => s.manual[i.id] ?? s.auto[i.id] ?? false).length;
+  /** How many of a student's answers only a person can decide. */
+  const needsManual = (s: Student) =>
+    quiz.items.reduce((n, i) => {
+      const a = s.report.answers.find((x) => x.id === i.id);
+      if (!a || s.manual[i.id] !== undefined) return n;
+      if (i.kind === "answer") return a.v.trim() && s.auto[i.id] === undefined ? n + 1 : n;
+      if (i.kind === "work") return a.work?.length ? n + 1 : n;
+      return n;
+    }, 0);
+  const mark = (code: string, id: number, ok: boolean) => {
     setStudents(students.map((s) => (s.code === code ? { ...s, manual: { ...s.manual, [id]: ok } } : s)));
     cue("toggle", { direction: ok ? "forward" : "back" });
   };
@@ -282,9 +298,16 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                         <LinearMath text={i.a} />
                       </div>
                     )}
+                    <div className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] px-2 py-1.5">
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium">Needs working</p>
+                        <p className="text-[10px] leading-relaxed text-muted-foreground">The answer must come with the lines they worked it in.</p>
+                      </div>
+                      <Switch checked={Boolean(i.working)} onCheckedChange={(v) => (cue("toggle", { direction: v ? "forward" : "back" }), edit(i.id, { working: v }))} ariaLabel={`Question ${n + 1} needs working`} />
+                    </div>
                   </>
                 )}
-                {i.kind === "work" && <p className="text-xs leading-relaxed text-muted-foreground">No key: the student sends their calculator steps, and you mark the working under Collect.</p>}
+                {i.kind === "work" && <p className="text-xs leading-relaxed text-muted-foreground">No key: the student sends their lines from any page, and you mark the working under Collect.</p>}
               </Card>
             ))}
             <Button variant="outline" size="sm" className="justify-self-start rounded-full" onClick={addItem}>
@@ -320,9 +343,9 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                       <Switch checked={Boolean(quiz.lock)} onCheckedChange={(v) => (cue("toggle", { direction: v ? "forward" : "back" }), setQuiz({ ...quiz, lock: v }))} ariaLabel="Lock the calculator" />
                     </div>
                     <div className="grid gap-1.5">
-                      <code className="max-h-16 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[10px] leading-relaxed break-all text-muted-foreground">{link}</code>
+                      <code className="max-h-16 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[10px] leading-relaxed break-all text-muted-foreground">{url}</code>
                       <div className="flex flex-wrap items-center gap-2">
-                        <CopyButton value={() => link} showLabel disabled={!items.length} labels={{ copy: "Copy quiz link" }} onCopy={() => cue("success", { emphasis: "subtle" })} />
+                        <CopyButton value={() => url} showLabel disabled={!items.length} labels={{ copy: "Copy quiz link" }} onCopy={() => cue("success", { emphasis: "subtle" })} />
                         <span className="text-[11px] text-muted-foreground">Students need Teacher Kit: opening the link offers it.</span>
                       </div>
                     </div>
@@ -333,12 +356,13 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
           </>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">Paste the code a student sends. Choices and equivalent answers are marked here; working is shown for you to mark.</p>
+            <p className="text-sm text-muted-foreground">Paste the code a student sends. Choices and maths answers are marked here; anything typed as prose, and all working, is yours to mark.</p>
             <Input aria-label="Student's code" placeholder="A1.…" value={paste} onChange={setPaste} spellCheck={false} className="font-mono text-xs" />
             <div className="flex flex-wrap items-center gap-2">
-              <StatefulButton variant="primary" size="md" className="rounded-full" state={adding} loadingText="Marking" successText="Added" disabled={!paste.trim() || !items.length} onClick={() => void addStudent()}>
-                <ClipboardCheck size={15} aria-hidden /> Add student
-              </StatefulButton>
+              <Button variant="primary" size="md" className="rounded-full" disabled={!paste.trim() || !items.length || adding === "loading"} onClick={() => void addStudent()}>
+                {adding === "loading" ? <Loader2 size={15} className="animate-spin" aria-hidden /> : adding === "success" ? <Check size={15} aria-hidden /> : <ClipboardCheck size={15} aria-hidden />}
+                {adding === "loading" ? "Marking" : adding === "success" ? "Added" : "Add student"}
+              </Button>
               {students.length > 0 && (
                 <CopyButton
                   value={() => students.map((s) => `${s.report.name},${scoreOf(s)},${quiz.items.length}`).join("\n")}
@@ -354,12 +378,14 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                   const open = expanded === s.code;
                   const score = scoreOf(s);
                   const older = s.report.fp !== fp;
+                  const need = needsManual(s);
                   return (
                     <Card key={s.code} size="compact" variant="muted" className="gap-2 px-3 py-2.5">
                       <div className="flex items-center gap-2">
                         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} onClick={() => (cue(open ? "close" : "open", { emphasis: "subtle" }), setExpanded(open ? null : s.code))}>
                           <Users size={14} className="shrink-0 text-muted-foreground" aria-hidden />
                           <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.report.name || "Unnamed"}</span>
+                          {need > 0 && <AnimatedBadge size="sm" status="warning">{need} to mark</AnimatedBadge>}
                           {older && <AnimatedBadge size="sm" status="warning">Older</AnimatedBadge>}
                           <span className={cn("text-xs tabular-nums", score === quiz.items.length ? "text-emerald-300" : "text-muted-foreground")}>
                             {score}/{quiz.items.length}
@@ -382,44 +408,62 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                             <Input label="Their name" value={s.report.name} onChange={(v) => rename(s.code, v)} data-cuelume-type />
                             {quiz.items.map((i, n) => {
                               const a = s.report.answers.find((x) => x.id === i.id);
-                              const ok = i.kind === "work" ? Boolean(s.manual[i.id]) : Boolean(s.auto[i.id]);
+                              const auto = s.auto[i.id];
+                              const manual = s.manual[i.id];
+                              const pending = i.kind === "answer" ? Boolean(a?.v.trim()) && auto === undefined && manual === undefined : i.kind === "work" ? Boolean(a?.work?.length) && manual === undefined : false;
+                              const shown = manual ?? auto;
                               return (
                                 <div key={i.id} className="grid gap-1 border-t border-white/[0.06] pt-2">
                                   <div className="flex items-baseline gap-2">
                                     <span className="shrink-0 text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">Q{n + 1}</span>
                                     <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{i.q || "—"}</span>
-                                    {i.kind !== "work" && <AnimatedBadge size="sm" status={ok ? "success" : "danger"}>{ok ? "Right" : "Wrong"}</AnimatedBadge>}
+                                    {pending ? (
+                                      <AnimatedBadge size="sm" status="warning">
+                                        Mark
+                                      </AnimatedBadge>
+                                    ) : shown !== undefined ? (
+                                      <AnimatedBadge size="sm" status={shown ? "success" : "danger"}>
+                                        {shown ? "Right" : "Wrong"}
+                                      </AnimatedBadge>
+                                    ) : null}
                                   </div>
                                   {i.kind === "choice" || i.kind === "bool" ? (
                                     <div className="flex flex-wrap items-center gap-2 text-sm">
                                       <span>{a?.v ? optionText(i, Number(a.v)) : <span className="text-muted-foreground">No answer</span>}</span>
-                                      {!ok && <span className="text-xs text-emerald-300">Answer: {optionText(i, i.correct)}</span>}
+                                      {!shown && <span className="text-xs text-emerald-300">Answer: {optionText(i, i.correct)}</span>}
                                     </div>
                                   ) : i.kind === "answer" ? (
                                     <div className="grid gap-1">
-                                      <div className="overflow-x-auto text-sm">
-                                        {a?.v ? <LinearMath text={a.v} /> : <span className="text-muted-foreground">No answer</span>}
+                                      <div className="text-sm">
+                                        {a?.v ? (
+                                          isMathsAnswer(a.v) ? (
+                                            <div className="overflow-x-auto">
+                                              <LinearMath text={a.v} />
+                                            </div>
+                                          ) : (
+                                            <p className="break-words whitespace-pre-wrap">{a.v}</p>
+                                          )
+                                        ) : (
+                                          <span className="text-muted-foreground">No answer</span>
+                                        )}
                                       </div>
-                                      {a?.work?.[0] && <p className="text-[11px] text-muted-foreground">{a.work[0].i} → {a.work[0].o}</p>}
-                                      {!ok && i.a?.trim() && <p className="text-xs text-emerald-300">Answer: <LinearMath text={i.a} /></p>}
+                                      {i.working && (
+                                        <p className={cn("text-[11px]", a?.work?.length ? "text-muted-foreground" : "text-amber-300")}>
+                                          {a?.work?.length ? `${a.work.length} line${a.work.length === 1 ? "" : "s"} of working` : "No working sent"}
+                                        </p>
+                                      )}
+                                      {a?.work?.length ? <WorkLines work={a.work} /> : null}
+                                      {!shown && i.a?.trim() && (
+                                        <p className="text-xs text-emerald-300">
+                                          Answer: <LinearMath text={i.a} />
+                                        </p>
+                                      )}
+                                      {auto === undefined && <ManualMark value={manual} onChange={(ok) => mark(s.code, i.id, ok)} />}
                                     </div>
                                   ) : (
                                     <div className="grid gap-1.5">
-                                      {a?.work?.length ? (
-                                        <div className="grid max-h-40 gap-1 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[11px] leading-relaxed text-neutral-300">
-                                          {a.work.map((w, k) => (
-                                            <div key={k} className="break-all">
-                                              {w.i} → {w.o}
-                                            </div>
-                                          ))}
-                                        </div>
-                                      ) : (
-                                        <p className="text-xs text-muted-foreground">No working sent.</p>
-                                      )}
-                                      <label className="flex items-center gap-2 text-xs">
-                                        <Switch checked={Boolean(s.manual[i.id])} onCheckedChange={(v) => markWork(s.code, i.id, v)} ariaLabel={`Question ${n + 1} is right`} />
-                                        Right
-                                      </label>
+                                      {a?.work?.length ? <WorkLines work={a.work} /> : <p className="text-xs text-muted-foreground">No working sent.</p>}
+                                      <ManualMark value={manual} onChange={(ok) => mark(s.code, i.id, ok)} />
                                     </div>
                                   )}
                                 </div>
@@ -452,5 +496,40 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
         )}
       </div>
     </AddonPanel>
+  );
+}
+
+/** The lines a student sent: a calculator entry, or a page's content under its label. */
+function WorkLines({ work }: { work: Work[] }) {
+  return (
+    <div className="grid max-h-40 gap-1 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[11px] leading-relaxed text-neutral-300">
+      {work.map((w, k) =>
+        w.p ? (
+          <div key={k} className="border-t border-white/[0.06] pt-1 first:border-0 first:pt-0">
+            <p className="text-[10px] tracking-[0.06em] text-neutral-500 uppercase">{w.i}</p>
+            <pre className="whitespace-pre-wrap">{w.o}</pre>
+          </div>
+        ) : (
+          <div key={k} className="break-all">
+            {w.i} → {w.o}
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+/** Right or wrong for a question only a person can decide. */
+function ManualMark({ value, onChange }: { value?: boolean; onChange: (ok: boolean) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span className="text-[11px] text-muted-foreground">Mark</span>
+      <Button size="sm" variant={value === true ? "primary" : "secondary"} className="h-7 rounded-full px-2.5 text-[11px]" aria-pressed={value === true} onClick={() => onChange(true)}>
+        <Check size={12} aria-hidden /> Right
+      </Button>
+      <Button size="sm" variant={value === false ? "primary" : "secondary"} className="h-7 rounded-full px-2.5 text-[11px]" aria-pressed={value === false} onClick={() => onChange(false)}>
+        <X size={12} aria-hidden /> Wrong
+      </Button>
+    </div>
   );
 }

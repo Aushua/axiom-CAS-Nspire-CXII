@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * The student's side of a quiz: a link opens a bar over the calculator and
- * nothing else. Choices are tapped, an answer is the last result on their
- * Calculator page (worked out on the calculator, never typed into a form),
- * and working is the history they choose to send. At the end Axiom gives one
- * compressed code to send back; nothing is uploaded.
+ * nothing else. Choices are tapped; a short answer is typed in its box or
+ * taken from the calculator; a question that needs work sends it as the lines
+ * they choose (this page or the whole document, whichever app they worked
+ * in). At the end Axiom gives one compressed code to send back; nothing is
+ * uploaded.
  *
  * A locked quiz turns Press-to-Test on as it starts and reloads into the
  * test's own storage: the student's documents are put away, and there's no
@@ -12,7 +13,7 @@
  * the quiz into My Documents, so nothing is deleted.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, Clock3, Keyboard, Lock, Send, SquarePen } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Clock3, Keyboard, Lock, Paperclip, Send, SquarePen, X } from "lucide-react";
 import { Button } from "@/components/motion/button/base";
 import { CopyButton } from "@/components/motion/copy-button";
 import { Input } from "@/components/motion/input";
@@ -24,8 +25,8 @@ import { cue } from "../../sound";
 import { toast } from "../../toast";
 import type { AgentHost } from "../api";
 import { AddonBar } from "../kit/bar";
-import { LinearMath } from "../kit/math";
-import { encodeReport, fingerprint, LINK, readQuizLink, type Answer, type Item, type Quiz } from "./quiz";
+import { captureDocument, capturePage } from "./capture";
+import { encodeReport, fingerprint, LINK, readQuizLink, type Answer, type Item, type Quiz, type Work } from "./quiz";
 
 type Attempt = { start: number; name: string; answers: Record<number, Answer>; finished: boolean };
 const PREFS = "teacherAttempts";
@@ -136,7 +137,7 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
     cue(i.kind === "choice" || i.kind === "bool" ? "select" : "tap");
   };
 
-  /** The last result on the student's Calculator page, or their whole working for a work question. */
+  /** The last result on the student's Calculator page, into an answer's box. */
   const useEntry = (i: Item) => {
     const h = host?.();
     if (!h) return;
@@ -146,19 +147,53 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
     const last = entries.at(-1);
     if (!last) {
       cue("error");
-      toast("Work it out on a Calculator page first: your answer comes from its history.");
+      toast("Work it out on a Calculator page first: the result comes from its history.");
       return;
     }
-    answer(
-      i,
-      i.kind === "work"
-        ? { id: i.id, v: last.outputText, work: entries.slice(-40).map((e) => ({ i: e.inputText, o: e.outputText })) }
-        : { id: i.id, v: last.outputText, work: [{ i: last.inputText, o: last.outputText }] },
-    );
+    // The result goes in the box; a question that needs working takes this
+    // page's lines too, and more can be attached.
+    const work = i.working ? entries.slice(-40).map((e) => ({ i: e.inputText, o: e.outputText })) : undefined;
+    answer(i, { id: i.id, v: last.outputText, ...(work ? { work } : attempt?.answers[i.id]?.work ? { work: attempt.answers[i.id]!.work! } : {}) });
+  };
+
+  const setText = (i: Item, v: string) => {
+    if (!attempt || attempt.finished) return;
+    const prev = attempt.answers[i.id] ?? { id: i.id, v: "" };
+    write({ ...attempt, answers: { ...attempt.answers, [i.id]: { ...prev, v } } });
+  };
+
+  /** The lines to send: this page (whatever app it is), or the whole document. */
+  const attach = (i: Item, scope: "page" | "document") => {
+    const h = host?.();
+    if (!h) return;
+    const s = h.snapshot();
+    const work = scope === "document" ? captureDocument(s.doc) : capturePage(s.doc);
+    if (!work.length) {
+      cue("error");
+      toast("Nothing to attach yet. Work it out on a page first.");
+      return;
+    }
+    const prev = attempt?.answers[i.id];
+    answer(i, { id: i.id, v: prev?.v ?? "", work });
+    toast(`${work.length} line${work.length === 1 ? "" : "s"} attached.`);
+  };
+
+  const clearWork = (i: Item) => {
+    if (!attempt) return;
+    const prev = attempt.answers[i.id] ?? { id: i.id, v: "" };
+    write({ ...attempt, answers: { ...attempt.answers, [i.id]: { id: i.id, v: prev.v } } });
+    cue("close", { emphasis: "subtle" });
   };
 
   const finish = () => {
-    if (!attempt) return;
+    if (!attempt || !quiz) return;
+    const needsWorking = quiz.items.findIndex((i) => i.working && !attempt.answers[i.id]?.work?.length);
+    if (needsWorking >= 0) {
+      setStep(needsWorking);
+      cue("error");
+      toast(`Question ${needsWorking + 1} needs your working before you finish.`);
+      return;
+    }
     write({ ...attempt, finished: true });
     cue("success");
   };
@@ -201,11 +236,16 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
   const total = quiz.items.length;
   const item = quiz.items[Math.min(step, total - 1)];
   const left = quiz.limit && attempt ? Math.max(0, attempt.start + quiz.limit * 60_000 - now) : null;
-  const answered = quiz.items.filter((i) => attempt?.answers[i.id]).length;
+  const done = (q: Item) => {
+    const a = attempt?.answers[q.id];
+    return Boolean(a && (a.v.trim() || a.work?.length));
+  };
+  const answered = quiz.items.filter(done).length;
+  const work = item && attempt ? attempt.answers[item.id]?.work : undefined;
   const lockedElsewhere = ptt?.quiz && ptt.quiz !== fp;
 
   return (
-    <AddonBar open label="Quiz" position="top" className="w-[min(600px,calc(100vw-24px))]">
+    <AddonBar open label="Quiz" draggable className="w-[min(600px,calc(100vw-24px))]">
       <div className="grid gap-2.5 p-3">
         <div className="flex items-center gap-2">
           <span aria-hidden className={cn("grid size-6 shrink-0 place-items-center rounded-lg bg-linear-to-br text-white", "from-fuchsia-400 via-purple-500 to-indigo-600")}>
@@ -229,7 +269,7 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
           <>
             <p className="text-sm font-medium">{total} question{total === 1 ? "" : "s"}</p>
             <p className="text-xs leading-relaxed text-neutral-400">
-              Answer on the calculator: type your choice, or work it out and send the result. Your answers are recorded for your teacher, and nothing is uploaded.
+              Answer on the calculator or type your answer; a question that needs working asks for the lines you did it in. Your answers are recorded for your teacher, and nothing is uploaded.
             </p>
             {quiz.limit ? <p className="text-xs text-neutral-400">You have {quiz.limit} minutes once you start.</p> : null}
             {quiz.lock && ptt?.quiz !== fp ? (
@@ -266,7 +306,7 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
           <>
             <div className="flex gap-1" aria-hidden>
               {quiz.items.map((q, n) => (
-                <span key={q.id} className={cn("h-1 flex-1 rounded-full", attempt.answers[q.id] ? "bg-fuchsia-400" : n === step ? "bg-white/30" : "bg-white/10")} />
+                <span key={q.id} className={cn("h-1 flex-1 rounded-full", done(q) ? "bg-fuchsia-400" : n === step ? "bg-white/30" : "bg-white/10")} />
               ))}
             </div>
             <div className="flex items-start gap-2">
@@ -292,39 +332,67 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
               </div>
             ) : (
               <>
-                {attempt.answers[item.id] ? (
-                  <div className="rounded-xl border border-white/[0.08] bg-black/20 px-2.5 py-2">
-                    <p className="text-[11px] tracking-[0.06em] text-neutral-500 uppercase">{item.kind === "work" ? "Working recorded" : "Your answer"}</p>
-                    <div className="overflow-x-auto text-sm">
-                      <LinearMath text={attempt.answers[item.id]!.v || "—"} />
-                    </div>
-                    {item.kind === "work" && <p className="text-[11px] text-neutral-500">{attempt.answers[item.id]!.work?.length ?? 0} steps</p>}
-                  </div>
-                ) : (
-                  <p className="rounded-xl bg-white/[0.03] px-2.5 py-2 text-xs leading-relaxed text-neutral-400">
-                    Work it out on the calculator above, then send the {item.kind === "work" ? "history" : "result"}. Nothing is typed in here.
-                  </p>
+                {item.kind === "answer" && (
+                  <Input
+                    aria-label={`Your answer to question ${step + 1}`}
+                    placeholder="Type your answer, or send the calculator's result"
+                    value={attempt.answers[item.id]?.v ?? ""}
+                    onChange={(v) => setText(item, v)}
+                    data-cuelume-type
+                    spellCheck={false}
+                  />
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button variant={attempt.answers[item.id] ? "secondary" : "primary"} size="sm" className="rounded-full" onClick={() => useEntry(item)}>
-                    <Keyboard size={14} aria-hidden /> {attempt.answers[item.id] ? "Use the latest result" : item.kind === "work" ? "Send my working" : "Use this answer"}
-                  </Button>
-                  {attempt.answers[item.id] && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="rounded-full text-neutral-400"
-                      onClick={() => {
-                        const next = { ...attempt, answers: { ...attempt.answers } };
-                        delete next.answers[item.id];
-                        write(next);
-                        cue("close", { emphasis: "subtle" });
-                      }}
-                    >
-                      Clear
+                  {item.kind === "answer" && (
+                    <Button variant="secondary" size="sm" className="rounded-full" onClick={() => useEntry(item)}>
+                      <Keyboard size={14} aria-hidden /> Use the calculator's result
                     </Button>
                   )}
+                  {item.working ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-200/90">
+                      <Paperclip size={11} aria-hidden /> Working required
+                    </span>
+                  ) : null}
                 </div>
+                {(item.kind === "work" || item.working) && (
+                  <div className="grid gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.02] p-2">
+                    <div className="flex items-center gap-2">
+                      <span className="flex-1 text-[11px] tracking-[0.06em] text-neutral-500 uppercase">Working</span>
+                      {work?.length ? (
+                        <span className="text-[11px] text-neutral-400">
+                          {work.length} line{work.length === 1 ? "" : "s"}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <Button variant="secondary" size="sm" className="rounded-full" onClick={() => attach(item, "page")}>
+                        <Paperclip size={13} aria-hidden /> This page
+                      </Button>
+                      <Button variant="secondary" size="sm" className="rounded-full" onClick={() => attach(item, "document")}>
+                        <Paperclip size={13} aria-hidden /> Whole document
+                      </Button>
+                    </div>
+                    {work?.length ? (
+                      <>
+                        <div className="max-h-24 overflow-y-auto rounded-lg bg-black/20 p-2 font-mono text-[10px] leading-relaxed text-neutral-400">
+                          {work.slice(-8).map((w, k) => (
+                            <div key={k} className="break-all">
+                              {w.p ? `${w.i}: ${w.o}` : `${w.i} → ${w.o}`}
+                            </div>
+                          ))}
+                        </div>
+                        <Button variant="ghost" size="sm" className="justify-self-start rounded-full text-neutral-400" onClick={() => clearWork(item)}>
+                          <X size={12} aria-hidden /> Clear working
+                        </Button>
+                      </>
+                    ) : (
+                      <p className="text-[11px] leading-relaxed text-neutral-500">Attach the lines you worked out. Several lines are fine, and they can come from any page.</p>
+                    )}
+                  </div>
+                )}
+                {item.kind === "work" && !work?.length ? (
+                  <p className="text-xs leading-relaxed text-neutral-400">Send the work you did: the calculator's history, a spreadsheet's columns, a construction or a note.</p>
+                ) : null}
               </>
             )}
 
