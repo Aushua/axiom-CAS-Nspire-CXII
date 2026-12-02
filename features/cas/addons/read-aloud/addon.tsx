@@ -4,13 +4,15 @@
  * line, the history, or a Notes page) and the browser's own voice reads it a
  * sentence at a time, marking the sentence it's on so you can follow.
  *
- * The voice is Web Speech, so nothing is fetched and nothing leaves the
- * machine. speak.ts turns the calculator's linear maths into words a voice
- * reads properly; the rate and the voice are kept in this browser.
+ * Voices are Web Speech's: the browser's and the device's, not Axiom's. Most
+ * are local; one the browser lists as online uses its speech service. Axiom
+ * fetches no audio and sends nothing itself. speak.ts turns the calculator's
+ * linear maths into words a voice reads properly; the rate and the voice are
+ * kept in this browser.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { AudioLines, Headphones, ListMusic, Pause, Play, Square, Volume2 } from "lucide-react";
+import { AudioLines, Headphones, ListMusic, Pause, Play, RefreshCw, Square, Volume2 } from "lucide-react";
 import { Button } from "@/components/motion/button/base";
 import { InlineSlider } from "@/components/motion/range-slider-inline";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/motion/select";
@@ -74,14 +76,33 @@ export default function ReadAloud({ surface, setSurface, host }: AddonProps) {
     };
   }, [speakable]);
 
-  // Most browsers hand the voices over a moment after the first call.
+  // Most browsers hand the voices over a moment after the first call, and
+  // Chromium may not look for them at all until speech is first asked for.
   useEffect(() => {
     if (!speakable) return;
-    const load = () => setVoices(window.speechSynthesis.getVoices());
+    const synth = window.speechSynthesis;
+    const load = () => setVoices(synth.getVoices());
     load();
-    window.speechSynthesis.addEventListener("voiceschanged", load);
-    return () => window.speechSynthesis.removeEventListener("voiceschanged", load);
+    const timers = [setTimeout(load, 250), setTimeout(load, 1200)];
+    synth.addEventListener("voiceschanged", load);
+    return () => {
+      timers.forEach(clearTimeout);
+      synth.removeEventListener("voiceschanged", load);
+    };
   }, [speakable]);
+
+  /** Ask again, nudging Chromium into looking for its voices (a silent word does it). */
+  const lookAgain = () => {
+    cue("tap");
+    const synth = window.speechSynthesis;
+    setVoices(synth.getVoices());
+    if (!synth.getVoices().length) {
+      const nudge = new SpeechSynthesisUtterance(" ");
+      nudge.volume = 0;
+      synth.speak(nudge);
+    }
+    setTimeout(() => setVoices(synth.getVoices()), 400);
+  };
 
   const save = (p: Prefs) => {
     setPrefs(p);
@@ -102,7 +123,12 @@ export default function ReadAloud({ surface, setSurface, host }: AddonProps) {
     stop();
   }, [source, page?.id, stop]);
 
-  const voice = voices.find((v) => v.voiceURI === prefs.voice) ?? voices.find((v) => v.default) ?? voices[0];
+  const voice =
+    voices.find((v) => v.voiceURI === prefs.voice) ??
+    voices.find((v) => v.default && v.localService) ??
+    voices.find((v) => v.localService) ??
+    voices.find((v) => v.default) ??
+    voices[0];
 
   const say = useCallback(
     (n: number) => {
@@ -128,12 +154,12 @@ export default function ReadAloud({ surface, setSurface, host }: AddonProps) {
         setAt(null);
         setPaused(false);
         cue("error");
-        toast("The voice stopped. Try another voice in the list.");
+        toast(voices.length ? "The voice stopped. Try another voice in the list." : "This device has no voices yet. See the note under Voice.");
       };
       setAt(n);
       window.speechSynthesis.speak(u);
     },
-    [lines, prefs.rate, speakable, trigger, voice],
+    [lines, prefs.rate, speakable, trigger, voice, voices.length],
   );
 
   const play = () => {
@@ -253,27 +279,42 @@ export default function ReadAloud({ surface, setSurface, host }: AddonProps) {
 
             <div className="grid gap-1.5">
               <span className="text-sm font-medium">Voice</span>
-              <Select
-                value={prefs.voice || voice?.voiceURI || ""}
-                onValueChange={(v) => {
-                  cue("select");
-                  save({ ...prefs, voice: v });
-                }}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={voices.length ? "Choose a voice" : "No voices yet"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {voices.map((v) => (
-                    <SelectItem key={v.voiceURI} value={v.voiceURI}>
-                      {v.name}
-                      {v.lang ? ` (${v.lang})` : ""}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {voices.length ? (
+                <Select
+                  value={prefs.voice || voice?.voiceURI || ""}
+                  onValueChange={(v) => {
+                    cue("select");
+                    save({ ...prefs, voice: v });
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Choose a voice" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {voices.map((v) => (
+                      <SelectItem key={v.voiceURI} value={v.voiceURI}>
+                        {v.name}
+                        {v.lang ? ` (${v.lang})` : ""}
+                        {v.localService ? "" : " · online"}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <div className="grid gap-2 rounded-xl border border-white/[0.08] bg-muted/30 p-3">
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    No voices yet. They come from this browser and its operating system, not from Axiom: Windows, macOS, Android and ChromeOS have them
+                    built in. On Linux, Chromium reads through speech-dispatcher and needs an engine such as espeak-ng, then a restart; Firefox uses the
+                    system's own. A voice installed while this page is open can show up here.
+                  </p>
+                  <Button variant="secondary" size="sm" className="justify-self-start rounded-full" onClick={lookAgain}>
+                    <RefreshCw size={14} aria-hidden /> Look again
+                  </Button>
+                </div>
+              )}
               <PanelHint id="read-aloud.voice" icon={Headphones}>
-                The voice is this device's own, so nothing is sent anywhere. One that reads maths well is worth a minute's hunting.
+                Voices are the browser's own. One marked online is its speech service, so the words go there; the rest stay on this device. One that
+                reads maths well is worth a minute's hunting.
               </PanelHint>
             </div>
 

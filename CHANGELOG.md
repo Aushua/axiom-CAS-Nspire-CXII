@@ -43,6 +43,9 @@
 - **[Lessons](#addon:lessons)** records the keys a page takes, tidies them into steps
   and shares them as a `#L=` link that plays back key by key, the menu picks spelled out
   in a caption.
+- **[Teacher Kit](#addon:teacher)** writes a quiz and its answer key once, prints the
+  handout or the key, and marks a student's answers beside their questions; the quiz and
+  the answers being marked are kept in this browser, so a reload loses neither.
 - **Lists & Spreadsheet** fills a formula down a selected block in one go:
 
 :::keys Ctrl+Shift+↓
@@ -77,6 +80,10 @@
 
 ### Fixed
 
+- **[Read Aloud](#addon:read-aloud)** says where its voices come from and how to get some
+  when the list is empty, retries (nudging Chromium into looking), and marks the browser's
+  online voices, so one that uses a speech service isn't mistaken for an on-device voice
+  (`addons/read-aloud/`).
 - A **dialog dropdown** no longer clips its selected text ("Approximate" lost its last
   letters): the field is never narrower than the text it holds, and the dialog widens to
   fit its widest label and value (between 76% and 88% of the screen) so the scrollbar
