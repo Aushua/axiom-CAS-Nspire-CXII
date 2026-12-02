@@ -12,6 +12,7 @@ import { Input } from "@/components/motion/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/motion/popover";
 import { cn } from "@/lib/utils";
 import { profileSummary, type Profile } from "../state/profiles";
+import { cue } from "../sound";
 
 export function ProfilesMenu({
   className,
@@ -69,10 +70,10 @@ export function ProfilesMenu({
               p.id === removing ? (
                 <li key={p.id} className="flex items-center gap-1.5 rounded-lg bg-white/[0.05] px-2 py-1.5">
                   <span className="min-w-0 flex-1 truncate text-sm">Delete “{p.name}”?</span>
-                  <Button variant="ghost" size="sm" className="text-red-400 hover:text-red-300" onClick={() => { onRemove(p.id); setRemoving(null); }}>
+                  <Button variant="ghost" size="sm" className="text-red-400 hover:text-red-300" onClick={() => { onRemove(p.id); setRemoving(null); cue("close"); }}>
                     Delete
                   </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setRemoving(null)}>
+                  <Button variant="ghost" size="sm" onClick={() => { setRemoving(null); cue("close", { emphasis: "subtle" }); }}>
                     Keep
                   </Button>
                 </li>
@@ -100,7 +101,10 @@ export function ProfilesMenu({
                     aria-label={`Save the current settings into ${p.name}`}
                     title="Save the current settings into this profile"
                     className="shrink-0 opacity-60 [&_svg]:size-3.5 group-hover:opacity-100 focus-visible:opacity-100"
-                    onClick={() => onUpdate(p.id)}
+                    onClick={() => {
+                      onUpdate(p.id);
+                      cue("success", { emphasis: "subtle" });
+                    }}
                   >
                     <Save />
                   </Button>
@@ -110,7 +114,10 @@ export function ProfilesMenu({
                     aria-label={`Delete ${p.name}`}
                     title="Delete this profile"
                     className="shrink-0 opacity-60 [&_svg]:size-3.5 group-hover:opacity-100 focus-visible:opacity-100"
-                    onClick={() => setRemoving(p.id)}
+                    onClick={() => {
+                      setRemoving(p.id);
+                      cue("tap", { emphasis: "subtle" });
+                    }}
                   >
                     <Trash2 />
                   </Button>
@@ -126,6 +133,7 @@ export function ProfilesMenu({
             e.preventDefault();
             if (!name.trim()) return;
             onCreate(name);
+            cue("success");
             setName("");
             close(false);
           }}

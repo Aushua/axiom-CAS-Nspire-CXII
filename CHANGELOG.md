@@ -62,7 +62,8 @@
   to the open document and makes it what new documents start with, so General Mathematics
   and Maths Methods swap in a click. The current settings are saved under a new name, and
   a profile can be updated from the current settings or deleted, from the same menu
-  (`state/profiles.ts`, `screen/profiles-menu.tsx`).
+  (`state/profiles.ts`, `screen/profiles-menu.tsx`). Saving, updating and deleting one sound
+  as they happen.
 
 ### Changed
 
