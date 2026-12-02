@@ -136,6 +136,7 @@ import type { AgentDialog } from "./addons/ai/tools";
 import type { AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, ExtendApi, KeypadProps, MenuWatcher, Surface } from "./addons/api";
 import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./addons/registry";
 import { AddonsLauncher, AddonsPanel } from "./addons/addons-panel";
+import { AddonLinkBanner } from "./addons/link-banner";
 import { PanelWindow } from "./addons/kit/panel";
 import { clearPrefs, clearTestPrefs, load, pref, restoreOf, save, setPref, type Saved } from "./state/persist";
 import { captureProfile, loadProfiles, sameAsProfile, saveProfiles, type Profile } from "./state/profiles";
@@ -5371,13 +5372,30 @@ export function CasApp() {
   const [addonsOpen, setAddonsOpen] = useState(false);
   /** The store opened from a link or a changelog embed: the listing to show. */
   const [addonsAt, setAddonsAt] = useState<string | null>(null);
-  // A link one add-on opens (a Key Recorder lesson) in a browser without it: say what it needs. The link stays
-  // in the address bar, so the add-on opens it as soon as it's installed.
+  /** The add-on a link needs (#L=, #Q=) that isn't installed: the top banner says so. */
+  const [linkWanted, setLinkWanted] = useState<string | null>(null);
+  /** The banner put away for this link: the store's page is still a click away. */
+  const [linkDismissed, setLinkDismissed] = useState<string | null>(null);
+  // A link that opens in an add-on (a Lessons lesson, a quiz) in a browser without
+  // it: say so in a banner and open that add-on's page in the store by itself, so
+  // installing is the only step. The link stays in the address bar, so the add-on
+  // takes it the moment it arrives (Lessons' own take()).
+  const linkCued = useRef<string | null>(null);
   useEffect(() => {
     const check = () => {
       const a = ADDONS.find((x) => x.link && location.hash.startsWith(x.link));
-      if (a && !PTT && !installed().includes(a.id))
-        toast(`This link opens in ${a.name}, an add-on. Install it from Add-ons to see it.`, { action: { label: "Add-ons", onClick: () => setAddonsOpen(true) } });
+      const need = a && !PTT && !installed().includes(a.id) ? a.id : null;
+      setLinkWanted(need);
+      setLinkDismissed(null);
+      if (need) {
+        setAddonsAt(need);
+        setAddonsOpen(true);
+        // Its sound once per link, even though StrictMode runs this twice.
+        if (linkCued.current !== location.hash) {
+          linkCued.current = location.hash;
+          cue("open", { emphasis: "subtle" });
+        }
+      }
     };
     check();
     window.addEventListener("hashchange", check);
@@ -5928,6 +5946,7 @@ export function CasApp() {
         : {}),
     };
   };
+  const linkAddon = linkWanted ? ADDONS.find((x) => x.id === linkWanted) : undefined;
   return (
     <MotionConfig reducedMotion={MOTION[setup.motion]}>
     {/* The theme's light behind the page (screen/themes.ts). */}
@@ -6501,6 +6520,18 @@ export function CasApp() {
       }}
     />
     {!PTT && <HandheldPanel open={handheldOpen} onOpenChange={setHandheldOpen} onOpenDoc={openFromHandheld} onCopyDoc={copyFromHandheld} current={currentOutgoing} />}
+    {!PTT && linkAddon && (
+      <AddonLinkBanner
+        a={linkAddon}
+        open={linkDismissed !== linkWanted}
+        onOpen={() => {
+          cue("open");
+          setAddonsAt(linkWanted);
+          setAddonsOpen(true);
+        }}
+        onDismiss={() => setLinkDismissed(linkWanted)}
+      />
+    )}
     {!PTT && (
       <AddonsPanel
         open={addonsOpen}
@@ -6509,10 +6540,17 @@ export function CasApp() {
           if (!o) setAddonsAt(null);
         }}
         {...(addonsAt ? { at: addonsAt } : {})}
+        {...(linkWanted ? { wanted: linkWanted } : {})}
         installed={addonIds}
         onChange={(ids) => {
           setAddonIds(ids);
           setSurfaces((s) => Object.fromEntries(Object.entries(s).filter(([id]) => ids.includes(id))));
+          // The link's add-on has arrived: off the store, and the add-on takes the link.
+          if (linkWanted && ids.includes(linkWanted)) {
+            setLinkWanted(null);
+            setAddonsOpen(false);
+            setAddonsAt(null);
+          }
         }}
         onOpen={(id) => {
           setAddonsOpen(false);

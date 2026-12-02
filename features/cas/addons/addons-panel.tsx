@@ -34,6 +34,7 @@ import {
   Blocks,
   type LucideIcon,
 } from "lucide-react";
+import { Alert, AlertContent, AlertDescription, AlertIcon, AlertTitle } from "@/components/motion/alert";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
 import { Button } from "@/components/motion/button/base";
 import { CARD_TARGET_CLASS, Card } from "@/components/motion/card";
@@ -113,6 +114,8 @@ type Shared = {
   onChange: (ids: string[]) => void;
   onOpen?: (id: string) => void;
   onShow: (id: string) => void;
+  /** The add-on a link is waiting for: installing it closes the store and starts the link. */
+  wanted?: string;
 };
 
 /**
@@ -120,7 +123,7 @@ type Shared = {
  * folds into a tick, and opens back out as Open. An installed add-on with
  * nothing to open just says so.
  */
-function GetButton({ a, installed, onChange, onOpen, className, width = 108, listing }: Shared & { a: AddonEntry; className?: string; width?: number; listing?: boolean }) {
+function GetButton({ a, installed, onChange, onOpen, className, width = 108, listing, wanted }: Shared & { a: AddonEntry; className?: string; width?: number; listing?: boolean }) {
   const on = installed.includes(a.id);
   // In a list, an add-on not installed has no button: the card opens its page, which has Install.
   if (listing && !on) return null;
@@ -145,8 +148,10 @@ function GetButton({ a, installed, onChange, onOpen, className, width = 108, lis
         try {
           const ids = await install(a.id, report);
           toast.success(`${a.name} is installed.`);
-          // The button folds into its tick first; then it opens out as Open.
-          setTimeout(() => onChange(ids), 1450);
+          // A link is waiting on this one: close the store now so the link starts.
+          // Otherwise the pill folds into its tick first, then opens out as Open.
+          if (a.id === wanted) onChange(ids);
+          else setTimeout(() => onChange(ids), 1450);
         } catch (err) {
           toast.error(`${a.name} couldn't download. Check your connection and try again.`);
           throw err;
@@ -437,8 +442,18 @@ function Detail({ a, size, liked, onLike, ...shared }: Shared & { a: AddonEntry;
   }, [a.id]);
   const more = ADDONS.filter((x) => x.id !== a.id && x.category === a.category);
   const network = a.permissions.some((x) => x.p === "network");
+  const wantedHere = shared.wanted === a.id && !on;
   return (
     <article className="grid grid-cols-1 gap-7">
+      {wantedHere && (
+        <Alert variant="info" className="border border-sky-400/25 bg-sky-400/10 p-3 text-sky-100">
+          <AlertIcon className="text-sky-300" />
+          <AlertContent>
+            <AlertTitle>A link is waiting for this add-on</AlertTitle>
+            <AlertDescription className="text-sky-200/70">Install it and the link opens by itself.</AlertDescription>
+          </AlertContent>
+        </Alert>
+      )}
       <header className="flex flex-wrap items-start gap-5">
         <Tile a={a} className="size-24 rounded-[1.6rem]" iconSize={44} />
         <div ref={removeArea} className="grid min-w-0 flex-1 gap-1">
@@ -690,7 +705,7 @@ function PacksShelf({ installed, onChange, size }: Pick<Shared, "installed" | "o
   );
 }
 
-export function AddonsPanel({ open, onOpenChange, at, installed, onChange, onOpen }: { open: boolean; onOpenChange: (o: boolean) => void; at?: string } & Omit<Shared, "onShow">) {
+export function AddonsPanel({ open, onOpenChange, at, wanted, installed, onChange, onOpen }: { open: boolean; onOpenChange: (o: boolean) => void; at?: string; wanted?: string } & Omit<Shared, "onShow">) {
   const sizes = useSizes(open);
   const [shelf, setShelf] = useState<Shelf>("discover");
   const [shown, setShown] = useState<string | null>(null);
@@ -713,7 +728,7 @@ export function AddonsPanel({ open, onOpenChange, at, installed, onChange, onOpe
     setShown(null);
     setQuery("");
   };
-  const shared: Shared = { installed, onChange, onShow: setShown, ...(onOpen ? { onOpen } : {}) };
+  const shared: Shared = { installed, onChange, onShow: setShown, ...(wanted ? { wanted } : {}), ...(onOpen ? { onOpen } : {}) };
   const nav: { id: Shelf; label: string; icon: LucideIcon; n?: number }[] = [
     { id: "discover", label: "Discover", icon: Compass },
     { id: "installed", label: "Installed", icon: PackageCheck, n: installed.filter((id) => ADDONS.some((a) => a.id === id)).length },

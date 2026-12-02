@@ -80,6 +80,11 @@
 
 ### Fixed
 
+- A **link that opens in an add-on** (a Lessons lesson, say) now says so in a banner
+  across the top and opens that add-on's page in Add-ons by itself, instead of a
+  notification that appeared twice; installing it closes the store and starts the link
+  straight away, with the banner left behind if the store is closed again
+  (`addons/link-banner.tsx`, `addons/addons-panel.tsx`, `cas-app.tsx`).
 - **[Read Aloud](#addon:read-aloud)** says where its voices come from and how to get some
   when the list is empty, retries (nudging Chromium into looking), and marks the browser's
   online voices, so one that uses a speech service isn't mistaken for an on-device voice
