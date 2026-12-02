@@ -82,6 +82,11 @@
 - A dragged slider on a Graphs page no longer leaves its old value behind in the entry line.
 - Saving a document with a Geometry page twice no longer doubles its measurements.
 - `binomPdf(` and `binomCdf(` say what they need when a trial count isn't a whole number.
+- **[Presenter](#addon:presenter)**'s laser now follows the pointer over the whole
+  presenter, the calculator's screen included, and hides the arrow under it (the screen
+  is drawn by the shell, so its pointer moves never reached the presenter's own). Its
+  header switches give the keyboard back to the calculator after a mouse click, so typing
+  works straight after turning Laser, Keystrokes or Keypad on or off.
 
 ### Under the hood
 

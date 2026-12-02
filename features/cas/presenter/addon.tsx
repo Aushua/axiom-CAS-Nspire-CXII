@@ -117,6 +117,24 @@ export default function Presenter({ surface, setSurface, host, keypad, onLiveSlo
     return () => window.removeEventListener("keydown", onKey);
   });
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  // The laser dot follows the pointer anywhere on the stage, hidden again when
+  // it leaves. A plain listener rather than React's: the calculator's screen is
+  // portalled in from the shell, so its pointer events go up the shell's React
+  // tree and never reach the stage's own handlers.
+  const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = stage.current;
+    if (!open || !laser || !el) return;
+    const move = (e: PointerEvent) => setDot({ x: e.clientX, y: e.clientY });
+    const off = () => setDot(null);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerleave", off);
+    return () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerleave", off);
+      off();
+    };
+  }, [open, laser]);
 
   const snap = host!().snapshot();
   const where = snap.view === "doc" ? `${pageLabel(snap.doc, snap.doc.active)} · ${snap.doc.title}` : "Home";
@@ -137,7 +155,16 @@ export default function Presenter({ surface, setSurface, host, keypad, onLiveSlo
           exit={{ opacity: 0, scale: 0.985, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
           className="dark fixed inset-0 z-40 flex flex-col bg-[#0b0b0c] font-sans text-foreground"
         >
-          <header className="flex flex-wrap items-center gap-3 border-b border-white/[0.06] px-4 py-2.5">
+          <header
+            // A mouse click on a control here shouldn't keep the keyboard: the
+            // calculator's keys ignore keys aimed at a button, and the screen and
+            // keypad cancel their mousedown, so focus would stay on the switch
+            // and typing would go nowhere. A key press (detail 0) keeps its focus.
+            onClickCapture={(e) => {
+              if (e.detail) (e.target as HTMLElement).closest("button")?.blur();
+            }}
+            className="flex flex-wrap items-center gap-3 border-b border-white/[0.06] px-4 py-2.5"
+          >
             <span aria-hidden className={cn("grid size-8 place-items-center rounded-[0.6rem] bg-linear-to-br text-white", TINT)}>
               <MonitorPlay size={16} />
             </span>
@@ -194,9 +221,14 @@ export default function Presenter({ surface, setSurface, host, keypad, onLiveSlo
           </header>
 
           <div
-            className={cn("relative flex min-h-0 flex-1 items-center justify-center gap-6 p-6", laser && "cursor-none")}
-            onPointerMove={(e) => laser && setDot({ x: e.clientX, y: e.clientY })}
-            onPointerLeave={() => setDot(null)}
+            ref={stage}
+            className={cn(
+              "relative flex min-h-0 flex-1 items-center justify-center gap-6 p-6",
+              // The dot is the pointer, so its arrow goes with it: over the screen
+              // and the keypad too, whose buttons carry their own cursor and so
+              // don't take the stage's.
+              laser && "cursor-none [&_*]:cursor-none!",
+            )}
           >
             <div
               ref={onLiveSlot}
