@@ -18,6 +18,11 @@ export type PortalLayout = {
     width: number;
     height: number;
   };
+  /** The window, so a resize re-clamps a panel that was moved to stay inside it. */
+  view: {
+    width: number;
+    height: number;
+  };
 };
 
 function sameLayout(a: PortalLayout | null, b: PortalLayout) {
@@ -27,7 +32,9 @@ function sameLayout(a: PortalLayout | null, b: PortalLayout) {
     a.trigger.width === b.trigger.width &&
     a.trigger.height === b.trigger.height &&
     a.content.width === b.content.width &&
-    a.content.height === b.content.height
+    a.content.height === b.content.height &&
+    a.view.width === b.view.width &&
+    a.view.height === b.view.height
   );
 }
 
@@ -59,6 +66,7 @@ export function usePopoverPortalPosition<
         width: content.offsetWidth,
         height: content.offsetHeight,
       },
+      view: { width: window.innerWidth, height: window.innerHeight },
     };
     setLayout((current) => (sameLayout(current, next) ? current : next));
   }, [contentRef, triggerRef]);

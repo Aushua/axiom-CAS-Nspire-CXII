@@ -100,7 +100,7 @@ interface Geo {
 }
 
 // Trigger rect and panel rect in a shared local coordinate box.
-function buildGeo(
+export function buildGeo(
   tW: number,
   tH: number,
   cW: number,
@@ -109,9 +109,18 @@ function buildGeo(
   align: Align,
   gap: number,
   panelRadius: number,
+  // Where the trigger sits in the window, so a panel at an edge opens inward
+  // instead of off the screen (the Rail theme's header is at the left edge).
+  triggerLeft: number,
+  triggerTop: number,
+  viewW: number,
+  viewH: number,
 ): Geo {
-  const py = side === "bottom" ? tH + gap : -(gap + cH);
-  const px = align === "start" ? 0 : align === "end" ? tW - cW : (tW - cW) / 2;
+  const MARGIN = 8;
+  let py = side === "bottom" ? tH + gap : -(gap + cH);
+  let px = align === "start" ? 0 : align === "end" ? tW - cW : (tW - cW) / 2;
+  if (viewW > 0) px = Math.min(Math.max(px, MARGIN - triggerLeft), viewW - MARGIN - cW - triggerLeft);
+  if (viewH > 0) py = Math.min(Math.max(py, MARGIN - triggerTop), viewH - MARGIN - cH - triggerTop);
 
   const left = Math.min(0, px);
   const top = Math.min(0, py);
@@ -596,6 +605,10 @@ export function PopoverContent({ children, className }: PopoverContentProps) {
         align,
         gap,
         panelRadius,
+        layout?.trigger.left ?? 0,
+        layout?.trigger.top ?? 0,
+        layout?.view.width ?? 0,
+        layout?.view.height ?? 0,
       ),
     [layout, side, align, gap, panelRadius],
   );
@@ -743,7 +756,8 @@ export function PopoverContent({ children, className }: PopoverContentProps) {
               transformOrigin: `${ALIGN_ORIGIN[align]} ${side === "bottom" ? "top" : "bottom"}`,
             }}
             className={cn(
-              "w-max max-w-[min(92vw,20rem)] p-4 text-popover-foreground outline-none",
+              // Never taller than the window: a long list scrolls inside the panel.
+              "w-max max-w-[min(92vw,20rem)] max-h-[calc(100dvh-1rem)] overflow-y-auto p-4 text-popover-foreground outline-none",
               className,
             )}
           >

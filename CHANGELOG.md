@@ -76,6 +76,20 @@
 
 ### Fixed
 
+- The **Rail** theme puts the header in a column of its own beside the calculator instead
+  of a fixed strip over the keypad, so nothing overlaps and the page stays inside the
+  window; every header control shares the rail's width, so a long profile name truncates
+  rather than widening its button (`screen/themes.ts`, `screen/profiles-menu.tsx`).
+  **Desk**'s footer stays at the foot of the page, under the calculator, rather than
+  following the bar up to the top.
+- A profile's name stays in the header after picking another theme: a profile is current
+  when the document settings are its own, and the look is free to change
+  (`state/profiles.ts`).
+- A **popover** opens inward when its trigger sits at the window's edge, and is never
+  taller than the window (a long list scrolls inside it), so the Profiles menu is no
+  longer cut off in the Rail theme (`components/motion/popover.tsx`).
+- Anything clickable shows a pointer cursor, which the browser no longer gives a `<button>`
+  (`src/index.css`).
 - The **keypad** shows the keyboard's modifiers: holding ctrl lights `ctrl` (and ctrl then
   a keypad key does its ctrl function, as the keypad's own ctrl does), holding Shift
   lights `shift` and shifts the next keypad key, and holding Delete or Backspace lights

@@ -120,7 +120,7 @@ export const THEMES: Record<ThemeId, Theme> = {
     name: "Desk",
     blurb: "The bar sits above the device, under the name: the tools before the work.",
     preview: { bar: "above", keys: "beside", page: "#101112", key: "#f6f6f4", accent: "#5aaee6" },
-    page: "flex flex-col",
+    page: "flex flex-col [&>footer]:order-3",
     work: "order-2",
     bar: "order-1 mt-0 mb-3 [&>div]:rounded-2xl [&>div]:border [&>div]:border-white/10 [&>div]:bg-surface [&>div]:px-2 [&>div]:py-1.5",
   },
@@ -202,10 +202,13 @@ export const THEMES: Record<ThemeId, Theme> = {
       "--color-casCtrl": "#b9762f",
       "--color-casCtrlText": "#ffffff",
     },
+    // The rail is the page's first column: the calculator sits beside it rather than under a fixed rail
+    // that overlapped the keys and ran off the window. Every control takes the column's width, so a long
+    // profile name truncates instead of widening its button past the others.
     header:
-      "2xl:fixed 2xl:top-1/2 2xl:left-4 2xl:z-40 2xl:mb-0 2xl:-translate-y-1/2 2xl:flex-col 2xl:items-start 2xl:gap-3 2xl:[&>div]:flex-col 2xl:[&>div]:items-stretch 2xl:[&>div]:gap-1.5",
-    // The rail is out of the calculator's way, so the page keeps its width and moves right.
-    page: "2xl:translate-x-40",
+      "2xl:col-start-1 2xl:mb-0 2xl:flex-col 2xl:items-stretch 2xl:gap-3 2xl:self-center 2xl:[&>div]:w-full 2xl:[&>div]:flex-col 2xl:[&>div]:items-stretch 2xl:[&>div]:gap-1.5 2xl:[&>div>*]:w-full 2xl:[&>div>div>button]:w-full",
+    // The page's width grows by the rail and its gap, so the calculator keeps the size it has elsewhere.
+    page: "2xl:grid 2xl:grid-cols-[8.5rem_minmax(0,1fr)] 2xl:items-start 2xl:gap-x-4 2xl:max-w-[calc(var(--cas-kp)+var(--cas-h)*4/3+2.5rem+9.5rem)] 2xl:[&>*:not(header)]:col-start-2",
     body: "rounded-[26px] border-white/10 bg-[#1a1714] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.9),inset_0_1px_0_0_rgba(255,255,255,0.07)]",
     screen: "rounded-[8px] ring-white/15 shadow-[0_0_60px_-14px_rgba(224,168,106,0.4)]",
     bar: "[&>div]:rounded-full [&>div]:border [&>div]:border-white/10 [&>div]:bg-white/[0.04] [&>div]:px-3 [&>div]:py-2",
