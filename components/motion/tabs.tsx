@@ -229,7 +229,8 @@ export function TabsList({
 } & HTMLAttributes<HTMLDivElement>) {
   const { variant, value, icons, track, placed, setPlaced, t } = useTabs();
   const reduce = useReducedMotion();
-  const tracked = icons === "selected" && variant !== "underline";
+  // A pill is placed by measuring the selected tab, not by a shared layout id.
+  const tracked = variant !== "underline";
   const rootRef = useRef<HTMLDivElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -244,7 +245,7 @@ export function TabsList({
     const overflow = viewport.scrollWidth > root.clientWidth + 1;
     const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
     const rtl = getComputedStyle(viewport).direction === "rtl";
-    // Modern browsers expose negative scrollLeft in RTL. Clamp rubber-banding.
+    // Browsers expose negative scrollLeft in RTL. Clamp rubber-banding.
     const fromLeft = Math.max(0, Math.min(max, rtl ? max + viewport.scrollLeft : viewport.scrollLeft));
     const next = { overflow, left: fromLeft > 1, right: fromLeft < max - 1 };
     setEdges((previous) => previous.overflow === next.overflow && previous.left === next.left && previous.right === next.right ? previous : next);
@@ -297,10 +298,15 @@ export function TabsList({
   }, [children, value, edges.overflow, measure, reveal]);
 
   useLayoutEffect(() => {
+    // The pill's place is read from the selected tab itself. A shared layout
+    // id would instead animate from where the pill last painted, and inside a
+    // panel that slides, scales or is dragged that remembered box can be a
+    // panel-width out of date, so the pill flies in from the edge. `offset*`
+    // are layout distances: the panel's transform doesn't touch them.
+    //
     // With icons="selected" the chosen tab grows as its icon opens and the
-    // last one shrinks. A layout animation measures the tabs mid-change, so
-    // the pill would squeeze and catch up. Instead the pill springs straight
-    // to where the selected tab will settle, with every icon open or closed.
+    // last one shrinks, so measure with every icon open or closed rather than
+    // mid-change, or the pill would squeeze and catch up.
     if (!tracked) return;
     const list = listRef.current;
     if (!list) return;
@@ -582,6 +588,8 @@ export function TabsTrigger({
         }}
         className={cn(
           "relative isolate px-3 pb-2.5 pt-1 -mb-px text-sm font-medium transition-colors min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0",
+          // Drawn inside the tab, so the scrolling tab list cannot clip it.
+          "rounded-lg outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-muted-foreground",
           active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
           className,
         )}
@@ -601,16 +609,15 @@ export function TabsTrigger({
     );
   }
 
-  // Tracked pills are placed in the list, so this wrapper must not be their
+  // The measured pill lives in the list, so this wrapper must not be its
   // containing block. Server HTML can't measure, so until the first
-  // measurement the pill fills the selected tab with CSS, like the others.
-  const tracked = icons === "selected" && placed;
+  // measurement the pill fills the selected tab with CSS, in place.
+  const tracked = placed;
 
   return (
     <div className={cn("shrink-0", !tracked && "relative")}>
-      {/* Distinct keys: reused across the swap, the CSS pill's leftover
-          `transform: none` would hide the tracked pill's offset until the
-          next value change. */}
+      {/* Distinct keys: the CSS pill and the measured one are different
+          elements, so the swap never leaves a stale transform behind. */}
       {active && tracked ? (
         <motion.span
           key="tracked"
@@ -619,12 +626,9 @@ export function TabsTrigger({
           className={cn("absolute top-0 left-0 rounded-full bg-primary", indicatorClassName)}
         />
       ) : active ? (
-        <motion.span
-          key="layout"
+        <span
+          key="css"
           data-tabs-indicator=""
-          layoutId={layoutId}
-          layout
-          style={{ borderRadius: 9999 }}
           className={cn("absolute inset-0 rounded-full bg-primary", indicatorClassName)}
         />
       ) : null}
@@ -642,6 +646,11 @@ export function TabsTrigger({
         }}
         className={cn(
           "relative z-10 inline-flex items-center justify-center whitespace-nowrap bg-transparent px-3.5 py-1.5 text-sm font-medium outline-none",
+          // The selection pill shows which tab is chosen, not which has focus,
+          // so keyboard focus gets its own mark, drawn inside the tab so the
+          // scrolling tab list cannot clip it. A mid gray reads on the page
+          // and on the selected pill's fill in both themes.
+          "focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-muted-foreground",
           "text-muted-foreground hover:text-foreground rounded-full",
           className,
         )}

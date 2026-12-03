@@ -265,7 +265,7 @@ export const ADDONS: AddonEntry[] = [
       { icon: Users, title: "Collect and mark", body: "Paste each student's code: choices and equivalent answers are marked, and the working is shown for you to mark." },
     ],
     icon: Presentation,
-    tint: "from-fuchsia-400 via-purple-500 to-indigo-600",
+    tint: "from-teal-400 via-cyan-500 to-sky-600",
     permissions: [
       { p: "calculator", why: "Uses the calculator's engine to mark an equivalent answer, and reads the result a student sends." },
       { p: "panel", why: "Writing the quiz and collecting the codes, in a panel beside the calculator." },
@@ -319,7 +319,7 @@ export const ADDONS: AddonEntry[] = [
       { icon: Share2, title: "Share as a link", body: "The lesson travels inside the link. Nothing is uploaded." },
     ],
     icon: Clapperboard,
-    tint: "from-fuchsia-400 via-purple-500 to-indigo-600",
+    tint: "from-sky-400 via-blue-500 to-blue-600",
     permissions: [
       { p: "calculator", why: "Records the keys you press while recording, and presses a lesson's keys when it plays. A lesson that starts on a page opens a new document for it, saving yours first if it has changes." },
       { p: "panel", why: "Recording, editing and your lessons, in a panel beside the calculator." },
@@ -391,7 +391,7 @@ export const ADDONS: AddonEntry[] = [
       { icon: Wrench, title: "Backup, storage, diagnostics", body: "The whole handheld as one zip and back again; what's taking the room and what's held twice; and the link's counters and last events, to copy into a bug report." },
     ],
     icon: Cable,
-    tint: "from-cyan-400 via-sky-500 to-indigo-600",
+    tint: "from-cyan-400 via-sky-500 to-blue-600",
     permissions: [
       { p: "handheld", why: "Reads its documents, sends them, deletes them, and asks for its screen. Nothing leaves the cable." },
       { p: "panel", why: "Files, the screen, sync and its tools in a panel beside the calculator." },
