@@ -93,7 +93,7 @@ export function HistoryRow({
         type="button"
         onClick={onWarning}
         aria-label={`Warning: ${entry.warning[0]}`}
-        className="ml-[1.3cqw] w-[4.2cqw] shrink-0"
+        className="ml-[1.3cqw] w-[4.2cqw] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
       >
         <WarningMark />
       </button>
@@ -177,7 +177,10 @@ function Clipped({ children, scroll, active, right }: { children: ReactNode; scr
       const width = ((el.firstElementChild as HTMLElement | null)?.scrollWidth ?? 0) + parseFloat(getComputedStyle(el).paddingRight);
       const step = Math.max(1, avail * SCROLL_STEP);
       const wide = width > avail + 1;
-      setM({ wide, max: wide ? Math.ceil((width - avail) / step) : 0, step });
+      const max = wide ? Math.ceil((width - avail) / step) : 0;
+      // Equal measurements keep the same state object, so a parent render that
+      // re-runs this effect doesn't schedule a second render per history row.
+      setM((prev) => (prev.wide === wide && prev.max === max && prev.step === step ? prev : { wide, max, step }));
     };
     measure();
     const ro = new ResizeObserver(measure);
