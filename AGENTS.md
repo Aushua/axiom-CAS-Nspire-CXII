@@ -12,6 +12,7 @@ Axiom is a TI-Nspire CX II CAS-style calculator that runs entirely in the browse
 npm install
 npm run dev       # fetches Giac and copies Pyodide (predev), then Vite on :5173
 npm test          # vitest: unit tests, no browser, no Giac
+npm run test:e2e  # e2e: the whole browser suite (run only what you touched, see below)
 npm run build     # tsc --noEmit, then vite build to dist/ (prebuild fetches Giac)
 npm run bench     # every Calculator command through the real engine → docs/cas-benchmark.md
 node scripts/check-cas-correctness.mjs --n 40   # random exam-style inputs, answers checked numerically
@@ -23,7 +24,7 @@ node scripts/make-icons.mjs                       # the install icons (public/*.
 node scripts/make-banners.mjs [id …]              # the add-on store's banners (features/cas/addons/<id>/banner.png), drawn as HTML
 ```
 
-- **Before handing work back:** run `npx tsc --noEmit` and `npm test`.
+- **Before handing work back:** run `npx tsc --noEmit`, `npm test`, and the e2e test(s) for what you changed ([End-to-end tests](#end-to-end-tests) names them). Run the whole e2e suite only when you're asked to. A student-visible change needs an e2e test if it changes what the calculator does — an answer, a key, a menu, a page, a setting, a refusal; pure logic keeps its `*.test.ts`, and copy, spacing or colour needs none.
 
 ## Git and releases
 
@@ -319,4 +320,36 @@ WebMCP picks it up automatically.
 - **UI components come from beUI** (https://beui.dev): add one with `npx shadcn@latest add https://beui.dev/r/<slug>.json`, answer **no** to overwriting `lib/utils.ts`, then fix what `npx tsc --noEmit` reports (the repo checks indexed access strictly). The copy is ours: mark changes with an `Axiom:` comment.
 - **Styling.** Use Tailwind v4 with the theme in `src/index.css`. On the calculator screen use the `cas*` colours and `cqw` units; take hex values from `shared/lib/tokens.ts`.
 - **Line endings.** Keep each file's existing line endings (the repo is LF).
-- **Tests** sit beside the code (`*.test.ts`). There are no browser tests in the repo; check UI changes by running the app.
+- **Tests** sit beside the code (`*.test.ts`) for the pure logic; the browser is e2e's (below).
+
+## End-to-end tests
+
+`tests/*.e2e.ts` drive the real app in Chromium through [e2e](https://e2e.com), set up in `e2e.config.ts` (which starts `npm run dev` itself on a free port). They cover what only the browser can prove; the pure logic keeps its `*.test.ts` beside the code.
+
+**Run only what your change touches.** A file costs about 5–15 s, the app boots once:
+
+| You changed | Run |
+|---|---|
+| `engine/` (translate, format, canonical, evaluate, decimal), the keypad, `keys.ts`, the Calculator's menus and wizards | `npx e2e run tests/calculator.e2e.ts` |
+| `state/document.ts`, page handling in `cas-app.tsx`, Graphs' entries and plot | `npx e2e run tests/pages.e2e.ts` |
+| Setup, Document Settings, a preference that changes an answer | `npx e2e run tests/settings.e2e.ts` |
+| an `agent.act` test or the model config | `npx e2e run tests/agent.e2e.ts` |
+| the shell's shared parts, or you can't name what you touched | `npx e2e run --exclude-tag agent` (the product suite) |
+
+One test while fixing it: `npx e2e run tests/calculator.e2e.ts:14` (the line its `test(` opens on). `npm run test:e2e` runs everything, model test included: run it when asked, before a release, or when the change reaches shared code you can't pin to one file.
+
+**When a change needs a test.** Add one when the browser is the only place the behaviour shows and a wrong answer would ship silently:
+
+| Change | Test |
+|---|---|
+| an answer: a command, a translation, a format, or a setting that changes how a number is written | yes — `calculator.e2e.ts`, or `settings.e2e.ts` for the setting's effect |
+| a key, menu path, wizard or dialog a student presses | yes — the file for that area |
+| a page type, adding or switching pages, opening and saving a document | yes — `pages.e2e.ts`, or a new file |
+| a refusal a student can hit (Press-to-Test blocking a command, a file that won't open) | yes — the closest file |
+| pure logic that has a `*.test.ts`, or copy, spacing, colour, animation | no — the vitest test covers the logic; look at the app for the rest |
+
+- **Shape:** arrange → act → assert, one behaviour and one goal per test, its title naming the outcome, every `expect` at the end. Reuse `tests/helpers.ts` (`openCalculator`, `openGraphs`) instead of repeating setup, and name locators you use twice in a `const`.
+- **Locators:** roles and accessible names, as the docs say. The live region `screen.getByRole('status')` holds the last result ("2+2. Result: 4") and page changes ("Page 1.2, Graphs"); menus are `menu`/`menuitem`, dialogs `dialog`. Keypad keys are in the group "Keypad" and their accessible names carry the ctrl/shift meaning ("plus; shift: integral"), so match those with a RegExp (`/^plus/`); e2e matches names exactly otherwise.
+- **The model:** `agent.act('…')` takes a goal in words and lets a model work the screen. `e2e.config.ts` reads its endpoint from `LLM_BASE_URL` and its key from `LLM_API_KEY`, both in `.env` (copy `.env.example`; `.env` is never committed). There is no default endpoint: without `LLM_BASE_URL` the config won't load. Model tests carry the `agent` tag (`--exclude-tag agent` leaves them out) because they need the key and cost tokens; a passing check after an `act` records it in `.e2e/cache/`, so later runs replay it with no model call.
+- **Debugging:** read `.e2e/results/<test>/trace.md` first; `.e2e/` is the runner's output, never edit it. `--headed` watches a run, `--no-cache` rules out a stale replay.
+- **Driving it live:** `.mcp.json` registers `npx e2e mcp`, so coding agents can open the app, inspect the screen, try locators and record test lines before writing a test. Read `.agents/skills/e2e/SKILL.md` before writing or running any of it; it names the one reference (setup, writing-tests, agent, running, debugging, mcp, explore, bug-bash) each job needs.
