@@ -109,7 +109,7 @@ function TopBar({
               className={cn(
                 "mx-[0.25cqw] flex shrink-0 items-center px-[2.2cqw] text-[3.7cqw]",
                 i === active ? "h-[7.4cqw] bg-casTab text-casInk" : "mb-[0.5cqw] h-[5.6cqw] bg-casTabIdle text-casInk",
-              )}
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none")}
             >
               {label}
             </button>
@@ -134,12 +134,12 @@ function TopBar({
           tabIndex={-1}
           aria-label={angle === "RAD" ? "Radians. Switch to degrees" : "Degrees. Switch to radians"}
           onClick={onToggleAngle}
-          className="text-[2.9cqw]"
+          className="text-[2.9cqw] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
         >
           {angle}
         </button>
         <Battery />
-        <button type="button" tabIndex={-1} aria-label="Home" title="Home (Ctrl+H)" onMouseDown={(e) => e.preventDefault()} onClick={onClose}>
+        <button className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none" type="button" tabIndex={-1} aria-label="Home" title="Home (Ctrl+H)" onMouseDown={(e) => e.preventDefault()} onClick={onClose}>
           <svg aria-hidden viewBox="0 0 10 10" className="h-[3.2cqw] w-[3.2cqw]">
             <path d="M1 1 L9 9 M9 1 L1 9" stroke="currentColor" strokeWidth={1} />
           </svg>
@@ -166,7 +166,7 @@ function Arrow({ dir, dim, onClick }: { dir: "left" | "right"; dim: boolean; onC
       disabled={dim}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
-      className="mb-[2cqw] shrink-0"
+      className="mb-[2cqw] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
     >
       <svg aria-hidden viewBox="0 0 6 10" className={cn("block h-[3.2cqw] w-[1.9cqw]", dim ? "text-casDim" : "text-casStrip")}>
         <path d={dir === "left" ? "M5.5 0.5 L0.5 5 L5.5 9.5 Z" : "M0.5 0.5 L5.5 5 L0.5 9.5 Z"} fill="currentColor" />

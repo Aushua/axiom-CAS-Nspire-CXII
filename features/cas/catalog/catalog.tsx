@@ -206,7 +206,7 @@ export function CatalogOverlay({
               "flex h-[8.4cqw] items-center gap-[1cqw] px-[1.8cqw]",
               t.n === state.tab ? "bg-casScreen" : "bg-casTabIdle",
               t.built ? "text-casInk" : "text-casDim",
-            )}
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
           >
             <span>{t.n}</span>
             <span className="font-casmath text-[3.6cqw] text-casSelect">{t.glyph}</span>
@@ -235,7 +235,7 @@ export function CatalogOverlay({
                 className={cn(
                   "flex h-[6.2cqw] w-full items-center justify-between px-[1.2cqw] text-left",
                   i === state.index ? "bg-casSelect text-casScreen" : e.syntax ? "text-casInk" : "text-casDim",
-                )}
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
               >
                 <span>{e.name}</span>
                 {WIZARDS.has(e.name) && <WizardMark />}
@@ -250,7 +250,7 @@ export function CatalogOverlay({
               aria-checked={state.wizards}
               onMouseDown={(ev) => ev.preventDefault()}
               onClick={() => onChange({ ...state, wizards: !state.wizards })}
-              className="flex items-center gap-[1.4cqw]"
+              className="flex items-center gap-[1.4cqw] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
             >
               <span className="flex h-[4cqw] w-[4cqw] items-center justify-center border-[0.25cqw] border-casInk">
                 {state.wizards && (

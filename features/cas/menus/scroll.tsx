@@ -48,7 +48,7 @@ export function ScrollBar({ target }: { target: HTMLElement | null }) {
   const step = (by: number) => target.scrollBy({ top: by });
   return (
     <div aria-hidden className="ml-[1.4cqw] flex w-[3.2cqw] shrink-0 flex-col items-stretch bg-casRowAlt">
-      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => step(-view / 4)} className="flex h-[3.2cqw] items-center justify-center text-casInk">
+      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => step(-view / 4)} className="flex h-[3.2cqw] items-center justify-center text-casInk focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none">
         <Tri up className="w-[2cqw]" />
       </button>
       <div
@@ -79,7 +79,7 @@ export function ScrollBar({ target }: { target: HTMLElement | null }) {
           }}
         />
       </div>
-      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => step(view / 4)} className="flex h-[3.2cqw] items-center justify-center text-casInk">
+      <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => step(view / 4)} className="flex h-[3.2cqw] items-center justify-center text-casInk focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none">
         <Tri up={false} className="w-[2cqw]" />
       </button>
     </div>

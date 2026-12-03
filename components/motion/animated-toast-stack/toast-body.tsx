@@ -119,7 +119,7 @@ export function ToastBody({
 
   const count =
     others > 0 ? (
-      <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-foreground/[0.06] px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground">
+      <span className="inline-flex h-5 shrink-0 items-center rounded-full bg-foreground/[0.06] px-1.5 text-[12px] font-medium tabular-nums text-muted-foreground">
         <span aria-hidden="true">+{others}</span>
         <span className="sr-only">{moreLabel}</span>
       </span>
@@ -174,7 +174,7 @@ export function ToastBody({
             className={cn(
               "mt-2 inline-flex h-7 items-center rounded-full bg-foreground/[0.06] px-3 text-xs font-medium text-foreground transition-colors hover:bg-foreground/[0.1]",
               classNames?.action,
-            )}
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
           >
             {toast.action.label}
           </button>
@@ -189,7 +189,7 @@ export function ToastBody({
             className={cn(
               "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground",
               classNames?.close,
-            )}
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
           >
             <X aria-hidden="true" className="h-3.5 w-3.5" />
           </button>

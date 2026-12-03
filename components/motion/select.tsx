@@ -629,7 +629,7 @@ export function SelectItem({
           "justify-between gap-2 text-foreground",
           "disabled:pointer-events-none disabled:opacity-50",
           className,
-        )}
+        "active:opacity-80")}
       >
         {/* One highlight for the whole list: it glides after the pointer and
             jumps after a key. The selected option is marked by its check. */}

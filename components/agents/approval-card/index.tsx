@@ -161,6 +161,7 @@ function QuestionOptions({
         <Input
           value={custom}
           disabled={disabled}
+          aria-label={question.customPlaceholder ?? "Your answer"}
           placeholder={question.customPlaceholder ?? placeholder}
           onChange={(value) =>
             onChange({
@@ -400,7 +401,7 @@ export function ApprovalCard({
             ) : (
               <span
                 className={cn(
-                  "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                  "shrink-0 rounded-full border px-2 py-0.5 text-[12px] font-medium transition-colors",
                   getStatusBadgeClass(status),
                 )}
               >
@@ -413,7 +414,7 @@ export function ApprovalCard({
                   type="button"
                   aria-label={t("dismiss")}
                   onClick={onDismiss}
-                  className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:opacity-80 motion-reduce:transition-none"
                 >
                   <X className="size-4" />
                 </button>

@@ -128,7 +128,7 @@ export function ItemBase({
         disabled && "opacity-50",
         tone === "destructive" ? "text-destructive [&_svg]:text-destructive" : "[&_svg]:text-muted-foreground",
         className,
-      )}
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
     >
       {active && !disabled ? (
         <MenuItemHighlight

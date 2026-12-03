@@ -302,7 +302,7 @@ export default function ReadAloud({ surface, setSurface, host }: AddonProps) {
                 </Select>
               ) : (
                 <div className="grid gap-2 rounded-xl border border-white/[0.08] bg-muted/30 p-3">
-                  <p className="text-xs leading-relaxed text-muted-foreground">
+                  <p className="max-w-prose text-xs leading-relaxed text-muted-foreground max-w-prose">
                     No voices yet. They come from this browser and its operating system, not from Axiom: Windows, macOS, Android and ChromeOS have them
                     built in. On Linux, Chromium reads through speech-dispatcher and needs an engine such as espeak-ng, then a restart; Firefox uses the
                     system's own. A voice installed while this page is open can show up here.

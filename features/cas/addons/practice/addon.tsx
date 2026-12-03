@@ -31,7 +31,7 @@ function Stat({ label, value }: { label: string; value: number }) {
   return (
     <Card size="compact" variant="muted" className="items-center gap-0.5 px-2 py-2.5">
       <NumberTicker value={value} startOnView={false} className="text-xl font-semibold tabular-nums" />
-      <span className="text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{label}</span>
+      <span className="text-[12px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{label}</span>
     </Card>
   );
 }

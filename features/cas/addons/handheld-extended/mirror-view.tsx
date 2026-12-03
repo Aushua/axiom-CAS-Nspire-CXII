@@ -62,18 +62,18 @@ export function ScreenView({
           />
           {!frame && !error && (
             <div className="absolute inset-0 grid place-items-center">
-              <span className="animate-pulse text-[10px] font-medium tracking-[0.18em] text-[#3a4a38] uppercase">Waiting for the screen</span>
+              <span className="animate-pulse text-[12px] font-medium tracking-[0.18em] text-[#3a4a38] uppercase">Waiting for the screen</span>
             </div>
           )}
           {error && (
             <div className="absolute inset-0 grid place-items-center bg-[#0a0f0d]/85 p-4 text-center">
-              <p className="text-[11px] leading-relaxed text-white/70">{error}</p>
+              <p className="text-[12px] leading-relaxed text-white/70">{error}</p>
             </div>
           )}
         </div>
       </div>
       {frame && (
-        <div className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[10px] font-medium text-white/70 backdrop-blur-sm">
+        <div className="pointer-events-none absolute right-1.5 bottom-1.5 flex items-center gap-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[12px] font-medium text-white/70 backdrop-blur-sm">
           <span aria-hidden className={cn("size-1.5 rounded-full", busy || !live ? "bg-amber-400" : "bg-emerald-400")} />
           {!live ? "paused" : busy ? "held" : `${hz.toFixed(1)}/s`}
         </div>
@@ -147,14 +147,14 @@ export function MirrorTab({ link, busy, onProject }: { link: HandheldLink | null
         </Action>
         <span className="flex-1" />
         {rec.running && (
-          <span className="flex items-center gap-1.5 text-[11px] font-medium tabular-nums text-red-400">
+          <span className="flex items-center gap-1.5 text-[12px] font-medium tabular-nums text-red-400">
             <span aria-hidden className="size-2 animate-pulse rounded-full bg-red-500" />
             {Math.floor(rec.seconds / 60)}:{String(rec.seconds % 60).padStart(2, "0")}
           </span>
         )}
       </div>
 
-      <p className="text-[11px] leading-relaxed text-muted-foreground">
+      <p className="text-[12px] leading-relaxed text-muted-foreground">
         {paused
           ? "Paused. The calculator is free for other work."
           : "The calculator's own screen, about three times a second, one frame at a time. A transfer pauses it rather than fighting it for the cable."}

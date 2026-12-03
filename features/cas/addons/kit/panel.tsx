@@ -205,7 +205,7 @@ export function PanelHint({ id, icon: Icon, children }: { id: string; icon: Luci
     <AnimatePresence initial={false}>
       {shown && (
         <motion.div exit={{ opacity: 0, height: 0, transition: { duration: 0.2, ease: "easeOut" } }} className="overflow-hidden">
-          <p className="flex items-start gap-2 rounded-xl bg-muted/50 py-2 pr-1.5 pl-3 text-xs leading-relaxed text-muted-foreground">
+          <p className="max-w-prose flex items-start gap-2 rounded-xl bg-muted/50 py-2 pr-1.5 pl-3 text-xs leading-relaxed text-muted-foreground max-w-prose">
             <Icon size={14} aria-hidden className="mt-0.5 shrink-0" />
             <span className="flex-1">{children}</span>
             <button
@@ -216,7 +216,7 @@ export function PanelHint({ id, icon: Icon, children }: { id: string; icon: Luci
                 setPref("hintsDismissed", [...pref<string[]>("hintsDismissed", []), id]);
                 setShown(false);
               }}
-              className="grid size-5 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus/60 focus-visible:outline-none"
+              className="grid size-5 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-focus/60 focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none"
             >
               <XIcon size={12} />
             </button>

@@ -301,7 +301,7 @@ export function PreviewRail({
               onFocus={(event) => handleFocus(event.currentTarget)}
               onClick={handleSelect}
               style={sharedStyle}
-              className={sharedClassName}
+              className={cn(sharedClassName, "hover:opacity-90 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}
             >
               {itemContent}
             </a>
@@ -319,7 +319,7 @@ export function PreviewRail({
               onFocus={(event) => handleFocus(event.currentTarget)}
               onClick={handleSelect}
               style={sharedStyle}
-              className={sharedClassName}
+              className={cn(sharedClassName, "hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
             >
               {itemContent}
             </button>

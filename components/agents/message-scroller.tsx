@@ -587,7 +587,7 @@ export function MessageScroller({
                 aria-label={t("jumpToLatest")}
                 // Card fill and the strong border: it floats over messages
                 // that share the background, and must read as a control.
-                className="pointer-events-auto inline-flex size-8 items-center justify-center rounded-full border border-(--color-border-strong) bg-card text-muted-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
+                className="pointer-events-auto inline-flex size-8 items-center justify-center rounded-full border border-(--color-border-strong) bg-card text-muted-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none motion-reduce:transition-none"
               >
                 <ArrowDown aria-hidden="true" className="size-4" />
               </button>

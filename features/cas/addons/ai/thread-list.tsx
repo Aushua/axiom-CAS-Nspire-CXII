@@ -96,7 +96,7 @@ function ThreadList({ assistant, onPicked }: { assistant: Assistant; onPicked?: 
                     void switchTo(t.id);
                     onPicked?.();
                   }}
-                  className="min-w-0 flex-1 truncate rounded-xl px-2.5 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50"
+                  className="min-w-0 flex-1 truncate rounded-xl px-2.5 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 active:opacity-80"
                 >
                   <Title text={t.title} />
                 </button>

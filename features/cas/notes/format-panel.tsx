@@ -111,7 +111,7 @@ export function FormatPanel({
         "flex items-center justify-between border-[0.3cqw] bg-white text-left",
         wide ? "w-[38cqw]" : "w-[14cqw]",
         state.focus === i ? "border-[#3b78d8]" : "border-casInk",
-      )}
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
     >
       <span className={cn("px-[1.2cqw] py-[0.6cqw]", i === 0 && "text-casLabel")}>{value}</span>
       <span className="flex self-stretch items-center border-l-[0.3cqw] border-inherit px-[1.2cqw]">
@@ -128,7 +128,7 @@ export function FormatPanel({
     >
       <div className="mb-[1.6cqw] flex items-center justify-between">
         <span className="text-[4cqw] font-semibold">Format Text</span>
-        <button type="button" aria-label="Close" onMouseDown={keep} onClick={onClose} className="px-[0.6cqw] text-[5cqw] leading-none">
+        <button type="button" aria-label="Close" onMouseDown={keep} onClick={onClose} className="px-[0.6cqw] text-[5cqw] leading-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none">
           ×
         </button>
       </div>
@@ -152,7 +152,7 @@ export function FormatPanel({
               "mx-auto flex h-[7cqw] w-[9cqw] items-center justify-center rounded-[0.6cqw] border-[0.3cqw]",
               state.focus === i + 2 ? "border-[#3b78d8]" : "border-transparent",
               now.on[b] && "bg-casSelectSoft",
-            )}
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
           >
             {FACES[b]}
           </button>

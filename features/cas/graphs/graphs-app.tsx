@@ -1662,7 +1662,7 @@ function DEEntry({ page, onCursor, onSelect, onSettings }: { page: GraphsPage; o
           type="button"
           aria-label="Differential Equation settings"
           onClick={onSettings}
-          className="ml-auto border border-casRule px-[0.5em] font-casui text-[0.8em] leading-tight hover:bg-casRowAlt"
+          className="ml-auto border border-casRule px-[0.5em] font-casui text-[0.8em] leading-tight hover:bg-casRowAlt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 disabled:opacity-50 disabled:pointer-events-none"
         >
           …
         </button>
@@ -1727,7 +1727,7 @@ export function SliderMenu({
             role="menuitem"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => onPick(action)}
-            className="flex w-full items-center gap-[0.6em] whitespace-nowrap px-[0.6em] py-[0.25em] text-left hover:bg-casSelect hover:text-casScreen"
+            className="flex w-full items-center gap-[0.6em] whitespace-nowrap px-[0.6em] py-[0.25em] text-left hover:bg-casSelect hover:text-casScreen focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 disabled:opacity-50 disabled:pointer-events-none"
           >
             <span>{i + 1}</span>
             {label}

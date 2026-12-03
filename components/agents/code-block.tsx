@@ -126,12 +126,12 @@ export function CodeBlock({
             {filename}
           </span>
         ) : null}
-        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/55">
+        <span className="text-[12px] font-medium uppercase tracking-wide text-muted-foreground/55">
           {language}
         </span>
         <span
           className={cn(
-            "ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] font-medium",
+            "ml-auto inline-flex shrink-0 items-center gap-1 text-[12px] font-medium",
             streaming
               ? "text-blue-600 dark:text-blue-400"
               : "text-emerald-600 dark:text-emerald-400",
@@ -156,7 +156,7 @@ export function CodeBlock({
               onClick={handleCopy}
               whileTap={reduce ? undefined : { scale: 0.95 }}
               transition={SPRING_PRESS}
-              className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:bg-background/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
             >
               <IconSwap id={copied ? "copied" : "copy"}>
                 {copied ? (

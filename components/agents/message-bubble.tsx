@@ -409,7 +409,7 @@ export function MessageBubbleCollapsible({
         className={cn(
           "mt-2 inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
           triggerClassName,
-        )}
+        "disabled:opacity-50 disabled:pointer-events-none")}
       >
         <span>{currentOpen
             ? (lessLabel ?? t("showLess"))

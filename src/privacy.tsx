@@ -56,7 +56,7 @@ export function PrivacyPage() {
         </AnimatedBadge>
       </div>
 
-      <h1 className="mt-6 text-[28px] leading-tight font-semibold tracking-[-0.02em] text-ink">Privacy</h1>
+      <h1 className="mt-6 text-[28px] leading-tight font-bold tracking-[-0.02em] text-ink">Privacy</h1>
       <p className="mt-2 text-[15px] leading-relaxed text-neutral-400">Last updated {UPDATED}.</p>
 
       <Card className="mt-6 border-white/10 bg-white/[0.03]">

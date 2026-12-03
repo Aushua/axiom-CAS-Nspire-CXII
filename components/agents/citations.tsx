@@ -120,9 +120,9 @@ export function Citation({
       className={cn(
         // A foreground tint, not bg-muted: muted is the bubble colour, so a
         // muted marker would vanish inside a soft bubble.
-        "mx-0.5 inline-flex min-w-4 -translate-y-0.5 items-center justify-center rounded-full bg-foreground/[0.07] px-1 py-0.5 text-[11px] font-medium leading-none text-muted-foreground no-underline outline-none transition-colors hover:bg-foreground/[0.12] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        "mx-0.5 inline-flex min-w-4 -translate-y-0.5 items-center justify-center rounded-full bg-foreground/[0.07] px-1 py-0.5 text-[12px] font-medium leading-none text-muted-foreground no-underline outline-none transition-colors hover:bg-foreground/[0.12] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
         className,
-      )}
+      "active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}
     >
       {index}
     </a>
@@ -206,7 +206,7 @@ function CitationRow({
     <>
       <CitationFavicon url={citation.url} icon={citation.icon} />
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <span className="truncate text-sm font-medium text-foreground/80 transition-colors group-hover/citation:text-foreground">
+        <span className="truncate text-sm font-medium text-foreground/80 transition-colors group-hover/citation:text-foreground motion-reduce:transition-none">
           {citation.title}
         </span>
         {citation.domain ? (
@@ -216,11 +216,11 @@ function CitationRow({
         ) : null}
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
-        <span className="grid size-5 place-items-center rounded-full bg-foreground/[0.05] text-[11px] font-medium tabular-nums text-muted-foreground">
+        <span className="grid size-5 place-items-center rounded-full bg-foreground/[0.05] text-[12px] font-medium tabular-nums text-muted-foreground">
           {index}
         </span>
         {citation.url ? (
-          <ExternalLink className="size-3.5 text-muted-foreground/40 transition-colors group-hover/citation:text-muted-foreground" />
+          <ExternalLink className="size-3.5 text-muted-foreground/40 transition-colors motion-reduce:transition-none group-hover/citation:text-muted-foreground" />
         ) : null}
       </span>
     </>
@@ -239,13 +239,13 @@ function CitationRow({
       href={citation.url}
       target="_blank"
       rel="noreferrer noopener"
-      className={className}
+      className={cn(className, "active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}
     >
       {content}
     </a>
   ) : citation.onSelect ? (
     // Axiom: a calculator source opens where it is.
-    <button id={id} type="button" onClick={citation.onSelect} className={cn(className, "w-full text-left")}>
+    <button id={id} type="button" onClick={citation.onSelect} className={cn(className, "w-full text-left", "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}>
       {content}
     </button>
   ) : (
@@ -379,11 +379,11 @@ export function Citations({
         aria-expanded={currentOpen}
         aria-controls={contentId}
         onClick={() => setOpen(!currentOpen)}
-        className="group -ml-1 flex min-h-8 items-center gap-2 rounded-full px-1 text-left text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="group -ml-1 flex min-h-8 items-center gap-2 rounded-full px-1 text-left text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
       >
         <BookOpenText className="size-4" />
         <span className="font-medium">{title ?? t("title")}</span>
-        <span className="rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[11px] font-medium tabular-nums">
+        <span className="rounded-full bg-foreground/[0.06] px-1.5 py-0.5 text-[12px] font-medium tabular-nums">
           {citations.length}
         </span>
         <motion.span

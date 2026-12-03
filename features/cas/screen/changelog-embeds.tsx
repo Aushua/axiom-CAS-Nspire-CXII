@@ -41,13 +41,13 @@ export function AddonLink({ href, onOpen, children }: { href: string; onOpen: (i
           type="button"
           onClick={() => onOpen(a.id)}
           data-cuelume-navigate
-          className="block w-60 cursor-pointer text-left"
+          className="block w-60 cursor-pointer text-left active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
         >
           <span className="flex items-center gap-2.5">
             <Tile a={a} className="size-8 rounded-[0.6rem]" iconSize={17} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-semibold text-foreground">{a.name}</span>
-              <span className="block truncate text-[11px] text-neutral-500">by {a.author}</span>
+              <span className="block truncate text-[12px] text-neutral-500">by {a.author}</span>
             </span>
             <ChevronRight size={14} aria-hidden className="shrink-0 text-neutral-500" />
           </span>
@@ -62,7 +62,7 @@ export function AddonLink({ href, onOpen, children }: { href: string; onOpen: (i
           onOpen(a.id);
         }}
         data-cuelume-navigate
-        className="-mx-1 rounded-md px-1 py-0.5 underline-offset-2 transition-colors hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="-mx-1 rounded-md px-1 py-0.5 underline-offset-2 transition-colors hover:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none"
       >
         {children}
       </a>
@@ -112,7 +112,7 @@ export function Embed({
         type="button"
         onClick={() => onShow(arg)}
         data-cuelume-navigate
-        className={`${pill} cursor-pointer transition-colors hover:bg-white/[0.09] hover:text-foreground`}
+        className={`${pill} cursor-pointer transition-colors hover:bg-white/[0.09] hover:text-foreground active:opacity-80 disabled:opacity-50 disabled:pointer-events-none`}
       >
         {label}
       </button>
@@ -127,7 +127,7 @@ export function Embed({
         target="_blank"
         rel="noreferrer"
         data-cuelume-navigate
-        className="my-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[11.5px] text-neutral-400 transition-colors hover:bg-white/[0.08] hover:text-neutral-200"
+        className="my-2 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-2.5 py-1 font-mono text-[12px] text-neutral-400 transition-colors hover:bg-white/[0.08] hover:text-neutral-200 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none"
       >
         <FileCode2 size={13} aria-hidden className="shrink-0" />
         <span className="truncate">{arg}</span>

@@ -49,7 +49,7 @@ import { AddonBar, AddonGlow } from "../kit/bar";
 import { capName, LINK, lessonLink, menuClosed, menuPicked, migrate, newStep, PAGE_NAMES, readLessonLink, record, startRec, tidy, writeCaption, type Lesson, type Rec, type Step, type Where } from "./lesson";
 import { startText, usePlayer, type Player } from "./player";
 
-const TINT = "from-fuchsia-400 via-purple-500 to-indigo-600";
+const TINT = "from-sky-400 via-blue-500 to-blue-600";
 
 /** Where the next key will land, read just before the calculator takes it. */
 function whereNow(h: AgentHost): Where {
@@ -75,7 +75,7 @@ const Chip = ({ text, on, onRemove }: { text: string; on?: boolean; onRemove?: (
   <kbd
     className={cn(
       "group/chip inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-0.5 font-mono text-[13px] whitespace-pre-wrap transition-colors",
-      on && "border-fuchsia-300/60 bg-fuchsia-400/20",
+      on && "border-sky-300/60 bg-sky-400/20",
     )}
   >
     {text}
@@ -420,7 +420,7 @@ function LessonBar({ player }: { player: Player }) {
               <Clapperboard size={16} strokeWidth={1.9} />
             </span>
             <div className="mr-auto min-w-0">
-              {st.shared && fresh && <p className="text-[11px] font-medium text-fuchsia-300">You've been sent a lesson</p>}
+              {st.shared && fresh && <p className="text-[12px] font-medium text-sky-300">You've been sent a lesson</p>}
               <p className="truncate text-sm font-semibold tracking-[-0.01em]">{l.title}</p>
               <p className="line-clamp-2 text-xs text-muted-foreground" aria-live="polite">
                 {done ? "Finished. Play to watch it again." : fresh ? `${l.steps.length} ${l.steps.length === 1 ? "step" : "steps"}. ${startText(l)}` : `Step ${st.pos.step + 1} of ${l.steps.length}${step?.caption ? `: ${step.caption}` : ""}`}
@@ -435,7 +435,7 @@ function LessonBar({ player }: { player: Player }) {
                     initial={still ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.8 }}
                     animate={{ opacity: 1, y: 0, scale: 1, transition: { type: "spring", duration: 0.25, bounce: 0.35 } }}
                     exit={{ opacity: 0, y: -6, transition: { duration: 0.12 } }}
-                    className="rounded-md border border-fuchsia-300/50 bg-fuchsia-400/20 px-2 py-1 font-mono text-xs"
+                    className="rounded-md border border-sky-300/50 bg-sky-400/20 px-2 py-1 font-mono text-xs"
                   >
                     {st.pressed.name}
                   </motion.kbd>
@@ -483,7 +483,7 @@ function LessonBar({ player }: { player: Player }) {
                   className="group h-3 flex-1 py-1 disabled:cursor-wait"
                 >
                   <span className="block h-1 overflow-hidden rounded-full bg-white/10 group-hover:bg-white/20">
-                    <span className="block h-full rounded-full bg-linear-to-r from-fuchsia-400 to-purple-500 transition-[width] duration-200" style={{ width: `${fill * 100}%` }} />
+                    <span className="block h-full rounded-full bg-linear-to-r from-sky-400 to-blue-500 transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${fill * 100}%` }} />
                   </span>
                 </button>
               );

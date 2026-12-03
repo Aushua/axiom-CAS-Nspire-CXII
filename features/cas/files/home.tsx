@@ -128,7 +128,7 @@ export function HomeScreen({
         className={cn(
           "flex h-[7.4cqw] w-full items-center gap-[3cqw] px-[2.2cqw] text-left",
           on ? "bg-casSelect text-white" : dim ? "text-casDim" : "text-white",
-        )}
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
       >
         <span className="w-[3cqw]">{item.key}</span>
         {item.label}
@@ -163,7 +163,7 @@ export function HomeScreen({
                 "flex size-[10.4cqw] items-center justify-center rounded-[1.8cqw] text-white",
                 !ic.on && "opacity-35",
                 on && "outline-solid outline-[0.7cqw] outline-offset-[0.5cqw] outline-casSelect",
-              )}
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
               style={{ background: ic.colour }}
             >
               {ic.glyph}

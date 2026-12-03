@@ -36,25 +36,25 @@ export function Legal() {
   const link = "underline decoration-neutral-600 underline-offset-2 transition-colors duration-150 hover:text-neutral-200 hover:decoration-neutral-300";
   const install = useInstall();
   return (
-    <p className="m-0 text-[12px] leading-relaxed text-neutral-500">
+    <p className="max-w-prose m-0 text-[12px] leading-relaxed text-neutral-500 max-w-prose">
       Free software under the{" "}
       {/* A new tab: in the installed app there's no Back button to return from it. */}
-      <a href="cas/giac/COPYING" target="_blank" rel="noreferrer" className={link}>
+      <a href="cas/giac/COPYING" target="_blank" rel="noreferrer" className={cn(link, "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}>
         GNU GPL v3
       </a>
       , with no warranty.{" "}
-      <a href={CAS_SOURCE} className={link}>
+      <a href={CAS_SOURCE} className={cn(link, "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}>
         Source
       </a>
       . Maths by{" "}
-      <a href={GIAC_SOURCE} className={link}>
+      <a href={GIAC_SOURCE} className={cn(link, "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}>
         Giac
       </a>
       . Not affiliated with Texas Instruments. Axiom v{__APP_VERSION__}.
       {install && (
         <>
           {" "}
-          <button type="button" onClick={() => void install()} className={cn(link, "cursor-pointer text-neutral-400")}>
+          <button type="button" onClick={() => void install()} className={cn(link, "cursor-pointer text-neutral-400", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}>
             Install app
           </button>
         </>
@@ -320,7 +320,7 @@ export function LoadingScreen({
           className="h-0.5 w-40 overflow-hidden rounded-full bg-white/10"
         >
           <div
-            className="h-full origin-left bg-ink transition-transform duration-150 ease-out"
+            className="h-full origin-left bg-ink transition-transform duration-150 ease-out motion-reduce:transition-none"
             style={{ transform: `scaleX(${fetching ? loaded / total : 1})` }}
           />
         </div>
@@ -379,7 +379,7 @@ export function SliderPrompt({
               className={cn(
                 "mb-[1.2cqw] flex items-center gap-[1.4cqw] border-[0.4cqw] p-[0.6cqw] text-casLabel",
                 i === ask.focus ? "border-casSelect" : "border-transparent",
-              )}
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
             >
               <CheckBox on={Boolean(ask.on[i])} />
               {n}
@@ -391,7 +391,7 @@ export function SliderPrompt({
               tabIndex={-1}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onAnswer(true)}
-              className="border-[0.25cqw] border-casRule px-[4.4cqw] py-[1cqw]"
+              className="border-[0.25cqw] border-casRule px-[4.4cqw] py-[1cqw] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
             >
               OK
             </button>
@@ -400,7 +400,7 @@ export function SliderPrompt({
               tabIndex={-1}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => onAnswer(false)}
-              className="px-[2cqw] py-[1cqw]"
+              className="px-[2cqw] py-[1cqw] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
             >
               Cancel
             </button>
@@ -449,18 +449,18 @@ export function MessageDialog({
               key={b.label}
               type="button"
               onClick={b.run}
-              className={i === 0 ? "bg-casSelect px-[4cqw] py-[1cqw] text-casScreen" : "border-[0.25cqw] border-casRule px-[3cqw] py-[1cqw] text-casInk"}
+              className={cn(i === 0 ? "bg-casSelect px-[4cqw] py-[1cqw] text-casScreen" : "border-[0.25cqw] border-casRule px-[3cqw] py-[1cqw] text-casInk", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
             >
               {b.label}
             </button>
           ))}
           {!buttons && (
-          <button type="button" onClick={onClose} className="bg-casSelect px-[5cqw] py-[1cqw] text-casScreen">
+          <button type="button" onClick={onClose} className="bg-casSelect px-[5cqw] py-[1cqw] text-casScreen focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none">
             OK
           </button>
           )}
           {onCancel && !buttons && (
-            <button type="button" onClick={onCancel} className="border-[0.25cqw] border-casRule px-[3cqw] py-[1cqw] text-casInk">
+            <button type="button" onClick={onCancel} className="border-[0.25cqw] border-casRule px-[3cqw] py-[1cqw] text-casInk focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none">
               Cancel
             </button>
           )}

@@ -139,7 +139,7 @@ type Entry =
   | { kind: "row"; key: string; item: CommandItem; index: number; size: number };
 
 const KEY =
-  "inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border px-1 font-sans text-[11px] text-muted-foreground";
+  "inline-flex h-5 min-w-5 items-center justify-center rounded-md border border-border px-1 font-sans text-[12px] text-muted-foreground";
 
 export function CommandPalette({
   items,
@@ -440,6 +440,7 @@ export function CommandPalette({
                   <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                   <input
                     ref={inputRef}
+                    aria-label="Search commands"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={placeholder}
@@ -459,7 +460,7 @@ export function CommandPalette({
                       // an icon column - and the zoom outlives the palette. 16px on
                       // touch keeps the page at scale 1; pointer devices keep 14px.
                       canTouch && "text-base",
-                    )}
+                    "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                   />
                 </div>
                 <div
@@ -530,7 +531,7 @@ export function CommandPalette({
                                 isActive
                                   ? "text-foreground"
                                   : "text-muted-foreground",
-                              )}
+                              "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                             >
                               {isActive ? (
                                 <motion.span
@@ -593,7 +594,7 @@ export function CommandPalette({
                         <button
                           type="button"
                           onClick={clearRecent}
-                          className="-mx-2 rounded-full px-2 py-1 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                          className="-mx-2 rounded-full px-2 py-1 outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:opacity-80 disabled:opacity-50 disabled:pointer-events-none motion-reduce:transition-none"
                         >
                           {t("clearRecent")}
                         </button>

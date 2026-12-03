@@ -170,7 +170,7 @@ function AddonCard({ a, ...shared }: Shared & { a: AddonEntry }) {
       <Card size="compact" interactive className="flex-row items-start gap-3 px-3 py-3">
         <Tile a={a} className="size-12 rounded-[0.9rem]" iconSize={23} />
         <div className="min-w-0 flex-1">
-          <button type="button" onClick={() => shared.onShow(a.id)} data-cuelume-navigate className={cn("block max-w-full truncate text-left font-medium focus-visible:outline-none", CARD_TARGET_CLASS)}>
+          <button type="button" onClick={() => shared.onShow(a.id)} data-cuelume-navigate className={cn("block max-w-full truncate text-left font-medium focus-visible:outline-none", CARD_TARGET_CLASS, "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}>
             {a.name}
           </button>
           {/* Two lines: the tagline is what the card is for, so it doesn't truncate to nothing. */}
@@ -240,7 +240,7 @@ function Hero({ list, ...shared }: Shared & { list: AddonEntry[] }) {
   };
   return (
     <section aria-roledescription="carousel" aria-label="Featured add-ons" className="grid grid-cols-1 gap-3">
-      <div className="relative isolate h-60 overflow-hidden rounded-3xl">
+      <div className="relative isolate h-60 overflow-hidden rounded-2xl">
         <AnimatePresence initial={false} custom={dir}>
           <motion.div
             key={a.id}
@@ -261,7 +261,7 @@ function Hero({ list, ...shared }: Shared & { list: AddonEntry[] }) {
               <div aria-hidden className={cn("absolute inset-0 -z-20 bg-radial-[ellipse_at_0%_100%] opacity-40", a.tint, "via-transparent to-transparent")} />
             )}
             {banner ? null : shot ? (
-              <img src={shot} alt="" className="absolute top-5 right-6 -z-10 hidden h-[120%] rotate-2 rounded-xl shadow-2xl ring-1 ring-black/15 sm:block" />
+              <img src={shot} alt="" className="absolute top-5 right-6 -z-10 hidden h-[120%] rotate-2 rounded-xl shadow-lg ring-1 ring-black/15 sm:block" />
             ) : (
               <a.icon aria-hidden size={260} strokeWidth={1} className="absolute -top-10 -right-8 -z-10 rotate-12 opacity-20" />
             )}
@@ -271,12 +271,12 @@ function Hero({ list, ...shared }: Shared & { list: AddonEntry[] }) {
                 <a.icon size={30} strokeWidth={1.75} />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-semibold tracking-[0.14em] text-white/80 uppercase">Featured · {CATEGORIES[a.category].name}</p>
+                <p className="text-[12px] font-semibold tracking-[0.14em] text-white/80 uppercase">Featured · {CATEGORIES[a.category].name}</p>
                 <button
                   type="button"
                   onClick={() => shared.onShow(a.id)}
                   data-cuelume-navigate
-                  className="text-left text-2xl font-semibold tracking-tight after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-white focus-visible:after:ring-inset"
+                  className="text-left text-2xl font-semibold tracking-tight after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-white focus-visible:after:ring-inset active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
                 >
                   {a.name}
                 </button>
@@ -287,7 +287,7 @@ function Hero({ list, ...shared }: Shared & { list: AddonEntry[] }) {
           </motion.div>
         </AnimatePresence>
         {/* Over the slides, so a dark banner still has an edge. */}
-        <div aria-hidden className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-white/10 ring-inset" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-white/10 ring-inset" />
       </div>
       {list.length > 1 && (
         <div className="flex items-center justify-center gap-3">
@@ -302,7 +302,7 @@ function Hero({ list, ...shared }: Shared & { list: AddonEntry[] }) {
                 aria-label={`Show ${f.name}`}
                 aria-current={n === i}
                 onClick={() => n !== i && go(n)}
-                className={cn("h-1.5 rounded-full bg-muted-foreground/40 transition-[width,background-color] duration-300", n === i ? "w-6 bg-foreground" : "w-1.5 hover:bg-muted-foreground/70")}
+                className={cn("h-1.5 rounded-full bg-muted-foreground/40 transition-[width,background-color] duration-300", n === i ? "w-6 bg-foreground" : "w-1.5 hover:bg-muted-foreground/70", "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
               />
             ))}
           </div>
@@ -318,7 +318,7 @@ function Hero({ list, ...shared }: Shared & { list: AddonEntry[] }) {
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid content-start justify-items-center gap-1 px-3 py-1 text-center">
-      <dt className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</dt>
+      <dt className="text-[12px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</dt>
       <dd className="m-0 text-sm font-medium">{children}</dd>
     </div>
   );
@@ -460,7 +460,7 @@ function Detail({ a, size, liked, onLike, ...shared }: Shared & { a: AddonEntry;
         <Tile a={a} className="size-24 rounded-[1.6rem]" iconSize={44} />
         <div ref={removeArea} className="grid min-w-0 flex-1 gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 ref={heading} tabIndex={-1} className="text-2xl font-semibold tracking-tight focus:outline-none">
+            <h2 ref={heading} tabIndex={-1} className="text-2xl font-bold tracking-tight focus:outline-none">
               {a.name}
             </h2>
             {on && (
@@ -601,7 +601,7 @@ function PacksWarning({ open, size, onCancel, onAccept }: { open: boolean; size?
             <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-500/15 text-amber-300">
               <ShieldAlert size={20} />
             </span>
-            <h2 className="text-lg font-semibold tracking-tight">Before you turn on Packs</h2>
+            <h2 className="text-lg font-bold tracking-tight">Before you turn on Packs</h2>
           </div>
           <div id="packs-warning" className="grid gap-3 text-sm leading-relaxed text-muted-foreground">
             <p>
@@ -689,7 +689,7 @@ function PacksShelf({ installed, onChange, size }: Pick<Shared, "installed" | "o
         </div>
         {progress !== null && (
           <div role="progressbar" aria-label="Downloading Packs" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} className="h-1.5 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full rounded-full bg-emerald-400 transition-[width] duration-200" style={{ width: `${Math.round(progress * 100)}%` }} />
+            <div className="h-full rounded-full bg-emerald-400 transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${Math.round(progress * 100)}%` }} />
           </div>
         )}
       </Card>
@@ -749,7 +749,7 @@ export function AddonsPanel({ open, onOpenChange, at, wanted, installed, onChang
       className={cn(
         "block w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors",
         here(it.id) ? "bg-white/[0.08] font-medium text-foreground" : "text-muted-foreground hover:text-foreground",
-      )}
+      "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
     >
       {/* One child: SharedLayoutBg wraps a row's content in a block of its own. */}
       <span className="flex items-center gap-2.5">
@@ -851,7 +851,7 @@ export function AddonsPanel({ open, onOpenChange, at, wanted, installed, onChang
             <SharedLayoutBg inset={0} className="grid gap-0.5" pillClassName="rounded-lg bg-white/[0.05]">
               {nav.map(navItem)}
             </SharedLayoutBg>
-            <p className="px-2.5 pt-4 pb-1 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Categories</p>
+            <p className="px-2.5 pt-4 pb-1 text-[12px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Categories</p>
             <SharedLayoutBg inset={0} className="grid gap-0.5" pillClassName="rounded-lg bg-white/[0.05]">
               {cats.map(navItem)}
             </SharedLayoutBg>

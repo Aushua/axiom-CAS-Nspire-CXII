@@ -109,7 +109,7 @@ export function Preview({
               </motion.p>
             ) : (
               <motion.div key="in" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.22 } }} className="grid gap-2.5">
-                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                <div className="flex flex-wrap gap-1.5 text-[12px]">
                   <span className="rounded-full bg-white/[0.06] px-2 py-0.5">
                     {inside.pages.length} page{inside.pages.length === 1 ? "" : "s"}
                   </span>
@@ -137,7 +137,7 @@ export function Preview({
                   ))}
                 </ul>
                 {inside.first.length > 0 && (
-                  <div className="rounded-xl bg-black/25 p-2 font-mono text-[11px] leading-relaxed text-muted-foreground">
+                  <div className="rounded-xl bg-black/25 p-2 font-mono text-[12px] leading-relaxed text-muted-foreground">
                     {inside.first.map((t, i) => (
                       <p key={i} className="truncate">
                         {t}

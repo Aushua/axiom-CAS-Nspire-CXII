@@ -61,11 +61,11 @@ export function MovingBar({ moving, onStop }: { moving: Moving | null; onStop?: 
       {moving && (
         <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
           <div className="grid gap-1.5 rounded-xl bg-white/[0.04] p-2.5">
-            <div className="flex items-baseline gap-2 text-[11px]">
+            <div className="flex items-baseline gap-2 text-[12px]">
               <span className="min-w-0 flex-1 truncate">{moving.label}</span>
               <span className="tabular-nums text-muted-foreground">{moving.total ? `${Math.round((moving.done / moving.total) * 100)}%` : ""}</span>
               {onStop && (
-                <button onClick={onStop} className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                <button onClick={onStop} className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline active:opacity-80 disabled:opacity-50 disabled:pointer-events-none">
                   Stop
                 </button>
               )}
@@ -77,7 +77,7 @@ export function MovingBar({ moving, onStop }: { moving: Moving | null; onStop?: 
                 transition={{ type: "spring", duration: 0.35, bounce: 0 }}
               />
             </div>
-            <div className="flex justify-between text-[10px] tabular-nums text-muted-foreground">
+            <div className="flex justify-between text-[12px] tabular-nums text-muted-foreground">
               <span>
                 {size(moving.done)}
                 {moving.total ? ` of ${size(moving.total)}` : ""}
@@ -294,13 +294,13 @@ export function FilesTab({ api, link, setBusy }: { api: HandheldApi; link: Handh
           <ArrowUp />
         </Icon>
         <nav aria-label="Folder" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto text-xs">
-          <button onClick={() => setDir("/")} className={cn("shrink-0 rounded px-1 py-0.5 hover:bg-white/[0.06]", dir === "/" && "font-medium text-foreground")}>
+          <button onClick={() => setDir("/")} className={cn("shrink-0 rounded px-1 py-0.5 hover:bg-white/[0.06]", dir === "/" && "font-medium text-foreground", "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}>
             Documents
           </button>
           {crumbs(dir).map((c) => (
             <span key={c.path} className="flex shrink-0 items-center">
               <ChevronRight size={11} className="text-muted-foreground/50" aria-hidden />
-              <button onClick={() => setDir(c.path)} className={cn("rounded px-1 py-0.5 hover:bg-white/[0.06]", c.path === dir ? "font-medium text-foreground" : "text-muted-foreground")}>
+              <button onClick={() => setDir(c.path)} className={cn("rounded px-1 py-0.5 hover:bg-white/[0.06]", c.path === dir ? "font-medium text-foreground" : "text-muted-foreground", "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}>
                 {c.name}
               </button>
             </span>
@@ -365,14 +365,14 @@ export function FilesTab({ api, link, setBusy }: { api: HandheldApi; link: Handh
                       setPeek(e);
                     }}
                     aria-label={`Look inside ${e.name}`}
-                    className="rounded p-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground"
+                    className="rounded p-0.5 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 hover:text-foreground active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
                   >
                     <Eye size={13} />
                   </button>
                 )}
-                {!e.dir && <span className="text-[11px] tabular-nums text-muted-foreground">{size(e.size)}</span>}
+                {!e.dir && <span className="text-[12px] tabular-nums text-muted-foreground">{size(e.size)}</span>}
                 {/* A CX II gives some files a count rather than a date (1 for NspireLogs.zip): show real dates only. */}
-                {e.date > 946_684_800 && <span className="hidden w-16 text-right text-[11px] text-muted-foreground sm:inline">{new Date(e.date * 1000).toLocaleDateString()}</span>}
+                {e.date > 946_684_800 && <span className="hidden w-16 text-right text-[12px] text-muted-foreground sm:inline">{new Date(e.date * 1000).toLocaleDateString()}</span>}
               </div>
             );
           })
@@ -470,13 +470,14 @@ export function FilesTab({ api, link, setBusy }: { api: HandheldApi; link: Handh
           Send files…
         </Button>
         <span className="flex-1" />
-        <span className="text-[10px] text-muted-foreground">{chosen.length ? `${chosen.length} chosen` : "Drop files to send"}</span>
+        <span className="text-[12px] text-muted-foreground">{chosen.length ? `${chosen.length} chosen` : "Drop files to send"}</span>
       </div>
 
-      <input
+      <input className="active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
         ref={picker}
         type="file"
         accept=".tns,.py"
+        aria-label="Choose files"
         multiple
         hidden
         onChange={async (ev) => {

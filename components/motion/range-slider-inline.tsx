@@ -342,7 +342,7 @@ export function InlineSlider({
             commit(next);
           }
         }}
-        className="absolute inset-0 cursor-inherit touch-none rounded-lg border-0 outline-none"
+        className="absolute inset-0 cursor-inherit touch-none rounded-lg border-0 outline-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
       />
     </div>
   );

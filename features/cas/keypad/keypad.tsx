@@ -484,7 +484,7 @@ function KeyButton({
         on && spec.act !== "shift" && "bg-[#e5484d] text-white",
         on && spec.act === "shift" && "bg-casSelect text-white",
         className,
-      )}
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none")}
     >
       {spec.face}
     </button>
@@ -507,7 +507,7 @@ function Touchpad({ onKey, ctrl, clearCtrl }: { onKey: (k: Key) => void; ctrl: b
         clearCtrl();
         if (use) onKey(use);
       }}
-      className={cn("absolute flex items-center justify-center text-casPadText active:bg-casPadRim", cls)}
+      className={cn("absolute flex items-center justify-center text-casPadText active:bg-casPadRim", cls, "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none")}
     >
       <svg viewBox="0 0 10 10" className="h-[max(1.8cqw,8px)] w-[max(1.8cqw,8px)]" aria-hidden>
         <path d={d} fill="currentColor" />
@@ -531,7 +531,7 @@ function Touchpad({ onKey, ctrl, clearCtrl }: { onKey: (k: Key) => void; ctrl: b
             clearCtrl();
             onKey({ k: "click" });
           }}
-          className="absolute left-1/2 top-1/2 flex h-[36%] w-[30%] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-card border-[0.4cqw] border-casPadRim bg-casKeyFn active:bg-casPadRim"
+          className="absolute left-1/2 top-1/2 flex h-[36%] w-[30%] -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-card border-[0.4cqw] border-casPadRim bg-casKeyFn active:bg-casPadRim focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
         >
           <svg viewBox="0 0 12 12" className="h-[3cqw] w-[3cqw] text-casKeyFnText" aria-hidden>
             <path d="M3 2 L3 10 L5.4 7.8 L7 11 L8.4 10.3 L6.8 7.2 L9.8 7 Z" fill="currentColor" />

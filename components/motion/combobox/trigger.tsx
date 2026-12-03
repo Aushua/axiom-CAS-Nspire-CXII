@@ -191,7 +191,7 @@ export function ComboboxInput({
         className={cn(
           "h-10 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed",
           className,
-        )}
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80")}
       />
     </div>
   );

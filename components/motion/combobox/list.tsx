@@ -71,7 +71,7 @@ export interface ComboboxLabelProps {
 export function ComboboxLabel({ children, className }: ComboboxLabelProps) {
   const groupId = useContext(ComboboxGroupContext);
   const labelClassName = cn(
-    "w-full px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-muted-foreground",
+    "w-full px-3 py-1.5 text-[12px] font-medium uppercase tracking-[0.12em] text-muted-foreground",
     className,
   );
   return groupId ? (
@@ -171,7 +171,7 @@ export function ComboboxItem({
         active ? "text-foreground" : "text-muted-foreground",
         "disabled:pointer-events-none disabled:opacity-45",
         className,
-      )}>
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80")}>
       {active ? (
         <motion.span
           aria-hidden

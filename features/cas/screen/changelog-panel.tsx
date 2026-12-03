@@ -66,7 +66,7 @@ function when(date: string): string {
 const NOTES =
   "text-[13px] leading-relaxed text-neutral-300 [&_p]:my-0 [&_p+p]:mt-2.5 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_li]:marker:text-neutral-600 [&_strong]:font-semibold [&_strong]:text-neutral-100 [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-1 [&_code]:py-px [&_code]:text-[0.92em] [&_a]:text-sky-300 [&_a]:underline [&_a]:decoration-sky-300/40 [&_a]:underline-offset-2 hover:[&_a]:decoration-sky-300 [&_blockquote]:my-4 [&_blockquote]:border-l-2 [&_blockquote]:border-white/15 [&_blockquote]:pl-3 [&_blockquote]:text-neutral-400 [&_h4]:mt-4 [&_h4]:text-[12px] [&_h4]:font-semibold [&_h4]:text-neutral-200 [&_img]:rounded-xl [&_img]:border [&_img]:border-white/10 [&_hr]:my-4 [&_hr]:border-white/10";
 /** A release's markdown sits on a narrow column: a table fills it evenly and its cells wrap (Streamdown's own cells never do). */
-const WIDE = `${NOTES} [&_table]:w-full [&_table]:table-fixed [&_table]:text-[11px] sm:[&_table]:text-[12px] [&_table_th]:whitespace-normal [&_table_td]:whitespace-normal [&_table_th]:px-2 [&_table_td]:px-2 [&_table_th]:[overflow-wrap:anywhere] [&_table_td]:[overflow-wrap:anywhere]`;
+const WIDE = `${NOTES} [&_table]:w-full [&_table]:table-fixed [&_table]:text-[12px] sm:[&_table]:text-[12px] [&_table_th]:whitespace-normal [&_table_td]:whitespace-normal [&_table_th]:px-2 [&_table_td]:px-2 [&_table_th]:[overflow-wrap:anywhere] [&_table_td]:[overflow-wrap:anywhere]`;
 
 /**
  * A release's body in order: its markdown, its `- [x]` task lines (beUI's
@@ -208,12 +208,12 @@ export function ChangelogPanel({
                   className={cn(
                     "group/release block w-full rounded-lg px-2.5 py-1.5 text-left transition-colors",
                     r.version === release?.version && "bg-white/[0.08]",
-                  )}
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                 >
                   <span className={cn("block text-sm font-medium", r.version === release?.version ? "text-foreground" : "text-neutral-300 group-hover/release:text-foreground")}>
                     {r.version}
                   </span>
-                  <span className="block text-[11px] text-neutral-500">
+                  <span className="block text-[12px] text-neutral-500">
                     {r.draft ? "Draft · dev only" : when(r.date)}
                     {r.version === APP_VERSION && " · you're on this"}
                   </span>
@@ -225,7 +225,7 @@ export function ChangelogPanel({
               target="_blank"
               rel="noreferrer"
               data-cuelume-navigate
-              className="mt-3 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-neutral-500 transition-colors hover:bg-white/[0.04] hover:text-neutral-300"
+              className="mt-3 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-neutral-500 transition-colors hover:bg-white/[0.04] hover:text-neutral-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none"
             >
               Every release on GitHub <ExternalLink size={12} aria-hidden />
             </a>
@@ -249,7 +249,7 @@ export function ChangelogPanel({
                       className={cn(
                         "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors",
                         r.version === release?.version ? "bg-white/[0.1] text-foreground" : "text-neutral-400 hover:bg-white/[0.05]",
-                      )}
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                     >
                       {r.version}
                     </button>
@@ -278,7 +278,7 @@ export function ChangelogPanel({
 
                     <header className="px-6 pt-5">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                        <h2 className="text-2xl font-semibold tracking-[-0.02em]">{release.version}</h2>
+                        <h2 className="text-2xl font-bold tracking-[-0.02em]">{release.version}</h2>
                         <span className="text-xs text-neutral-500">{when(release.date)}</span>
                         {release.draft && (
                           <AnimatedBadge status="warning" size="sm">
@@ -296,7 +296,7 @@ export function ChangelogPanel({
                             target="_blank"
                             rel="noreferrer"
                             data-cuelume-navigate
-                            className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-neutral-400 transition-colors hover:text-neutral-200"
+                            className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-neutral-400 transition-colors hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none"
                           >
                             Every change <ExternalLink size={12} aria-hidden />
                           </a>
@@ -340,7 +340,7 @@ export function ChangelogPanel({
                     <ChevronLeft size={16} aria-hidden /> Older
                   </Button>
                 </Tooltip>
-                <span className="text-[11px] tabular-nums text-neutral-500">
+                <span className="text-[12px] tabular-nums text-neutral-500">
                   {index + 1} of {all.length}
                 </span>
                 <Tooltip content={all[index - 1] ? `${all[index - 1]!.version} — ${when(all[index - 1]!.date)}` : "This is the newest"}>

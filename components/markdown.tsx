@@ -90,7 +90,7 @@ export function Markdown({
               e.preventDefault()
               handler.current?.(Number(m[1]))
             }}
-            className="font-medium text-sky-300 underline decoration-sky-300/40 underline-offset-2 transition-colors hover:decoration-sky-300"
+            className="font-medium text-sky-300 underline decoration-sky-300/40 underline-offset-2 transition-colors hover:decoration-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none"
           >
             {props.children}
           </a>

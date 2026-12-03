@@ -403,7 +403,7 @@ function ViewerButton({
           else move(action === "previous" ? -1 : 1);
         }
       }}
-      className={cn(controlClass, className)}
+      className={cn(controlClass, className, "active:opacity-80")}
     >
       {children ?? <Icon size={18} aria-hidden="true" />}
     </button>
@@ -777,7 +777,7 @@ function LightboxFrame({
           y.set(0);
           setZoom((current) => !current);
         }}
-        className={cn(controlClass, "absolute bottom-3 right-3 bg-black/60")}
+        className={cn(controlClass, "absolute bottom-3 right-3 bg-black/60", "active:opacity-80")}
       >
         {zoom ? (
           <Minus size={18} aria-hidden="true" />

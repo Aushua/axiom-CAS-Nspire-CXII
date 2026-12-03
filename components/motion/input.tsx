@@ -176,6 +176,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           disabled={disabled}
           aria-invalid={hasError || undefined}
           aria-describedby={errorMessage ? `${id}-error` : undefined}
+          // Axiom: a field with only a placeholder is still named for screen readers.
+          aria-label={label}
           {...rest}
           onChange={(e) => handleChange(e.target.value)}
           onFocus={(event) => {
@@ -192,6 +194,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             leftIcon ? "pl-10" : "pl-3.5",
             rightSlot || success ? "pr-10" : "pr-3.5",
             disabled && "cursor-not-allowed",
+            // Axiom: the field's ring lives on the wrapper (above), so the input
+            // itself only needs a hover tint and the pressed/disabled feedback.
+            "hover:bg-muted/20 active:bg-muted/30 focus-visible:outline-none disabled:opacity-50 disabled:pointer-events-none",
             classNames?.input,
           )}
         />

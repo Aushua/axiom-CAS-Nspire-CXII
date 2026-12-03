@@ -153,7 +153,7 @@ function ToolResultAction({
         transition={SPRING_PRESS}
         // A foreground tint: the output panel is already muted, so a muted
         // hover would not show.
-        className="grid size-7 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid size-7 place-items-center rounded-full text-muted-foreground outline-none transition-colors motion-reduce:transition-none hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         {children}
       </motion.button>
@@ -254,7 +254,7 @@ export function ToolResult({
         aria-expanded={currentOpen}
         aria-controls={contentId}
         onClick={() => setOpen(!currentOpen)}
-        className="group flex min-h-9 w-full items-center gap-2 rounded-full py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="group flex min-h-9 w-full items-center gap-2 rounded-full py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
       >
         <span
           aria-hidden="true"
@@ -276,7 +276,7 @@ export function ToolResult({
             </span>
           ) : null}
           {/* Axiom: the tool's code name goes first when the row is narrow. */}
-          <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/55 @max-[24rem]:hidden">
+          <span className="min-w-0 truncate font-mono text-[12px] text-muted-foreground/55 @max-[24rem]:hidden">
             <ActionSwapRollText value={toolKey}>
               {tool}
             </ActionSwapRollText>
@@ -284,7 +284,7 @@ export function ToolResult({
         </span>
         <span
           className={cn(
-            "inline-flex shrink-0 items-center gap-1 text-[11px] font-medium",
+            "inline-flex shrink-0 items-center gap-1 text-[12px] font-medium",
             getStatusClass(status),
           )}
         >
@@ -300,7 +300,7 @@ export function ToolResult({
           aria-hidden="true"
           animate={{ rotate: currentOpen ? 180 : 0 }}
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
-          className="shrink-0 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
+          className="shrink-0 text-muted-foreground/50 transition-colors motion-reduce:transition-none group-hover:text-muted-foreground"
         >
           <ChevronDown className="size-3.5" />
         </motion.span>

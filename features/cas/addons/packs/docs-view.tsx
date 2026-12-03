@@ -81,5 +81,5 @@ export function DocsView({ text }: { text: string }) {
       blocks.push(<p key={k}>{inline(para.join(" "))}</p>);
     }
   }
-  return <div className="grid grid-cols-[minmax(0,1fr)] gap-2 text-[13px] leading-relaxed break-words text-foreground/90">{blocks}</div>;
+  return <div className="grid grid-cols-1 gap-2 text-[13px] leading-relaxed break-words text-foreground/90">{blocks}</div>;
 }

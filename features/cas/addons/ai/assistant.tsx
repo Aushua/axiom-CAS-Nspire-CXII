@@ -743,7 +743,7 @@ function CalculatorCard({
               <span className="relative inline-flex size-2 rounded-full bg-sky-400" />
             </span>
             <TextShimmer className="truncate font-medium">{status}</TextShimmer>
-            <span className="ml-auto shrink-0 rounded-full bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-sky-300 uppercase">Live</span>
+            <span className="ml-auto shrink-0 rounded-full bg-sky-400/10 px-2 py-0.5 text-[12px] font-semibold tracking-wide text-sky-300 uppercase">Live</span>
           </div>
           <div className={cn(bar, live && "pointer-events-none opacity-0")} aria-hidden={live}>
             <CalculatorIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -845,7 +845,7 @@ function MoveFold({ move, running, current }: { move: Move; running: boolean; cu
         className={cn(
           "group flex min-h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
           failed ? "text-destructive" : "text-muted-foreground",
-        )}
+        "disabled:opacity-50 disabled:pointer-events-none")}
       >
         <span aria-hidden className="grid size-4 shrink-0 place-items-center">
           {current ? <Loader size={14} speed={0.8} label="Working" className="text-current" /> : <Icon className="size-4" />}
@@ -1171,7 +1171,7 @@ function EffortMenu({ config, setConfig, compact = false }: { config: AiConfig; 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger>
-        <button type="button" aria-label={`Thinking: ${effort.name}`} className={MENU_TRIGGER}>
+        <button type="button" aria-label={`Thinking: ${effort.name}`} className={cn(MENU_TRIGGER, "disabled:opacity-50 disabled:pointer-events-none")}>
           <BrainIcon />
           {!compact && effort.name}
           <ChevronDownIcon />
@@ -1206,7 +1206,7 @@ function ModeMenu({ config, setConfig, compact = false }: { config: AiConfig; se
   return (
     <DropdownMenu>
       <DropdownMenuTrigger>
-        <button type="button" aria-label={`Mode: ${MODES[mode].label}`} className={cn(MENU_TRIGGER, mode !== "solve" && "text-sky-300")}>
+        <button type="button" aria-label={`Mode: ${MODES[mode].label}`} className={cn(MENU_TRIGGER, mode !== "solve" && "text-sky-300", "disabled:opacity-50 disabled:pointer-events-none")}>
           <Icon />
           {/* In the narrow panel only Solve hides its name: another mode is named, so it's never forgotten. */}
           {(!compact || mode !== "solve") && MODES[mode].label}
@@ -1264,6 +1264,7 @@ function ModelField({ id, value, list, placeholder, onChange }: { id: string; va
         aria-controls={`${id}-list`}
         aria-autocomplete="list"
         aria-activedescendant={show ? `${id}-${active}` : undefined}
+        aria-label="Model"
         spellCheck={false}
         autoComplete="off"
         placeholder={list.length ? `Search ${list.length} listed models, or type an ID` : placeholder}
@@ -1452,7 +1453,7 @@ export function AssistantSettings({
                   API key{p === "custom" ? " (if it needs one)" : ""}
                 </label>
                 {keyUrl && (
-                  <a href={keyUrl} target="_blank" rel="noreferrer" className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+                  <a href={keyUrl} target="_blank" rel="noreferrer" className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline aria-disabled:opacity-50 aria-disabled:pointer-events-none">
                     Get a key
                   </a>
                 )}
@@ -1575,7 +1576,7 @@ export function AssistantSettings({
                 </div>
               </div>
             )}
-            <p className="text-xs text-muted-foreground">
+            <p className="max-w-prose text-xs text-muted-foreground max-w-prose">
               WebMCP:{" "}
               {!modelContext()
                 ? "not in this browser, so only this chat uses the calculator's tools."
@@ -1786,7 +1787,7 @@ export const AssistantChat = React.memo(function AssistantChat({
                     )}
                     {m.metadata?.mode && m.metadata.mode !== "solve" && <ModeChip mode={m.metadata.mode} />}
                     {textOf(m) && (
-                      <MessageFooter className="opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
+                      <MessageFooter className="opacity-0 transition-opacity motion-reduce:transition-none group-hover/message:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
                         <CopyAction text={textOf(m)} />
                       </MessageFooter>
                     )}
@@ -1904,8 +1905,9 @@ export const AssistantChat = React.memo(function AssistantChat({
           ref={picker}
           type="file"
           accept="image/*"
+          aria-label="Attach images"
           multiple
-          className="hidden"
+          className="hidden disabled:opacity-50 disabled:pointer-events-none"
           onChange={(e) => {
             void addFiles(Array.from(e.target.files ?? []));
             e.target.value = "";

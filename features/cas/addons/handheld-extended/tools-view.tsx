@@ -44,7 +44,7 @@ function Stat({ label, value }: { label: string; value: number }) {
   return (
     <div className="grid gap-0.5 rounded-xl bg-white/[0.04] px-2 py-1.5">
       <NumberTicker value={value} startOnView={false} className="text-base font-semibold tabular-nums" />
-      <span className="text-[9px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{label}</span>
+      <span className="text-[12px] font-medium tracking-[0.08em] text-muted-foreground uppercase">{label}</span>
     </div>
   );
 }
@@ -52,7 +52,7 @@ function Stat({ label, value }: { label: string; value: number }) {
 function Section({ icon: Icon, title, children }: { icon: typeof HardDrive; title: string; children: React.ReactNode }) {
   return (
     <section className="grid gap-2 rounded-xl border border-white/[0.07] p-2.5">
-      <h3 className="flex items-center gap-1.5 text-[10px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
+      <h3 className="flex items-center gap-1.5 text-[12px] font-medium tracking-[0.08em] text-muted-foreground uppercase">
         <Icon size={12} aria-hidden />
         {title}
       </h3>
@@ -100,7 +100,7 @@ function Backup({ link }: { link: HandheldLink }) {
 
   return (
     <Section icon={HardDrive} title="The whole handheld">
-      <p className="text-[11px] leading-relaxed text-muted-foreground">Every document, as one zip on this computer. Nothing is uploaded.</p>
+      <p className="text-[12px] leading-relaxed text-muted-foreground">Every document, as one zip on this computer. Nothing is uploaded.</p>
       <div className="flex flex-wrap gap-1.5">
         <Button size="sm" variant="secondary" onClick={() => void backUp()} disabled={Boolean(moving)}>
           <Download size={14} aria-hidden /> Back it up
@@ -110,10 +110,11 @@ function Backup({ link }: { link: HandheldLink }) {
         </Button>
       </div>
       <MovingBar moving={moving} />
-      <input
+      <input className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
         id="hh-restore"
         type="file"
         accept=".zip"
+        aria-label="Choose a backup"
         hidden
         onChange={async (e) => {
           const f = e.target.files?.[0];
@@ -130,7 +131,7 @@ function Backup({ link }: { link: HandheldLink }) {
         {put && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
             <div className="grid gap-2 rounded-lg bg-amber-400/[0.07] p-2">
-              <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-amber-200/90">
+              <p className="flex items-start gap-1.5 text-[12px] leading-relaxed text-amber-200/90">
                 <ShieldAlert size={13} className="mt-0.5 shrink-0" aria-hidden />
                 {put.files.length} documents from {put.name}. Anything on the handheld with the same name is replaced.
               </p>
@@ -180,7 +181,7 @@ function Storage({ link }: { link: HandheldLink }) {
         <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]" aria-hidden>
           <div className="h-full rounded-full bg-linear-to-r from-cyan-400 to-sky-500" style={{ width: `${Math.round(used * 100)}%` }} />
         </div>
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-[12px] text-muted-foreground">
           {size(info.storage.free)} free of {size(info.storage.total)} · {size(info.ram.free)} of {size(info.ram.total)} RAM
         </span>
       </div>
@@ -191,19 +192,19 @@ function Storage({ link }: { link: HandheldLink }) {
             <RefreshCw size={14} aria-hidden /> {moving ? "Reading…" : "Look for copies"}
           </Button>
           <MovingBar moving={moving} />
-          {error && <p className="text-[11px] text-destructive">{error}</p>}
+          {error && <p className="text-[12px] text-destructive">{error}</p>}
         </>
       ) : (
         <div className="grid gap-2">
           {waste > 0 ? (
             <>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[12px] text-muted-foreground">
                 {groups.length} document{groups.length === 1 ? "" : "s"} held more than once · {size(waste)} could go
               </p>
               <ul className="max-h-36 overflow-y-auto rounded-lg bg-white/[0.03]">
                 {groups.map((g) => (
                   <li key={g[0]!.hash} className="border-b border-white/[0.05] px-2 py-1.5 last:border-0">
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       {g.length} copies of {size(g[0]!.size)}
                     </p>
                     {g.map((f) => (
@@ -216,17 +217,17 @@ function Storage({ link }: { link: HandheldLink }) {
               </ul>
             </>
           ) : (
-            <p className="text-[11px] text-muted-foreground">No document is held twice.</p>
+            <p className="text-[12px] text-muted-foreground">No document is held twice.</p>
           )}
           <ul className="grid gap-0.5">
             {folderUse(files).slice(0, 4).map((f) => (
-              <li key={f.path} className="flex items-baseline gap-2 text-[11px]">
+              <li key={f.path} className="flex items-baseline gap-2 text-[12px]">
                 <span className="min-w-0 flex-1 truncate text-muted-foreground">{f.path}</span>
                 <span className="tabular-nums">{size(f.bytes)}</span>
               </li>
             ))}
           </ul>
-          <p className="truncate text-[10px] text-muted-foreground">Biggest: {biggest(files, 1).map((f) => `${f.path} (${size(f.size)})`)}</p>
+          <p className="truncate text-[12px] text-muted-foreground">Biggest: {biggest(files, 1).map((f) => `${f.path} (${size(f.size)})`)}</p>
         </div>
       )}
     </Section>
@@ -276,7 +277,7 @@ function Diagnostics({ link }: { link: HandheldLink }) {
         <Stat label="Received" value={s.received} />
         <Stat label="Resyncs" value={s.resyncs} />
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12px]">
         <dt className="text-muted-foreground">Model</dt>
         <dd className="truncate">{hwName(info.hwType)}</dd>
         <dt className="text-muted-foreground">OS</dt>
@@ -294,17 +295,17 @@ function Diagnostics({ link }: { link: HandheldLink }) {
         <dt className="text-muted-foreground">Retries</dt>
         <dd>{s.retries}</dd>
       </dl>
-      {note && <p className="text-[11px] leading-relaxed text-amber-200/90">{note}</p>}
+      {note && <p className="text-[12px] leading-relaxed text-amber-200/90">{note}</p>}
       <Tooltip content="Copy all of this for a bug report" side="top">
         <Button size="sm" variant="secondary" onClick={() => void copy()} className="justify-self-start">
           <Copy size={14} aria-hidden /> Copy diagnostics
         </Button>
       </Tooltip>
       <details className="group">
-        <summary className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground">
+        <summary className="cursor-pointer text-[12px] text-muted-foreground hover:text-foreground">
           {s.events.length ? `The last ${s.events.length} things that happened` : "Nothing has gone wrong"}
         </summary>
-        <ul className="mt-1 max-h-40 overflow-y-auto rounded-lg bg-black/30 p-1.5 font-mono text-[10px] leading-relaxed">
+        <ul className="mt-1 max-h-40 overflow-y-auto rounded-lg bg-black/30 p-1.5 font-mono text-[12px] leading-relaxed">
           {s.events.length ? (
             s.events
               .slice()

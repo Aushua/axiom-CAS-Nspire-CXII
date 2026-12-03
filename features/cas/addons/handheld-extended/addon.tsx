@@ -28,7 +28,7 @@ import { MirrorTab, ScreenView } from "./mirror-view";
 import { SyncTab } from "./sync-view";
 import { ToolsTab } from "./tools-view";
 
-const TINT = "from-cyan-400 via-sky-500 to-indigo-600";
+const TINT = "from-cyan-400 via-sky-500 to-blue-600";
 type Tab = "files" | "screen" | "sync" | "tools";
 
 /** How the device is doing, in one line: battery and the room left. */
@@ -37,7 +37,7 @@ function DeviceLine({ link }: { link: HandheldLink }) {
   const used = info.storage.total ? 1 - info.storage.free / info.storage.total : 0;
   return (
     <div className="grid gap-1 border-b border-white/[0.06] px-3 py-2">
-      <div className="flex items-center gap-2 text-[11px]">
+      <div className="flex items-center gap-2 text-[12px]">
         <span className="min-w-0 flex-1 truncate text-muted-foreground">
           {info.lcd.width}×{info.lcd.height} · OS {info.os}
         </span>
@@ -48,7 +48,7 @@ function DeviceLine({ link }: { link: HandheldLink }) {
       <div className="h-1 overflow-hidden rounded-full bg-white/[0.08]" aria-hidden>
         <motion.div className="h-full rounded-full bg-linear-to-r from-cyan-400 to-sky-500" initial={{ width: 0 }} animate={{ width: `${Math.round(used * 100)}%` }} transition={{ type: "spring", duration: 0.6, bounce: 0 }} />
       </div>
-      <span className="text-[10px] tabular-nums text-muted-foreground">
+      <span className="text-[12px] tabular-nums text-muted-foreground">
         {size(info.storage.free)} free of {size(info.storage.total)}
       </span>
     </div>
@@ -95,7 +95,7 @@ function Projected({ api, onClose }: { api: HandheldApi; onClose: () => void }) 
         </div>
       ) : (
         <div className="grid justify-items-center gap-3 text-center">
-          <Usb size={30} className="text-white/30" aria-hidden />
+          <Usb size={30} className="text-white/60" aria-hidden />
           <p className="text-sm text-white/70">No handheld connected.</p>
         </div>
       )}
@@ -107,7 +107,7 @@ function Projected({ api, onClose }: { api: HandheldApi; onClose: () => void }) 
           Exit
         </Button>
       </div>
-      <p className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[11px] text-white/25">Space pauses · Esc leaves</p>
+      <p className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[12px] text-white/25">Space pauses · Esc leaves</p>
     </motion.div>
   );
 }
@@ -183,7 +183,7 @@ export default function HandheldExtended({ surface, setSurface, handheld }: Addo
                   <Usb size={15} aria-hidden />
                   {state.status === "connecting" ? "Connecting… (up to half a minute)" : "Connect handheld"}
                 </Button>
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                <p className="text-[12px] leading-relaxed text-muted-foreground">
                   Each time it&apos;s plugged in, connect it here again: the browser forgets it when it&apos;s unplugged. If it won&apos;t connect, close TI&apos;s own software, which holds the cable while it&apos;s open.
                 </p>
               </div>

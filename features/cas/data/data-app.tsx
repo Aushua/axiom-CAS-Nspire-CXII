@@ -1086,11 +1086,9 @@ export function DataStatsApp({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onAxis(axis)}
         aria-label={title ? `${axis}-axis: ${title}; add a ${axis} variable` : name ? `${axis} variable ${name}; change` : `Add ${axis} variable`}
-        className={
-          axis === "x"
+        className={`${axis === "x"
             ? "flex h-[7cqw] w-full items-center justify-center bg-[#dcdcdc] text-[3.6cqw] text-casLabel"
-            : "flex h-full w-[7cqw] items-center justify-center bg-[#dcdcdc] text-[3.6cqw] text-casLabel"
-        }
+            : "flex h-full w-[7cqw] items-center justify-center bg-[#dcdcdc] text-[3.6cqw] text-casLabel"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none`}
       >
         <span className={axis === "y" ? "-rotate-90 whitespace-nowrap" : ""}>
           {name ? (

@@ -87,7 +87,7 @@ export function ProfilesMenu({
                     }}
                     aria-label={`Apply ${p.name}`}
                     aria-current={p.id === current?.id ? "true" : undefined}
-                    className="flex min-w-0 flex-1 flex-col items-start rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus/60"
+                    className="flex min-w-0 flex-1 flex-col items-start rounded-lg px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
                   >
                     <span className="flex w-full items-center gap-1.5 text-sm">
                       <span className="truncate">{p.name}</span>

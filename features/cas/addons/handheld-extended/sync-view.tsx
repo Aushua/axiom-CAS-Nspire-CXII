@@ -162,9 +162,9 @@ export function SyncTab({ link, setBusy }: { link: HandheldLink; setBusy: (b: bo
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
                   <span className="min-w-0 flex-1 truncate text-sm">{r.name}</span>
-                  <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{size(r.local?.size ?? r.remote?.size ?? 0)}</span>
+                  <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{size(r.local?.size ?? r.remote?.size ?? 0)}</span>
                 </div>
-                <div className={cn("flex items-center gap-1 text-[11px]", how.tone)}>
+                <div className={cn("flex items-center gap-1 text-[12px]", how.tone)}>
                   <how.icon size={11} aria-hidden />
                   {how.label}
                 </div>
@@ -185,7 +185,7 @@ export function SyncTab({ link, setBusy }: { link: HandheldLink; setBusy: (b: bo
         >
           Make them agree
         </Button>
-        <p className="text-[10px] leading-relaxed text-muted-foreground">
+        <p className="text-[12px] leading-relaxed text-muted-foreground">
           Only documents that came from the handheld are touched. One open on the calculator can&apos;t be replaced while it&apos;s open there: close it first.
         </p>
       </div>

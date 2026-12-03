@@ -233,7 +233,7 @@ export function ListsApp({
             aria-label={dir === "left" ? "Scroll the columns left" : "Scroll the columns right"}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => scrollColumns(dir === "left" ? -1 : 1)}
-            className="flex w-[6cqw] shrink-0 items-center justify-center self-stretch border-l border-casRule text-[0.8em] text-casInk hover:bg-[#e2e2e2] disabled:text-casDim disabled:hover:bg-transparent"
+            className="flex w-[6cqw] shrink-0 items-center justify-center self-stretch border-l border-casRule text-[0.8em] text-casInk hover:bg-[#e2e2e2] disabled:text-casDim disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80"
           >
             {dir === "left" ? "◄" : "►"}
           </button>

@@ -108,7 +108,7 @@ function SearchResultRow({
   );
 
   return result.url ? (
-    <a href={result.url} className={className}>
+    <a href={result.url} className={cn(className, "active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}>
       {content}
     </a>
   ) : (

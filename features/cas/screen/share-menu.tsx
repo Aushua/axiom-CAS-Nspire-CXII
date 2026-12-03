@@ -112,7 +112,7 @@ export function ShareMenu({
                 />
               </div>
               {long && (
-                <p className="m-0 text-[11px] leading-snug text-amber-300/80">
+                <p className="m-0 text-[12px] leading-snug text-amber-300/80">
                   This link is long ({Math.round(doc.link.length / 1000)} KB), so some apps may cut it short. If it won't open, send a file instead.
                 </p>
               )}
@@ -170,7 +170,7 @@ export function ShareMenu({
                   >
                     <path d={doc.qr.d} fill="#000" />
                   </svg>
-                  <figcaption className="text-center text-[11px] leading-snug text-neutral-400">Point a phone's camera at it to open the document there.</figcaption>
+                  <figcaption className="text-center text-[12px] leading-snug text-neutral-400">Point a phone's camera at it to open the document there.</figcaption>
                 </figure>
               )}
             </div>
@@ -211,13 +211,13 @@ function FileTile({ icon, title, note, onClick }: { icon: ReactNode; title: stri
     <button
       type="button"
       onClick={onClick}
-      className="flex cursor-pointer flex-col items-start gap-1 rounded-xl border border-border px-3 py-2.5 text-left transition-colors duration-150 hover:border-border-strong hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className="flex cursor-pointer flex-col items-start gap-1 rounded-xl border border-border px-3 py-2.5 text-left transition-colors duration-150 hover:border-border-strong hover:bg-white/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none motion-reduce:transition-none"
     >
       <span className="flex items-center gap-1.5 text-[13px] text-neutral-200">
         {icon}
         {title}
       </span>
-      <span className="text-[11px] leading-snug text-neutral-500">{note}</span>
+      <span className="text-[12px] leading-snug text-neutral-500">{note}</span>
     </button>
   );
 }

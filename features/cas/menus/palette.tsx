@@ -398,7 +398,7 @@ export function CellGrid({
             "flex h-[7.4cqw] items-center justify-center text-[2.6cqw] leading-none",
             i === index ? "bg-casTabIdle" : "bg-casScreen",
             c.enabled ? "text-casInk" : "text-casDim",
-          )}
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
         >
           {c.glyph}
         </button>

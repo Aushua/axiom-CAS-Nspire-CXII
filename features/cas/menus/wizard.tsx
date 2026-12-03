@@ -208,7 +208,7 @@ export function WizardDialog({
                   className={cn(
                     "col-span-2 flex items-center gap-[1.4cqw] justify-self-start border-[0.4cqw] p-[0.6cqw] text-casLabel",
                     i === state.focus ? "border-casSelect" : "border-transparent",
-                  )}
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                 >
                   <CheckBox on={state.values[i] === "Yes"} />
                   {f.label}
@@ -229,7 +229,7 @@ export function WizardDialog({
                     "flex h-[6.6cqw] items-center justify-between text-left",
                     f.stacked && "col-span-2",
                     i === state.focus ? "border-[0.4cqw] border-casSelect" : "border-[0.25cqw] border-casInk",
-                  )}
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                 >
                   <span className="flex min-w-0 flex-1 items-center px-[1.2cqw]">
                     {/* Selected text marks a field that typing replaces; a dropdown (no typing) shows only its border, as on the handheld. */}
@@ -279,7 +279,7 @@ export function WizardDialog({
                   state.focus === state.wizard.fields.length + i
                     ? "border-casSelect bg-casSelect text-casScreen"
                     : i === 0 ? "border-casRule" : "border-transparent",
-                )}
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
               >
                 {label}
               </button>

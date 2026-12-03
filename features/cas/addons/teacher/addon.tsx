@@ -36,7 +36,7 @@ import { AddonPanel } from "../kit/panel";
 import { fingerprint, isMathsAnswer, migrateQuiz, optionText, quizLink, readReport, type Item, type Kind, type Quiz, type Report, type Work } from "./quiz";
 import { StudentQuiz } from "./student";
 
-const TINT = "from-fuchsia-400 via-purple-500 to-indigo-600";
+const TINT = "from-teal-400 via-cyan-500 to-sky-600";
 const START: Quiz = { title: "Quiz", items: [{ id: 1, kind: "answer", q: "", a: "" }] };
 const KINDS: { kind: Kind; label: string; hint: string }[] = [
   { kind: "answer", label: "Answer", hint: "Typed or from the calculator. The engine marks maths that means the same; anything else is yours to mark." },
@@ -230,7 +230,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                       ))}
                     </SelectContent>
                   </Select>
-                  <span className="text-[11px] text-muted-foreground">{KINDS.find((k) => k.kind === i.kind)?.hint}</span>
+                  <span className="text-[12px] text-muted-foreground">{KINDS.find((k) => k.kind === i.kind)?.hint}</span>
                 </div>
                 <Input aria-label={`Question ${n + 1}`} placeholder="Solve x² − 5x + 6 = 0." value={i.q} onChange={(v) => edit(i.id, { q: v })} data-cuelume-type maxLength={4000} />
                 {(i.kind === "choice" || i.kind === "bool") && (
@@ -243,9 +243,9 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                           aria-pressed={i.correct === k}
                           onClick={() => (cue("select"), edit(i.id, { correct: k }))}
                           className={cn(
-                            "grid size-7 shrink-0 place-items-center rounded-full border text-[11px] font-semibold transition-colors",
+                            "grid size-7 shrink-0 place-items-center rounded-full border text-[12px] font-semibold transition-colors",
                             i.correct === k ? "border-emerald-300/50 bg-emerald-400/20 text-emerald-200" : "border-white/15 text-muted-foreground hover:text-foreground",
-                          )}
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                         >
                           {i.correct === k ? <Check size={13} aria-hidden /> : String.fromCharCode(65 + k)}
                         </button>
@@ -301,7 +301,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                     <div className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] px-2 py-1.5">
                       <div className="min-w-0">
                         <p className="text-xs font-medium">Needs working</p>
-                        <p className="text-[10px] leading-relaxed text-muted-foreground">The answer must come with the lines they worked it in.</p>
+                        <p className="text-[12px] leading-relaxed text-muted-foreground">The answer must come with the lines they worked it in.</p>
                       </div>
                       <Switch checked={Boolean(i.working)} onCheckedChange={(v) => (cue("toggle", { direction: v ? "forward" : "back" }), edit(i.id, { working: v }))} ariaLabel={`Question ${n + 1} needs working`} />
                     </div>
@@ -328,7 +328,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-medium">Online quiz</p>
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">A link students answer in Axiom. Nothing is uploaded.</p>
+                    <p className="text-[12px] leading-relaxed text-muted-foreground">A link students answer in Axiom. Nothing is uploaded.</p>
                   </div>
                   <Switch checked={Boolean(quiz.live)} onCheckedChange={(v) => (cue("toggle", { direction: v ? "forward" : "back" }), setQuiz({ ...quiz, live: v }))} ariaLabel="Online quiz" />
                 </div>
@@ -338,15 +338,15 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm">Lock the calculator</p>
-                        <p className="text-[11px] leading-relaxed text-muted-foreground">Press-to-Test until they finish. Their documents come back, and nothing is deleted.</p>
+                        <p className="text-[12px] leading-relaxed text-muted-foreground">Press-to-Test until they finish. Their documents come back, and nothing is deleted.</p>
                       </div>
                       <Switch checked={Boolean(quiz.lock)} onCheckedChange={(v) => (cue("toggle", { direction: v ? "forward" : "back" }), setQuiz({ ...quiz, lock: v }))} ariaLabel="Lock the calculator" />
                     </div>
                     <div className="grid gap-1.5">
-                      <code className="max-h-16 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[10px] leading-relaxed break-all text-muted-foreground">{url}</code>
+                      <code className="max-h-16 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[12px] leading-relaxed break-all text-muted-foreground">{url}</code>
                       <div className="flex flex-wrap items-center gap-2">
                         <CopyButton value={() => url} showLabel disabled={!items.length} labels={{ copy: "Copy quiz link" }} onCopy={() => cue("success", { emphasis: "subtle" })} />
-                        <span className="text-[11px] text-muted-foreground">Students need Teacher Kit: opening the link offers it.</span>
+                        <span className="text-[12px] text-muted-foreground">Students need Teacher Kit: opening the link offers it.</span>
                       </div>
                     </div>
                   </>
@@ -382,7 +382,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                   return (
                     <Card key={s.code} size="compact" variant="muted" className="gap-2 px-3 py-2.5">
                       <div className="flex items-center gap-2">
-                        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} onClick={() => (cue(open ? "close" : "open", { emphasis: "subtle" }), setExpanded(open ? null : s.code))}>
+                        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none" aria-expanded={open} onClick={() => (cue(open ? "close" : "open", { emphasis: "subtle" }), setExpanded(open ? null : s.code))}>
                           <Users size={14} className="shrink-0 text-muted-foreground" aria-hidden />
                           <span className="min-w-0 flex-1 truncate text-sm font-medium">{s.report.name || "Unnamed"}</span>
                           {need > 0 && <AnimatedBadge size="sm" status="warning">{need} to mark</AnimatedBadge>}
@@ -415,7 +415,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                               return (
                                 <div key={i.id} className="grid gap-1 border-t border-white/[0.06] pt-2">
                                   <div className="flex items-baseline gap-2">
-                                    <span className="shrink-0 text-[10px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">Q{n + 1}</span>
+                                    <span className="shrink-0 text-[12px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">Q{n + 1}</span>
                                     <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{i.q || "—"}</span>
                                     {pending ? (
                                       <AnimatedBadge size="sm" status="warning">
@@ -448,7 +448,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                                         )}
                                       </div>
                                       {i.working && (
-                                        <p className={cn("text-[11px]", a?.work?.length ? "text-muted-foreground" : "text-amber-300")}>
+                                        <p className={cn("text-[12px]", a?.work?.length ? "text-muted-foreground" : "text-amber-300")}>
                                           {a?.work?.length ? `${a.work.length} line${a.work.length === 1 ? "" : "s"} of working` : "No working sent"}
                                         </p>
                                       )}
@@ -476,7 +476,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                   );
                 })}
                 <Card size="compact" variant="muted" className="flex-row items-baseline gap-1 px-4">
-                  <Sparkles size={15} className="text-fuchsia-300" aria-hidden />
+                  <Sparkles size={15} className="text-teal-300" aria-hidden />
                   <span className="text-xs text-muted-foreground">{students.length} student{students.length === 1 ? "" : "s"} marked</span>
                 </Card>
               </div>
@@ -502,11 +502,11 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
 /** The lines a student sent: a calculator entry, or a page's content under its label. */
 function WorkLines({ work }: { work: Work[] }) {
   return (
-    <div className="grid max-h-40 gap-1 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[11px] leading-relaxed text-neutral-300">
+    <div className="grid max-h-40 gap-1 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[12px] leading-relaxed text-neutral-300">
       {work.map((w, k) =>
         w.p ? (
           <div key={k} className="border-t border-white/[0.06] pt-1 first:border-0 first:pt-0">
-            <p className="text-[10px] tracking-[0.06em] text-neutral-500 uppercase">{w.i}</p>
+            <p className="text-[12px] tracking-[0.06em] text-neutral-500 uppercase">{w.i}</p>
             <pre className="whitespace-pre-wrap">{w.o}</pre>
           </div>
         ) : (
@@ -523,11 +523,11 @@ function WorkLines({ work }: { work: Work[] }) {
 function ManualMark({ value, onChange }: { value?: boolean; onChange: (ok: boolean) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="text-[11px] text-muted-foreground">Mark</span>
-      <Button size="sm" variant={value === true ? "primary" : "secondary"} className="h-7 rounded-full px-2.5 text-[11px]" aria-pressed={value === true} onClick={() => onChange(true)}>
+      <span className="text-[12px] text-muted-foreground">Mark</span>
+      <Button size="sm" variant={value === true ? "primary" : "secondary"} className="h-7 rounded-full px-2.5 text-[12px]" aria-pressed={value === true} onClick={() => onChange(true)}>
         <Check size={12} aria-hidden /> Right
       </Button>
-      <Button size="sm" variant={value === false ? "primary" : "secondary"} className="h-7 rounded-full px-2.5 text-[11px]" aria-pressed={value === false} onClick={() => onChange(false)}>
+      <Button size="sm" variant={value === false ? "primary" : "secondary"} className="h-7 rounded-full px-2.5 text-[12px]" aria-pressed={value === false} onClick={() => onChange(false)}>
         <X size={12} aria-hidden /> Wrong
       </Button>
     </div>

@@ -248,7 +248,7 @@ function PanelGrid({
                 className={cn(
                   "flex h-[6.2cqw] items-center justify-center whitespace-nowrap px-[1.6cqw]",
                   i === sel ? "bg-casSelect text-casScreen" : enabled ? "bg-casScreen text-casInk" : "bg-casScreen text-casDim",
-                )}
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
               >
                 {item.label}
               </button>
@@ -294,7 +294,7 @@ function MenuRow({
         state === "selected" && "text-casScreen",
         state === "parent" && "bg-casSelectParent text-casInk",
         state === "idle" && (enabled ? "text-casInk" : "text-casDim"),
-      )}
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
     >
       {/* The handheld's blue bar, sliding to the selected row instead of jumping. */}
       {state === "selected" && <motion.span aria-hidden layoutId={`menu-bar-${depth}`} transition={presets.snappy} className="absolute inset-0 bg-casSelect" />}

@@ -34,7 +34,7 @@ function Keys({ combo }: { combo: string }) {
   return (
     <span className="inline-flex gap-1">
       {shown(combo).map((k, i) => (
-        <kbd key={i} className="rounded border border-border bg-muted/60 px-1.5 font-sans text-[11px] leading-5">
+        <kbd key={i} className="rounded border border-border bg-muted/60 px-1.5 font-sans text-[12px] leading-5">
           {k}
         </kbd>
       ))}
@@ -44,11 +44,11 @@ function Keys({ combo }: { combo: string }) {
 
 function Badge({ official }: { official: boolean }) {
   return official ? (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[12px] text-emerald-300">
       <BadgeCheck size={12} aria-hidden /> Reviewed
     </span>
   ) : (
-    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-300">
+    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[12px] text-amber-300">
       <ShieldAlert size={12} aria-hidden /> Not reviewed
     </span>
   );
@@ -71,7 +71,7 @@ function Permissions({ list }: { list: string[] }) {
 export function PacksView({ actions }: { actions: PackActions }) {
   const [tab, setTab] = useState<"installed" | "get">("installed");
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+    <div className="grid grid-cols-1 gap-4">
       <Tabs value={tab} onValueChange={(v) => (cue("select"), setTab(v as typeof tab))} variant="pill">
         <TabsList>
           <TabsTrigger value="installed" icon={<Package size={14} aria-hidden />}>
@@ -100,7 +100,7 @@ function InstalledList({ actions }: { actions: PackActions }) {
   const [open, setOpen] = useState<string | null>(null);
   const off = packsOff();
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-2">
+    <div className="grid grid-cols-1 gap-2">
       {actions.packs.length === 0 && <PanelNotice icon={Package} title="No packs yet" body="Add a pack repo under Get packs, then install the packs you want from it." />}
       {actions.packs.map((p) => {
         const on = !off.includes(p.uid);
@@ -109,12 +109,12 @@ function InstalledList({ actions }: { actions: PackActions }) {
         return (
           <div key={p.uid} className="rounded-xl border border-white/[0.06] bg-muted/30">
             <div className="flex items-center gap-3 px-3 py-2.5">
-              <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={expanded} onClick={() => (cue("tap"), setOpen(expanded ? null : p.uid))}>
+              <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none" aria-expanded={expanded} onClick={() => (cue("tap"), setOpen(expanded ? null : p.uid))}>
                 <ChevronDown size={14} aria-hidden className={cn("shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")} />
                 <span className="min-w-0">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="truncate text-sm font-medium">{p.manifest.name}</span>
-                    <span className="text-[11px] text-muted-foreground">{p.manifest.version}</span>
+                    <span className="text-[12px] text-muted-foreground">{p.manifest.version}</span>
                     <Badge official={p.official} />
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">{p.listed.description}</span>
@@ -137,7 +137,7 @@ function PackDetails({ p, actions, on }: { p: Installed; actions: PackActions; o
   const [doc, setDoc] = useState(0);
   const docs = p.manifest.docs.map((d) => p.files[d]).filter((d): d is string => typeof d === "string");
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 border-t border-white/[0.06] px-3 py-3">
+    <div className="grid grid-cols-1 gap-4 border-t border-white/[0.06] px-3 py-3">
       {st?.status === "error" && (
         <div className="flex items-start gap-2 rounded-lg bg-red-500/10 p-2 text-xs text-red-300">
           <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
@@ -172,7 +172,7 @@ function PackDetails({ p, actions, on }: { p: Installed; actions: PackActions; o
           <summary className="flex cursor-pointer items-center gap-2 text-xs font-medium text-muted-foreground">
             <Terminal size={13} aria-hidden /> Console ({st.log.length})
           </summary>
-          <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-black/30 p-2 font-mono text-[11px] leading-relaxed">
+          <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-black/30 p-2 font-mono text-[12px] leading-relaxed">
             {st.log.map((l, i) => (
               <div key={i} className={l.level === "error" ? "text-red-300" : l.level === "warn" ? "text-amber-300" : ""}>
                 {l.text}
@@ -186,7 +186,7 @@ function PackDetails({ p, actions, on }: { p: Installed; actions: PackActions; o
           <>
             <span>
               From{" "}
-              <a className="underline underline-offset-2" href={repoUrl(repoFromId(p.repo))} target="_blank" rel="noreferrer noopener">
+              <a className="underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none" href={repoUrl(repoFromId(p.repo))} target="_blank" rel="noreferrer noopener">
                 {p.repo}
               </a>{" "}
               at <span className="font-mono">{p.sha.slice(0, 7)}</span>
@@ -211,7 +211,7 @@ function PackDetails({ p, actions, on }: { p: Installed; actions: PackActions; o
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+    <section className="grid grid-cols-1 gap-1.5">
       <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h4>
       {children}
     </section>
@@ -262,7 +262,7 @@ function CommandKeys({ p, actions }: { p: Installed; actions: PackActions }) {
                   {c.label}
                 </span>
                 {capturing === c.id ? (
-                  <button type="button" autoFocus onKeyDown={onKey(c.id)} onBlur={() => setCapturing(null)} className="rounded-md border border-primary/60 px-2 py-0.5 text-xs text-primary">
+                  <button type="button" autoFocus onKeyDown={onKey(c.id)} onBlur={() => setCapturing(null)} className="rounded-md border border-primary/60 px-2 py-0.5 text-xs text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none">
                     Press keys… (Esc cancels, ⌫ none)
                   </button>
                 ) : (
@@ -366,7 +366,7 @@ function Repos({ actions }: { actions: PackActions }) {
   };
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+    <div className="grid grid-cols-1 gap-3">
       <form
         className="grid gap-2 rounded-xl border border-white/[0.06] bg-muted/30 p-3"
         onSubmit={(e) => {
@@ -432,7 +432,7 @@ function RepoCard({ row, actions, onRemove }: { row: RepoRow; actions: PackActio
           </div>
           <p className="truncate text-xs text-muted-foreground">
             {index ? `by ${index.author} · ` : ""}
-            <a className="underline underline-offset-2" href={repoUrl(repoFromId(row.id))} target="_blank" rel="noreferrer noopener">
+            <a className="underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none" href={repoUrl(repoFromId(row.id))} target="_blank" rel="noreferrer noopener">
               {row.id}
             </a>
           </p>
@@ -449,7 +449,7 @@ function RepoCard({ row, actions, onRemove }: { row: RepoRow; actions: PackActio
       {index?.description && <p className="text-xs text-foreground/80">{index.description}</p>}
       {error && <p className="text-xs text-red-300">{error}</p>}
       {listing === null && !syncing && <p className="text-xs text-muted-foreground">Not checked yet: press ⟳ to list its packs.</p>}
-      {listing && <p className="text-[11px] text-muted-foreground">Checked {new Date(listing.at).toLocaleString()}</p>}
+      {listing && <p className="text-[12px] text-muted-foreground">Checked {new Date(listing.at).toLocaleString()}</p>}
       {index?.packs.map((lp) => <ListedPack key={lp.id} repo={row.id} lp={lp} actions={actions} />)}
     </div>
   );
@@ -483,7 +483,7 @@ function ListedPack({ repo, lp, actions }: { repo: string; lp: IndexPack; action
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-[13px] font-medium">{lp.name}</span>
-            <span className="text-[11px] text-muted-foreground">{lp.version}</span>
+            <span className="text-[12px] text-muted-foreground">{lp.version}</span>
           </div>
           <p className="text-xs text-muted-foreground">{lp.description}</p>
         </div>
@@ -499,9 +499,9 @@ function ListedPack({ repo, lp, actions }: { repo: string; lp: IndexPack; action
       {progress && (
         <div className="grid gap-1" role="status" aria-live="polite">
           <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-            <div className="h-full rounded-full bg-emerald-400 transition-[width] duration-200" style={{ width: `${Math.round((progress.done / Math.max(progress.total, 1)) * 100)}%` }} />
+            <div className="h-full rounded-full bg-emerald-400 transition-[width] duration-200 motion-reduce:transition-none" style={{ width: `${Math.round((progress.done / Math.max(progress.total, 1)) * 100)}%` }} />
           </div>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-[12px] text-muted-foreground">
             {progress.done} of {progress.total} files · {progress.file}
           </span>
         </div>

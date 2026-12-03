@@ -188,7 +188,7 @@ export function FinanceSolver({
                 className={cn(
                   "flex h-[6.6cqw] items-center justify-between text-left",
                   focused ? "border-[0.4cqw] border-casSelect" : "border-[0.25cqw] border-casInk",
-                )}
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
               >
                 <span className={cn("flex min-w-0 flex-1 items-center px-[1.2cqw]", spinner && "justify-center")}>
                   <span className={cn(focused && state.fresh && !at && "bg-casSelectSoft", at && "text-casLabel")}>

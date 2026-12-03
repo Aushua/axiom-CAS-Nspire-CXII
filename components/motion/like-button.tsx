@@ -97,7 +97,7 @@ export function LikeButton({
         "disabled:pointer-events-none disabled:opacity-50",
         liked && "text-rose-500 hover:text-rose-500",
         className,
-      )}
+      "active:opacity-80")}
       {...rest}
     >
       <span className="relative inline-flex size-4 items-center justify-center">

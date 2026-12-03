@@ -73,7 +73,7 @@ export function AiMode({
         </HeaderAction>
         <div className="mr-auto flex items-center gap-2">
           <span className="text-[17px] font-semibold tracking-[-0.019em]">Axiom</span>
-          <span className="hidden rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground sm:inline">AI mode</span>
+          <span className="hidden rounded-full border px-2 py-0.5 text-[12px] font-medium whitespace-nowrap text-muted-foreground sm:inline">AI mode</span>
         </div>
         {info.open && (
           <DropdownMenu>

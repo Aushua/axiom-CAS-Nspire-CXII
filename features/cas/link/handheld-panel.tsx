@@ -157,7 +157,7 @@ export function HandheldPanel({
         <div className="grid max-h-[85vh] gap-4 overflow-y-auto p-5">
         <div className="pr-8">
           <h2 className="text-base font-semibold">Handheld</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="max-w-prose mt-1 text-sm text-muted-foreground max-w-prose">
             {link.status === "unsupported"
               ? "Connecting a handheld needs Chrome or Edge (on a computer, or Android)."
               : h && info
@@ -336,10 +336,11 @@ export function HandheldPanel({
                 Disconnect
               </Button>
             </div>
-            <input
+            <input className="active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
               ref={filesIn}
               type="file"
               accept=".tns"
+              aria-label="Choose a document"
               multiple
               hidden
               onChange={async (e) => {

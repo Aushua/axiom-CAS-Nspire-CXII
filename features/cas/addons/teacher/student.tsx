@@ -248,21 +248,21 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
     <AddonBar open label="Quiz" draggable className="w-[min(600px,calc(100vw-24px))]">
       <div className="grid gap-2.5 p-3">
         <div className="flex items-center gap-2">
-          <span aria-hidden className={cn("grid size-6 shrink-0 place-items-center rounded-lg bg-linear-to-br text-white", "from-fuchsia-400 via-purple-500 to-indigo-600")}>
+          <span aria-hidden className={cn("grid size-6 shrink-0 place-items-center rounded-lg bg-linear-to-br text-white", "from-teal-400 via-cyan-500 to-sky-600")}>
             <Check size={13} strokeWidth={3} />
           </span>
           <span className="min-w-0 flex-1 truncate text-sm font-semibold">{quiz.title}</span>
           {ptt?.quiz === fp && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-200">
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/10 px-2 py-0.5 text-[12px] font-medium text-amber-200">
               <Lock size={11} aria-hidden /> Locked
             </span>
           )}
           {left !== null && attempt && !attempt.finished && (
-            <span role="timer" aria-live="off" className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums", left < 60_000 ? "bg-rose-400/10 text-rose-300" : "bg-white/[0.06] text-neutral-300")}>
+            <span role="timer" aria-live="off" className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-medium tabular-nums", left < 60_000 ? "bg-rose-400/10 text-rose-300" : "bg-white/[0.06] text-neutral-300")}>
               <Clock3 size={11} aria-hidden /> {clockOf(left)}
             </span>
           )}
-          {attempt && !attempt.finished && <span className="text-[11px] text-neutral-400">{answered}/{total} answered</span>}
+          {attempt && !attempt.finished && <span className="text-[12px] text-neutral-400">{answered}/{total} answered</span>}
         </div>
 
         {!attempt ? (
@@ -293,24 +293,24 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
         ) : attempt.finished ? (
           <>
             <p className="text-sm font-medium">Finished. Send this code to your teacher.</p>
-            <code className="max-h-28 overflow-y-auto rounded-xl border border-white/[0.08] bg-black/30 p-2.5 font-mono text-[11px] leading-relaxed break-all text-neutral-300">{code}</code>
+            <code className="max-h-28 overflow-y-auto rounded-xl border border-white/[0.08] bg-black/30 p-2.5 font-mono text-[12px] leading-relaxed break-all text-neutral-300">{code}</code>
             <div className="flex flex-wrap items-center gap-2">
               <CopyButton value={() => code} showLabel labels={{ copy: "Copy code" }} onCopy={() => cue("success", { emphasis: "subtle" })} />
               <Button variant="secondary" size="sm" className="rounded-full" onClick={() => void close()}>
                 <Send size={14} aria-hidden /> {ptt?.quiz === fp ? "Finish and unlock" : "Close quiz"}
               </Button>
             </div>
-            {ptt?.quiz === fp && <p className="text-[11px] leading-relaxed text-neutral-500">Finishing brings your own documents back. What you made during the quiz is kept in My Documents.</p>}
+            {ptt?.quiz === fp && <p className="text-[12px] leading-relaxed text-neutral-500">Finishing brings your own documents back. What you made during the quiz is kept in My Documents.</p>}
           </>
         ) : item ? (
           <>
             <div className="flex gap-1" aria-hidden>
               {quiz.items.map((q, n) => (
-                <span key={q.id} className={cn("h-1 flex-1 rounded-full", done(q) ? "bg-fuchsia-400" : n === step ? "bg-white/30" : "bg-white/10")} />
+                <span key={q.id} className={cn("h-1 flex-1 rounded-full", done(q) ? "bg-teal-400" : n === step ? "bg-white/30" : "bg-white/10")} />
               ))}
             </div>
             <div className="flex items-start gap-2">
-              <span className="mt-0.5 shrink-0 text-[11px] font-semibold tracking-[0.08em] text-neutral-500 uppercase">
+              <span className="mt-0.5 shrink-0 text-[12px] font-semibold tracking-[0.08em] text-neutral-500 uppercase">
                 {step + 1}/{total}
               </span>
               <p className="min-w-0 flex-1 text-sm leading-snug font-medium whitespace-pre-wrap">{item.q || "—"}</p>
@@ -321,8 +321,8 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
                 {(item.kind === "bool" ? ["True", "False"] : (item.options ?? [])).map((o, n) => {
                   const on = attempt.answers[item.id]?.v === String(n);
                   return (
-                    <Button key={n} variant={on ? "primary" : "secondary"} size="sm" className={cn("justify-start rounded-xl", on && "ring-1 ring-fuchsia-300/40")} aria-pressed={on} onClick={() => answer(item, { id: item.id, v: String(n) })}>
-                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border text-[10px] font-semibold", on ? "border-white/60 bg-white/15" : "border-white/20 text-neutral-400")}>
+                    <Button key={n} variant={on ? "primary" : "secondary"} size="sm" className={cn("justify-start rounded-xl", on && "ring-1 ring-teal-300/40")} aria-pressed={on} onClick={() => answer(item, { id: item.id, v: String(n) })}>
+                      <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border text-[12px] font-semibold", on ? "border-white/60 bg-white/15" : "border-white/20 text-neutral-400")}>
                         {String.fromCharCode(65 + n)}
                       </span>
                       <span className="truncate">{o}</span>
@@ -349,7 +349,7 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
                     </Button>
                   )}
                   {item.working ? (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-200/90">
+                    <span className="inline-flex items-center gap-1 text-[12px] font-medium text-amber-200/90">
                       <Paperclip size={11} aria-hidden /> Working required
                     </span>
                   ) : null}
@@ -357,9 +357,9 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
                 {(item.kind === "work" || item.working) && (
                   <div className="grid gap-1.5 rounded-xl border border-white/[0.08] bg-white/[0.02] p-2">
                     <div className="flex items-center gap-2">
-                      <span className="flex-1 text-[11px] tracking-[0.06em] text-neutral-500 uppercase">Working</span>
+                      <span className="flex-1 text-[12px] tracking-[0.06em] text-neutral-500 uppercase">Working</span>
                       {work?.length ? (
-                        <span className="text-[11px] text-neutral-400">
+                        <span className="text-[12px] text-neutral-400">
                           {work.length} line{work.length === 1 ? "" : "s"}
                         </span>
                       ) : null}
@@ -374,7 +374,7 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
                     </div>
                     {work?.length ? (
                       <>
-                        <div className="max-h-24 overflow-y-auto rounded-lg bg-black/20 p-2 font-mono text-[10px] leading-relaxed text-neutral-400">
+                        <div className="max-h-24 overflow-y-auto rounded-lg bg-black/20 p-2 font-mono text-[12px] leading-relaxed text-neutral-400">
                           {work.slice(-8).map((w, k) => (
                             <div key={k} className="break-all">
                               {w.p ? `${w.i}: ${w.o}` : `${w.i} → ${w.o}`}
@@ -386,7 +386,7 @@ export function StudentQuiz({ host, ptt }: { host?: () => AgentHost; ptt: PressT
                         </Button>
                       </>
                     ) : (
-                      <p className="text-[11px] leading-relaxed text-neutral-500">Attach the lines you worked out. Several lines are fine, and they can come from any page.</p>
+                      <p className="text-[12px] leading-relaxed text-neutral-500">Attach the lines you worked out. Several lines are fine, and they can come from any page.</p>
                     )}
                   </div>
                 )}

@@ -117,7 +117,7 @@ function Look({ theme, onPickTheme, mathFont, onPickMathFont }: { theme: ThemeId
                     }}
                     className={`flex flex-col items-center gap-1.5 rounded-xl border p-2 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus/60 ${
                       on ? "border-white/25 bg-white/[0.07]" : "border-white/[0.07] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.05]"
-                    }`}
+                    } active:opacity-80 disabled:opacity-50 disabled:pointer-events-none`}
                   >
                     <Diagram p={t.preview} />
                     <span className="flex items-center gap-1 text-xs">
@@ -152,7 +152,7 @@ function Look({ theme, onPickTheme, mathFont, onPickMathFont }: { theme: ThemeId
                     }}
                     className={`flex w-full items-center gap-3 rounded-2xl border px-3 py-2 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-focus/60 ${
                       on ? "border-white/25 bg-white/[0.07]" : "border-white/[0.07] bg-white/[0.02] hover:border-white/15 hover:bg-white/[0.05]"
-                    }`}
+                    } active:opacity-80 disabled:opacity-50 disabled:pointer-events-none`}
                   >
                     {/* The face itself: a variable in italic (the part that differs most), a symbol only the maths companion has. */}
                     <span aria-hidden className="min-w-0 flex-1 truncate text-[19px] leading-tight" style={{ fontFamily: MATH_FONTS[f] }}>
