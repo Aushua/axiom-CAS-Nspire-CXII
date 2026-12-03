@@ -57,6 +57,21 @@
 :::keys Ctrl+Shift+↓
 
 - **Notes** opens the command palette (`Ctrl+Shift+K`) with the page's own commands in it.
+- **Command palette** (`Ctrl+Shift+K`) does more than the menus: it goes to any page or
+  problem, inserts the problem's variables and the templates grid's maths, picks the theme,
+  maths face, text size, keypad layout and sounds, and fires Axiom's own actions — copy the
+  share link, download an `.axiom` file, back up My Documents, What's new, Settings, the
+  Add-ons store, the Handheld. The Home menu's items (Status, Restore Factory Defaults,
+  Press-to-Test) are listed too, each still showing the keys that reach it. Each row has
+  its own actions, worked from the keyboard with `→`: give the command a word of its own
+  (an **alias**, shown beside it and found by typing it), record a **shortcut** that runs
+  it (`Alt` or `Ctrl` with a key; refused if Axiom or the browser uses it), or **hide** it
+  from the list. **Manage commands…** — or typing "manage" — is a settings screen in the
+  same palette: every command, hidden ones included, each app's menu built for it so it
+  works from Home too. It isn't a launcher — Enter opens the command's alias, shortcut and
+  hiding instead of running it — and whatever you change comes back to the list you were
+  on, with that command still highlighted. A page jump has no actions, since it belongs to
+  the document rather than the palette.
 - **Data & Statistics** has the handheld's pointer: hover reads a point, click keeps it,
   drag the plot to pan.
 - The installed app opens `.tns` and `.py` files from the file manager, and takes them
@@ -222,6 +237,16 @@ axiom.commands.add({
 - **Calculator history**: a row's width measurement keeps its previous state when the
   measurement is unchanged, so redrawing the page while typing no longer schedules a
   second render per row (`calculator/history.tsx`).
+- **Command palette**: `menus/command-list.ts` builds the menu and Catalog entries and the
+  templates grid; the pages, variables, settings and Axiom actions are `CommandItem`s in
+  `cas-app.tsx`. An add-on adds its own through the `commands` prop (`AddonCommand` in
+  `addons/api.ts`), calling it again as its state changes — Lessons offers "Record a
+  lesson" from anywhere, and opens its panel with it. A command's alias, recorded
+  shortcut and hidden state are `pref("palettePrefs")` (`menus/palette-prefs.ts`), applied
+  to the items in `cas-app.tsx`; a recorded shortcut runs in `onKeyDown` through
+  `extend.ts`'s `comboOf` and `reservedReason`, beside the packs' keys. The settings list
+  is its own `settingsItems` (`buildSettingsCommands`), built from a page of every app
+  kind (`menusEverywhere`), so it reads the same from Home as from a document.
 
 ### Good to know
 

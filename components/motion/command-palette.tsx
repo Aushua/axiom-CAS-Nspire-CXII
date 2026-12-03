@@ -3,7 +3,7 @@
 
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { Search, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, type LucideIcon } from "lucide-react";
 import {
   type ReactNode,
   useCallback,
@@ -24,6 +24,7 @@ import { PresenceGate } from "@/lib/presence-gate";
 import { useScrollLock } from "@/lib/scroll-lock";
 import { cn } from "@/lib/utils";
 import { searchCommands } from "@/lib/command-search";
+import { comboOf } from "@/features/cas/extend";
 
 export type CommandItem = {
   /** Unique key for the command, also stored in the recent list. */
@@ -34,14 +35,23 @@ export type CommandItem = {
   description?: ReactNode;
   /** Heading the command is listed under; also searched. Default: "Results" */
   group?: string;
-  /** Shortcut text shown as a key at the row end, such as "⌘K". */
-  hint?: string;
   /** Extra search terms, such as aliases, that match this command. */
   keywords?: string[];
   /** Lucide icon shown before the label. */
   icon?: LucideIcon;
   /** Content shown after the label, such as a status tag. */
   badge?: ReactNode;
+  /** Axiom: the word this command answers to besides its label, drawn beside it. */
+  alias?: string;
+  /** Axiom: the keys recorded to run this command, drawn as its key. */
+  hotkey?: string;
+  /** Axiom: left out of the list until Manage shows it. */
+  hidden?: boolean;
+  /**
+   * Axiom: whether the palette's own actions (alias, shortcut, hide) apply.
+   * Document-derived entries (which page to go to) aren't managed. Default true.
+   */
+  actions?: boolean;
   /** Called when the command is chosen, before the palette closes. */
   onSelect: () => void;
 };
@@ -84,13 +94,41 @@ export interface CommandPaletteProps {
    * the storage key. Default: off
    */
   recent?: boolean | string;
+  /** Axiom: the palette's own actions on a row: a word to find it by, keys to run it, or no longer listing it. */
+  onAlias?: (id: string, alias: string | null) => void;
+  onHotkey?: (id: string, combo: string | null) => void;
+  onHide?: (id: string, hidden: boolean) => void;
+  /** Axiom: why a combination can't be recorded (taken, or it isn't one), or null. */
+  checkHotkey?: (combo: string, id: string) => string | null;
   /** How many recent commands to keep. Default: 5 */
   recentLimit?: number;
+  /**
+   * Axiom: the settings list — every command, hidden ones included — shown by
+   * Manage. It isn't run from there: a row opens its alias, shortcut and hiding.
+   */
+  settingsItems?: CommandItem[];
   /** Classes for the dialog panel. */
   className?: string;
 }
 
 const RECENT_KEY = "beui-command-palette-recent";
+
+/** Axiom: what the palette shows. Each keeps the keyboard's arrows and Enter working. */
+type Mode = "browse" | "manage" | "actions" | "alias" | "hotkey";
+
+type ActionRow = { id: string; label: string; run: () => void };
+
+/** Axiom: the way to the settings from anywhere, even with every command hidden. */
+const MANAGE_ID = "palette:manage";
+const MANAGE_ITEM: CommandItem = {
+  id: MANAGE_ID,
+  label: "Manage commands…",
+  group: "Palette",
+  description: "Aliases, shortcuts, and what the palette shows",
+  keywords: ["palette", "alias", "shortcut", "hotkey", "hide", "hidden", "settings"],
+  actions: false,
+  onSelect: () => {},
+};
 
 /** Recent command ids, newest first. Storage can be blocked or hold junk. */
 function readRecent(key: string): string[] {
@@ -150,7 +188,12 @@ export function CommandPalette({
   onOpenChange,
   labels,
   recent = false,
+  onAlias,
+  onHotkey,
+  onHide,
+  checkHotkey,
   recentLimit = 5,
+  settingsItems,
   className,
 }: CommandPaletteProps) {
   const t = useMessages("commandPalette", commandPaletteMessages, labels);
@@ -168,6 +211,16 @@ export function CommandPalette({
   );
 
   const [query, setQuery] = useState("");
+  // Axiom: the palette's own settings are worked from inside it, with the
+  // keyboard: "manage" lists every command (hidden ones too), and "actions" is
+  // the row's own menu (alias, shortcut, hide) without a pointer.
+  const [mode, setMode] = useState<Mode>("browse");
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const [actionIndex, setActionIndex] = useState(0);
+  const [actionsFrom, setActionsFrom] = useState<"browse" | "manage">("browse");
+  const [draft, setDraft] = useState("");
+  const [captured, setCaptured] = useState<string | null>(null);
+  const [captureError, setCaptureError] = useState<string | null>(null);
   // Portal target only exists client-side; render nothing during SSR/hydration.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -177,9 +230,14 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  // The actions mode's buttons, so the arrow keys can move focus to one.
+  const actionRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Axiom: mid-action (a row's menu, an alias, a shortcut being recorded),
+      // the palette's own shortcut doesn't close it under the keys being pressed.
+      if (mode !== "browse" && mode !== "manage") return;
       // Axiom: a "shift+" shortcut needs Shift, and a plain one needs it up.
       const shift = shortcut.toLowerCase().startsWith("shift+");
       if (
@@ -193,7 +251,7 @@ export function CommandPalette({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, shortcut, setOpen]);
+  }, [open, shortcut, setOpen, mode]);
 
   // A modal dialog: Tab stays inside, Escape closes, and focus goes back to
   // whatever opened it.
@@ -201,7 +259,29 @@ export function CommandPalette({
   useFocusTrap(open && mounted, panelRef, { onEscape: close });
   useScrollLock(open);
 
-  const filtered = useMemo(() => searchCommands(items, query), [items, query]);
+  /** The row the actions, alias and shortcut modes work on. */
+  const target = useMemo(
+    () => items.find((it) => it.id === targetId) ?? settingsItems?.find((it) => it.id === targetId) ?? null,
+    [items, settingsItems, targetId],
+  );
+  const settings = settingsItems ?? items;
+  // Browse leaves hidden commands out; Manage lists every command (its own
+  // settings list, which doesn't depend on the page or document), and the way
+  // in stays at the end so hiding the last shown command can't lock anyone out.
+  const pool = useMemo(
+    () => (mode === "manage" ? settings : [...items.filter((it) => !it.hidden), MANAGE_ITEM]),
+    [mode, items, settings],
+  );
+  const filtered = useMemo(() => searchCommands(pool, query), [pool, query]);
+
+  /** The row's menu, if the command has one. */
+  const openActions = (it: CommandItem) => {
+    if (it.actions === false) return;
+    setTargetId(it.id);
+    setActionIndex(0);
+    setActionsFrom(mode === "manage" ? "manage" : "browse");
+    setMode("actions");
+  };
 
   const recentKey = recent ? (typeof recent === "string" ? recent : RECENT_KEY) : null;
   // A palette rendered already open has no opening render for `useOnOpen` to
@@ -211,30 +291,30 @@ export function CommandPalette({
     open && recentKey ? readRecent(recentKey) : [],
   );
   // Recent ids that still name an item, newest first. Ids of commands that
-  // have since gone are dropped rather than shown as blanks.
+  // have since gone (or are hidden) are dropped rather than shown as blanks.
   const recentItems = useMemo(
     () =>
       recentIds
-        .map((id) => items.find((it) => it.id === id))
+        .map((id) => pool.find((it) => it.id === id))
         .filter((it): it is CommandItem => Boolean(it))
         .slice(0, recentLimit),
-    [recentIds, items, recentLimit],
+    [recentIds, pool, recentLimit],
   );
   // Recents show only while the search is empty; typing searches everything.
-  const showRecent = recentItems.length > 0 && query.trim() === "";
+  const showRecent = mode === "browse" && recentItems.length > 0 && query.trim() === "";
 
   // Reserve the icon column only when at least one item brings an icon, so
   // icon-less lists don't render a dead gap before every label.
-  const hasIcons = useMemo(() => items.some((it) => it.icon), [items]);
+  const hasIcons = useMemo(() => pool.some((it) => it.icon), [pool]);
 
   // The list is as tall as the unfiltered items need (rows and group labels
   // have fixed heights), capped, and keeps that height while results filter,
   // so the panel never jumps as you type and a short list leaves no void.
   // Recents move rows into their own group, so they add one label.
   const listHeight = useMemo(() => {
-    const groups = new Set(items.map((it) => it.group ?? "")).size + (recentItems.length ? 1 : 0);
-    return LIST_PAD + groups * GROUP_LABEL + Math.max(0, groups - 1) * GROUP_GAP + items.reduce((sum, it) => sum + rowSize(it), 0);
-  }, [items, recentItems.length]);
+    const groups = new Set(pool.map((it) => it.group ?? "")).size + (showRecent ? 1 : 0);
+    return LIST_PAD + groups * GROUP_LABEL + Math.max(0, groups - 1) * GROUP_GAP + pool.reduce((sum, it) => sum + rowSize(it), 0);
+  }, [pool, showRecent]);
 
   const fallbackGroup = t("results");
   const recentLabel = t("recent");
@@ -259,7 +339,72 @@ export function CommandPalette({
   // array, so they cannot drift apart.
   const rows = useMemo(() => grouped.flatMap(([, list]) => list), [grouped]);
 
-  const { activeIndex: active, moveTo, moveActive } = useRowCursor(rows, query);
+  const { activeIndex: active, moveTo, moveActive } = useRowCursor(rows, `${mode}\u0000${query}`);
+
+  /** Back to the list the row's menu came from, with that command highlighted. */
+  const backToList = (id: string) => {
+    setMode(actionsFrom);
+    setTargetId(null);
+    moveTo(id);
+  };
+
+  // The row's own menu. It changes with the command's state: a shortcut can be
+  // removed once it exists, and a hidden command can be shown again. Every choice
+  // goes back to the list, except the ones that open the alias field or recorder.
+  const actions: ActionRow[] = target
+    ? [
+        {
+          id: "alias",
+          label: target.alias ? "Change alias…" : "Add alias…",
+          run: () => {
+            setDraft(target.alias ?? "");
+            setMode("alias");
+          },
+        },
+        ...(target.alias
+          ? [
+              {
+                id: "unalias",
+                label: "Remove alias",
+                run: () => {
+                  onAlias?.(target.id, null);
+                  backToList(target.id);
+                },
+              },
+            ]
+          : []),
+        {
+          id: "hotkey",
+          label: target.hotkey ? "Change shortcut…" : "Record shortcut…",
+          run: () => {
+            setCaptured(null);
+            setCaptureError(null);
+            setMode("hotkey");
+          },
+        },
+        ...(target.hotkey
+          ? [
+              {
+                id: "unhotkey",
+                label: "Remove shortcut",
+                run: () => {
+                  onHotkey?.(target.id, null);
+                  backToList(target.id);
+                },
+              },
+            ]
+          : []),
+        {
+          id: "hide",
+          label: target.hidden ? "Show in the palette" : "Hide from the palette",
+          run: () => {
+            onHide?.(target.id, !target.hidden);
+            backToList(target.id);
+          },
+        },
+        { id: "back", label: "Back", run: () => backToList(target.id) },
+      ]
+    : [];
 
   // The list is virtualized: group labels and rows become one flat list of
   // fixed heights, and only the slice in view (plus a little overscan) is
@@ -319,11 +464,28 @@ export function CommandPalette({
   // changed; `moveTo(null)` covers reopening on an already-empty query.
   useOnOpen(open, () => {
     setQuery("");
+    setMode("browse");
+    setTargetId(null);
+    setDraft("");
+    setCaptured(null);
+    setCaptureError(null);
     moveTo(null);
     if (recentKey) setRecentIds(readRecent(recentKey));
   });
 
   const select = (it: CommandItem) => {
+    // Manage is the palette's own door: it opens a mode, it isn't a command to run.
+    if (it.id === MANAGE_ID) {
+      setMode("manage");
+      setQuery("");
+      moveTo(null);
+      return;
+    }
+    // Settings is a list to manage, not a launcher: a row opens its settings.
+    if (mode === "manage") {
+      openActions(it);
+      return;
+    }
     if (recentKey) {
       const next = [it.id, ...readRecent(recentKey).filter((id) => id !== it.id)].slice(
         0,
@@ -343,13 +505,90 @@ export function CommandPalette({
     inputRef.current?.focus();
   };
 
+  // Keep the field focused so the palette is worked from the keyboard alone; in
+  // the actions mode the keys move focus between its buttons instead.
   useEffect(() => {
     if (!open) return;
+    if (mode === "actions") {
+      actionRefs.current[actionIndex]?.focus();
+      return;
+    }
     const frame = requestAnimationFrame(() => inputRef.current?.focus());
     return () => cancelAnimationFrame(frame);
-  }, [open]);
+  }, [open, mode, actionIndex]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // The row's menu: arrows pick, Enter presses, Esc goes back to the list.
+    if (mode === "actions") {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setActionIndex((i) => Math.min(Math.max(i + (e.key === "ArrowDown" ? 1 : -1), 0), actions.length - 1));
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        setMode(actionsFrom);
+        setTargetId(null);
+      }
+      return;
+    }
+    // Typing an alias; the field already has the focus.
+    if (mode === "alias") {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (target) {
+          onAlias?.(target.id, draft.trim() || null);
+          backToList(target.id);
+        }
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        setMode("actions");
+      }
+      return;
+    }
+    // Recording the keys that run a command: the next combination is the one.
+    if (mode === "hotkey") {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setMode("actions");
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        if (target && captured && !captureError) {
+          onHotkey?.(target.id, captured);
+          backToList(target.id);
+        }
+        return;
+      }
+      if (e.key === "Backspace" || e.key === "Delete") {
+        e.preventDefault();
+        setCaptured(null);
+        setCaptureError(null);
+        return;
+      }
+      const combo = comboOf(e.nativeEvent);
+      if (combo) {
+        e.preventDefault();
+        setCaptured(combo);
+        setCaptureError(target ? checkHotkey?.(combo, target.id) ?? null : null);
+      }
+      return;
+    }
+    // The list. Right opens the highlighted row's menu; Up and Down move, Enter runs.
+    if (mode === "manage" && e.key === "Escape") {
+      e.preventDefault();
+      setMode("browse");
+      setQuery("");
+      moveTo(null);
+      return;
+    }
+    if (e.key === "ArrowRight") {
+      const it = rows[active];
+      if (it && it.actions !== false) {
+        e.preventDefault();
+        openActions(it);
+      }
+      return;
+    }
     if (e.key === "ArrowDown") {
       e.preventDefault();
       moveActive(1);
@@ -380,6 +619,20 @@ export function CommandPalette({
   }, [active, open, rows.length, rowEntry, virtualizer]);
 
   if (!mounted) return null;
+
+  const inList = mode === "browse" || mode === "manage";
+  const inputValue = mode === "alias" ? draft : mode === "hotkey" ? (captured ?? "") : mode === "actions" ? "" : query;
+  const inputPlaceholder =
+    mode === "manage"
+      ? "Every command, hidden ones too…"
+      : mode === "alias"
+        ? `Alias for “${target?.label ?? ""}”`
+        : mode === "hotkey"
+          ? `Press the keys for “${target?.label ?? ""}”`
+          : mode === "actions"
+            ? `Actions for “${target?.label ?? ""}”`
+            : placeholder;
+  const escLabel = mode === "browse" ? t("dismiss") : mode === "alias" || mode === "hotkey" ? "Cancel" : "Back";
 
   // Portaled to <body> so ancestors with transforms, filters, or fixed
   // positioning can't trap the overlay in their stacking context, and mounted
@@ -437,21 +690,53 @@ export function CommandPalette({
                 )}
               >
                 <div className="flex items-center gap-3 border-b border-border px-4">
-                  <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  {mode === "manage" ? (
+                    <button
+                      type="button"
+                      aria-label="Back to commands"
+                      onClick={() => {
+                        setMode("browse");
+                        setQuery("");
+                        moveTo(null);
+                      }}
+                      className="-ml-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:opacity-80"
+                    >
+                      <ChevronLeft aria-hidden className="size-4" />
+                    </button>
+                  ) : (
+                    <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                  )}
                   <input
                     ref={inputRef}
-                    aria-label="Search commands"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={placeholder}
-                    role="combobox"
-                    // The field only exists while the palette is open.
-                    aria-expanded="true"
-                    aria-controls={`${uid}-list`}
-                    aria-activedescendant={
-                      drawnRows.has(active) ? `${uid}-opt-${active}` : undefined
+                    aria-label={
+                      mode === "alias"
+                        ? "Alias"
+                        : mode === "hotkey"
+                          ? "Shortcut"
+                          : mode === "actions"
+                            ? "Command actions"
+                            : mode === "manage"
+                              ? "Search every command"
+                              : "Search commands"
                     }
-                    aria-autocomplete="list"
+                    value={inputValue}
+                    onChange={
+                      mode === "alias"
+                        ? (e) => setDraft(e.target.value)
+                        : inList
+                          ? (e) => setQuery(e.target.value)
+                          : undefined
+                    }
+                    readOnly={mode === "hotkey" || mode === "actions"}
+                    placeholder={inputPlaceholder}
+                    role={inList ? "combobox" : "textbox"}
+                    // The field only exists while the palette is open.
+                    aria-expanded={inList ? true : undefined}
+                    aria-controls={inList ? `${uid}-list` : undefined}
+                    aria-activedescendant={
+                      inList && drawnRows.has(active) ? `${uid}-opt-${active}` : undefined
+                    }
+                    aria-autocomplete={inList ? "list" : undefined}
                     className={cn(
                       "h-12 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none",
                       // The palette focuses this field the moment it opens, and iOS
@@ -463,11 +748,17 @@ export function CommandPalette({
                     "active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                   />
                 </div>
+                {mode === "manage" ? (
+                  <p className="m-0 border-b border-border px-4 py-1.5 text-xs text-muted-foreground">
+                    All commands. Enter opens one's alias, shortcut and visibility.
+                  </p>
+                ) : null}
                 <div
                   ref={listRef}
                   id={`${uid}-list`}
                   role="listbox"
-                  aria-label={t("list")}
+                  aria-label={mode === "manage" ? "All commands" : t("list")}
+                  hidden={!inList}
                   style={{ height: `min(${visibleHeight}px, 55vh)` }}
                   // Vertical padding lives in the virtualizer (paddingStart and
                   // paddingEnd), so its offsets match the scroll position.
@@ -481,7 +772,7 @@ export function CommandPalette({
                       >
                         <Search className="size-4" />
                       </span>
-                      {emptyMessage}
+                      {mode === "manage" ? "No command matches." : emptyMessage}
                     </div>
                   ) : (
                     // One namespace per query: the highlight glides between
@@ -546,9 +837,22 @@ export function CommandPalette({
                               ) : hasIcons ? (
                                 <span className="relative z-10 size-4 shrink-0" />
                               ) : null}
-                              {/* Axiom: the description goes under the label. */}
+                              {/* Axiom: the description goes under the label, and an
+                                  alias or a hiding sits beside it. */}
                               <span className="relative z-10 flex min-w-0 flex-1 flex-col">
-                                <span className="truncate">{it.label}</span>
+                                <span className="flex min-w-0 items-baseline gap-1.5">
+                                  <span className="truncate">{it.label}</span>
+                                  {it.alias ? (
+                                    <span className="shrink-0 rounded-full border border-border px-1.5 text-[11px] leading-4 text-muted-foreground">
+                                      {it.alias}
+                                    </span>
+                                  ) : null}
+                                  {it.hidden ? (
+                                    <span className="shrink-0 rounded-full bg-amber-500/10 px-1.5 text-[11px] leading-4 text-amber-600 dark:text-amber-300">
+                                      Hidden
+                                    </span>
+                                  ) : null}
+                                </span>
                                 {it.description ? (
                                   <span className="truncate text-xs text-muted-foreground">{it.description}</span>
                                 ) : null}
@@ -558,10 +862,13 @@ export function CommandPalette({
                                   {it.badge}
                                 </span>
                               ) : null}
-                              {it.hint ? (
+                              {it.hotkey ? (
                                 <kbd className={cn(KEY, "relative z-10 shrink-0 bg-background")}>
-                                  {it.hint}
+                                  {it.hotkey}
                                 </kbd>
+                              ) : null}
+                              {mode === "manage" ? (
+                                <ChevronRight aria-hidden className="relative z-10 size-4 shrink-0 text-muted-foreground" />
                               ) : null}
                             </button>
                       );
@@ -570,27 +877,89 @@ export function CommandPalette({
                     </LayoutGroup>
                   )}
                 </div>
+                {/* Axiom: the row's own menu, the alias field and the shortcut
+                    recorder take the list's place; the field above is the whole UI. */}
+                {mode === "actions" ? (
+                  <div role="menu" aria-label={`Actions for ${target?.label ?? "the command"}`} className="flex flex-col p-2">
+                    {actions.map((a, i) => (
+                      <button
+                        key={a.id}
+                        ref={(el) => {
+                          actionRefs.current[i] = el;
+                        }}
+                        type="button"
+                        role="menuitem"
+                        onClick={a.run}
+                        onMouseEnter={() => setActionIndex(i)}
+                        className={cn(
+                          "flex h-9 w-full items-center rounded-lg px-3 text-left text-sm outline-none transition-colors duration-150",
+                          i === actionIndex ? "bg-foreground/[0.06] text-foreground" : "text-muted-foreground",
+                        )}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                {mode === "alias" ? (
+                  <p className="m-0 px-4 pb-4 text-xs text-muted-foreground">
+                    Type a word to find this command by. Empty removes the alias.
+                  </p>
+                ) : null}
+                {mode === "hotkey" ? (
+                  <div className="flex flex-col gap-1 px-4 pb-4 text-sm">
+                    <p className="m-0 font-medium text-foreground">{captured ?? "Press the keys…"}</p>
+                    <p className={cn("m-0 text-xs", captureError ? "text-amber-600 dark:text-amber-300" : "text-muted-foreground")} aria-live="polite">
+                      {captureError ?? "Alt or Ctrl with a key; Backspace clears it, Enter saves it."}
+                    </p>
+                  </div>
+                ) : null}
                 {/* Key hints for keyboards, and Clear recent. The button sits
                     here rather than in the list, which may only hold options.
                     It stays while you type, so the footer never comes and
                     goes under a touch keyboard. */}
-                {canTouch && recentItems.length === 0 ? null : (
+                {canTouch && recentItems.length === 0 && mode === "browse" ? null : (
                   <div className="flex h-10 shrink-0 items-center gap-4 border-t border-border px-4 text-xs text-muted-foreground">
-                    {canTouch ? null : (
-                      <>
-                        <span aria-hidden="true" className="inline-flex items-center gap-1.5">
-                          <kbd className={KEY}>↑</kbd>
-                          <kbd className={KEY}>↓</kbd>
-                          {t("navigate")}
-                        </span>
-                        <span aria-hidden="true" className="inline-flex items-center gap-1.5">
-                          <kbd className={KEY}>↵</kbd>
-                          {t("select")}
-                        </span>
-                      </>
+                    {inList ? (
+                      canTouch ? null : (
+                        <>
+                          <span aria-hidden="true" className="inline-flex items-center gap-1.5">
+                            <kbd className={KEY}>↑</kbd>
+                            <kbd className={KEY}>↓</kbd>
+                            {t("navigate")}
+                          </span>
+                          <span aria-hidden="true" className="inline-flex items-center gap-1.5">
+                            <kbd className={KEY}>↵</kbd>
+                            {mode === "manage" ? "Edit" : t("select")}
+                          </span>
+                          {mode === "browse" ? (
+                            <span aria-hidden="true" className="inline-flex items-center gap-1.5">
+                              <kbd className={KEY}>→</kbd>
+                              Actions
+                            </span>
+                          ) : null}
+                        </>
+                      )
+                    ) : (
+                      <span aria-hidden="true" className="inline-flex items-center gap-1.5">
+                        {mode === "actions" ? (
+                          <>
+                            <kbd className={KEY}>↑</kbd>
+                            <kbd className={KEY}>↓</kbd>
+                            {t("navigate")}
+                            <kbd className={KEY}>↵</kbd>
+                            {t("select")}
+                          </>
+                        ) : (
+                          <>
+                            <kbd className={KEY}>↵</kbd>
+                            Save
+                          </>
+                        )}
+                      </span>
                     )}
                     <span className="ml-auto inline-flex items-center gap-4">
-                      {recentItems.length ? (
+                      {mode === "browse" && recentItems.length ? (
                         <button
                           type="button"
                           onClick={clearRecent}
@@ -602,7 +971,7 @@ export function CommandPalette({
                       {canTouch ? null : (
                         <span aria-hidden="true" className="inline-flex items-center gap-1.5">
                           <kbd className={KEY}>Esc</kbd>
-                          {t("dismiss")}
+                          {escLabel}
                         </span>
                       )}
                     </span>

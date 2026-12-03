@@ -95,7 +95,7 @@ const Act = ({ label, onClick, disabled, children }: { label: string; onClick: (
   </Tooltip>
 );
 
-export default function Lessons({ surface, setSurface, host, watchKeys, watchMenu }: AddonProps) {
+export default function Lessons({ surface, setSurface, host, watchKeys, watchMenu, commands }: AddonProps) {
   const [lessons, setLessons] = useState<Lesson[]>(() => pref<Lesson[]>("lessons", []).map(migrate));
   const [view, setView] = useState<View>({ kind: "list" });
   const player = usePlayer(host, watchKeys);
@@ -164,6 +164,23 @@ export default function Lessons({ surface, setSurface, host, watchKeys, watchMen
     // The title stays as typed (empty shows its placeholder); Save fills an empty one in.
     setView({ kind: "edit", draft: draftOf({ ...l, title: rec.lesson.title }), fresh: true });
   };
+  // The command palette starts a recording from anywhere, opening this panel with it.
+  const startCommand = useRef(startRecording);
+  startCommand.current = startRecording;
+  useEffect(() => {
+    if (!commands || recording) return;
+    return commands([
+      {
+        id: "record",
+        label: "Record a lesson",
+        description: "Lessons: your keys become one",
+        run: () => {
+          setSurface("panel");
+          startCommand.current();
+        },
+      },
+    ]);
+  }, [commands, recording]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = (d: Draft) => {
     const l = tidy(d.lesson);
     keep((ls) => [l, ...ls.filter((x) => x.id !== l.id)]);

@@ -25,6 +25,7 @@ import { Button } from "@/components/motion/button/base";
 import { Tooltip } from "@/components/motion/tooltip";
 import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
+import { useInstall } from "@/src/install";
 import { cue, setSounds, setVolume, unlockSounds } from "./sound";
 import { cn } from "@/shared/lib/utils";
 import { textBoxKey } from "./text-box";
@@ -67,7 +68,7 @@ import { parseTerms, SEQ_TERMS, seqDefinition, seqName, seqTermsCommand } from "
 import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, zoomed, type Mark, type Samples } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, type Key } from "./keys";
-import { comboOf, dialogToWizard, Extensions, withPacks } from "./extend";
+import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
 import { isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
 import { RENAME_IN, translate } from "./engine/translate";
@@ -80,7 +81,8 @@ import { calculatorContextMenu, calculatorMenu } from "./menus/calculator-menu";
 import { graphsContextMenu, graphsMenu } from "./menus/graphs-menu";
 import { clickAsKeys, MenuOverlay, menuKeyPress, openMenu, type MenuState } from "./menus/menu";
 import { type Menu, type MenuAction, type MenuItem, type WizardField } from "./menus/types";
-import { paletteCommands } from "./menus/command-list";
+import { paletteCommands, templateCommands, type Command } from "./menus/command-list";
+import { commandForCombo, loadPalettePrefs, withAlias, withHidden, withHotkey, type PalettePrefs } from "./menus/palette-prefs";
 import { CommandPalette, type CommandItem } from "@/components/motion/command-palette";
 import {
   CatalogOverlay,
@@ -103,7 +105,7 @@ import { addFiles, record } from "./files/upload";
 import { classify, decodeTns } from "./tns/decode";
 import { droppedMessage, exportTns } from "./tns/export";
 import { writeToDisk } from "./files/disk";
-import { isShareFragment, readShareFragment } from "./files/share";
+import { isShareFragment, readShareFragment, AXIOM_EXT, axiomFile, shareFragment } from "./files/share";
 import { ShareMenu } from "./screen/share-menu";
 import { importTns } from "./tns/import";
 import { ListsApp } from "./lists/lists-app";
@@ -129,11 +131,11 @@ import { loadStats } from "./engine/eval-stats";
 import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders";
 import { Screen } from "./screen/screen";
 import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
-import { loadTheme, saveTheme, THEMES, type ThemeId } from "./screen/themes";
-import { applyMathFont } from "./math/font";
+import { loadTheme, saveTheme, THEMES, THEME_IDS, type ThemeId } from "./screen/themes";
+import { applyMathFont, MATH_FONT_IDS } from "./math/font";
 import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./screen/highlights";
 import type { AgentDialog } from "./addons/ai/tools";
-import type { AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, ExtendApi, KeypadProps, MenuWatcher, Surface } from "./addons/api";
+import type { AddonCommand, AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, ExtendApi, KeypadProps, MenuWatcher, Surface } from "./addons/api";
 import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./addons/registry";
 import { AddonsLauncher, AddonsPanel } from "./addons/addons-panel";
 import { AddonLinkBanner } from "./addons/link-banner";
@@ -170,6 +172,7 @@ import {
   type GeometryPage,
   type GeoSettings,
   type ListsPage,
+  type NotesPage,
   type NotesRun,
   type Page,
   type PyShellPage,
@@ -4586,51 +4589,6 @@ export function CasApp() {
   // extVersion: a pack added or took away a command.
   const pageMenu = useCallback((): Menu => withPacks(handheldMenu(), ext.menu(page?.kind)), [handheldMenu, ext, page?.kind, extVersion]);
 
-  // The command palette (Ctrl+Shift+K, not on the handheld; Ctrl+K is the doc menu): every menu item and Catalog command, found by typing.
-  const [commandsOpen, setCommandsOpen] = useState(false);
-  const commands = useMemo<CommandItem[]>(
-    () =>
-      commandsOpen && view === "doc"
-        ? paletteCommands(pageMenu(), DOC_MENU).map((c) => ({
-            id: c.id,
-            label: c.label,
-            group: c.group,
-            description: c.syntax ?? (
-              <>
-                {c.path.map((label, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && <ChevronRight aria-hidden className="mx-0.5 inline size-3 align-[-2px]" />}
-                    {label}
-                  </Fragment>
-                ))}
-                <span aria-hidden className="mx-2 inline-block size-[3px] rounded-full bg-current align-middle opacity-50" />
-                <span className="opacity-60">{c.keys}</span>
-              </>
-            ),
-            keywords: c.words,
-            hint: c.hint,
-            onSelect: () => {
-              setMenu(null);
-              runAction(c.action);
-            },
-          })).concat(
-            ext.palette(page?.kind).map((c) => ({
-              id: c.id,
-              label: c.label,
-              group: "Packs",
-              description: c.description ?? c.pack,
-              keywords: [c.pack],
-              hint: undefined,
-              onSelect: () => {
-                setMenu(null);
-                runAction(c.action);
-              },
-            })),
-          )
-        : [],
-    [commandsOpen, view, pageMenu, runAction, ext, page?.kind],
-  );
-
   // Add-ons watching the menu (Key Coach): told each move and pick, and a pick one takes isn't run.
   const menuWatchers = useRef(new Set<MenuWatcher>());
   const watchMenu = useCallback((fn: MenuWatcher) => {
@@ -5466,6 +5424,394 @@ export function CasApp() {
     }
     if (!replay) setPref("seenVersion", __APP_VERSION__);
   }, [status]);
+
+  // The command palette (Ctrl+Shift+K, not on the handheld; Ctrl+K is the doc menu):
+  // every menu item and Catalog command, found by typing; then where to go, what to
+  // insert, how the page looks, Axiom's own actions, and the add-ons. It teaches the
+  // menus too: each menu command says where it lives and the keys that reach it.
+  const [commandsOpen, setCommandsOpen] = useState(false);
+  /** Commands an add-on puts in the palette (addons/api.ts), replaced as its state changes. */
+  const [addonCommands, setAddonCommands] = useState<Record<string, AddonCommand[]>>({});
+  // One stable register function per add-on: a new one every render would re-run the
+  // add-on's effect, set state, render again, and never stop.
+  const registrars = useRef(new Map<string, (cmds: AddonCommand[]) => () => void>());
+  const commandRegistrar = (id: string) => {
+    let register = registrars.current.get(id);
+    if (!register) {
+      register = (cmds) => {
+        setAddonCommands((m) => ({ ...m, [id]: cmds }));
+        return () => setAddonCommands(({ [id]: _, ...rest }) => rest);
+      };
+      registrars.current.set(id, register);
+    }
+    return register;
+  };
+  const install = useInstall();
+  /** The palette's own settings: aliases, recorded shortcuts and hidden commands. */
+  const [palettePrefs, setPalettePrefs] = useState<PalettePrefs>(loadPalettePrefs);
+  const savePalettePrefs = (next: PalettePrefs) => {
+    setPalettePrefs(next);
+    setPref("palettePrefs", next);
+  };
+  /** A menu command as a palette row, run as the menu item would. */
+  const toItem = (c: Command): CommandItem => ({
+    id: c.id,
+    label: c.label,
+    group: c.group,
+    description:
+      c.syntax ??
+      c.summary ?? (
+        <>
+          {c.path.map((label, i) => (
+            <Fragment key={i}>
+              {i > 0 && <ChevronRight aria-hidden className="mx-0.5 inline size-3 align-[-2px]" />}
+              {label}
+            </Fragment>
+          ))}
+          <span aria-hidden className="mx-2 inline-block size-[3px] rounded-full bg-current align-middle opacity-50" />
+          <span className="opacity-60">{c.keys}</span>
+        </>
+      ),
+    keywords: c.words,
+    onSelect: () => {
+      setMenu(null);
+      runAction(c.action);
+    },
+  });
+  const packItem = (c: { id: string; label: string; pack: string; description?: string; action: MenuAction }): CommandItem => ({
+    id: c.id,
+    label: c.label,
+    group: "Packs",
+    description: c.description ?? c.pack,
+    keywords: [c.pack],
+    onSelect: () => {
+      setMenu(null);
+      runAction(c.action);
+    },
+  });
+  /** The problem's variables, which type the name at the cursor. */
+  const variableRows = (): CommandItem[] =>
+    userVars.map((name) => ({
+      id: `variable:${name}`,
+      label: name,
+      group: "Insert",
+      description: "This problem's variable",
+      keywords: ["variable", "insert"],
+      onSelect: () => pageKey({ k: "text", text: name }),
+    }));
+  /** The commands every page has: the templates, the look, Axiom's own actions, the add-ons. */
+  const appCommands = useCallback((): CommandItem[] => {
+    const items: CommandItem[] = [];
+    for (const c of templateCommands()) items.push(toItem(c));
+    // How the page looks: the settings the Settings dialog holds, fired straight from here.
+    THEME_IDS.forEach((id) =>
+      items.push({
+        id: `theme:${id}`,
+        label: `Theme: ${THEMES[id].name}`,
+        group: "Settings",
+        description: THEMES[id].blurb,
+        keywords: ["theme", "look", "colour", "color"],
+        ...(id === theme ? { badge: "Current" } : {}),
+        onSelect: () => pickTheme(id),
+      }),
+    );
+    MATH_FONT_IDS.forEach((f) =>
+      items.push({
+        id: `mathfont:${f}`,
+        label: `Maths face: ${f}`,
+        group: "Settings",
+        description: "The face the screen's maths is drawn in",
+        keywords: ["font", "face", "maths"],
+        ...(f === setup.mathFont ? { badge: "Current" } : {}),
+        onSelect: () => applySetup({ ...setup, mathFont: f }),
+      }),
+    );
+    SETUP_OPTIONS.text.forEach((t) =>
+      items.push({
+        id: `text:${t}`,
+        label: `Text size: ${t}`,
+        group: "Settings",
+        description: "How large the screen's text is",
+        keywords: ["text", "size"],
+        ...(t === setup.text ? { badge: "Current" } : {}),
+        onSelect: () => applySetup({ ...setup, text: t }),
+      }),
+    );
+    SETUP_OPTIONS.keypad.forEach((k) =>
+      items.push({
+        id: `keypad:${k}`,
+        label: `Keypad: ${k}`,
+        group: "Settings",
+        description: "The letters on the on-screen keypad",
+        keywords: ["keypad", "keyboard"],
+        ...(k === setup.keypad ? { badge: "Current" } : {}),
+        onSelect: () => applySetup({ ...setup, keypad: k }),
+      }),
+    );
+    items.push({
+      id: "setup:sounds",
+      label: "Sounds",
+      group: "Settings",
+      description: "Interaction sounds",
+      keywords: ["sound", "audio", "mute"],
+      badge: setup.sounds ? "On" : "Off",
+      onSelect: () => applySetup({ ...setup, sounds: !setup.sounds }),
+    });
+    // Axiom's own: the Share panel and My Documents' backup, and the header's buttons.
+    // Press-to-Test lets nothing out, as the Share panel is hidden there.
+    const shareLink = () => `${location.origin}${location.pathname}${shareFragment(snapshot())}`;
+    if (!PTT)
+      items.push(
+        {
+          id: "axiom:share",
+          label: "Copy share link",
+          group: "Axiom",
+          description: "The document, in a link (nothing is uploaded)",
+          keywords: ["share", "link", "copy"],
+          onSelect: () => {
+            const clipboard = navigator.clipboard;
+            if (!clipboard) return void toast.error("Couldn't copy the link. Use Share under the screen.");
+            void clipboard.writeText(shareLink()).then(
+              () => {
+                toast.success("Share link copied");
+                say("Share link copied");
+              },
+              () => toast.error("Couldn't copy the link. Use Share under the screen."),
+            );
+          },
+        },
+        {
+          id: "axiom:axiom-file",
+          label: "Download an .axiom file",
+          group: "Axiom",
+          description: "The document as a file, keeping everything",
+          keywords: ["download", "export", "file", "axiom"],
+          onSelect: () => {
+            download(new Blob([axiomFile(snapshot())], { type: "application/json" }), `${doc.title}${AXIOM_EXT}`);
+            toast.success("Axiom file downloaded");
+          },
+        },
+        {
+          id: "axiom:backup",
+          label: "Back up everything",
+          group: "Axiom",
+          description: "Every document in My Documents, as a zip",
+          keywords: ["backup", "zip", "everything"],
+          onSelect: () =>
+            void backupAll()
+              .then((zip) => {
+                download(new Blob([zip as BlobPart], { type: "application/zip" }), `Axiom backup ${new Date().toLocaleDateString("en-CA")}.zip`);
+                toast.success("Backup downloaded");
+              })
+              .catch((err: unknown) => toast.error(`Couldn't make the backup: ${(err as Error).message}`)),
+        },
+      );
+    items.push(
+      {
+        id: "axiom:whatsnew",
+        label: "What's new",
+        group: "Axiom",
+        description: "The releases, newest first",
+        keywords: ["changelog", "release", "update", "version"],
+        onSelect: () => setChangelog({ at: APP_VERSION, single: false }),
+      },
+      {
+        id: "axiom:settings",
+        label: "Settings…",
+        group: "Axiom",
+        description: "Themes, sounds, shortcuts and Legal",
+        keywords: ["preferences", "setup"],
+        onSelect: () => setSettingsOpen(true),
+      },
+    );
+    // The store isn't drawn during a test, so its command would go nowhere.
+    if (!PTT) {
+      items.push({
+        id: "axiom:addons",
+        label: "Add-ons…",
+        group: "Axiom",
+        description: "The store: the assistant, Lessons, Teacher Kit and more",
+        keywords: ["store", "install", "extensions"],
+        onSelect: () => setAddonsOpen(true),
+      });
+      items.push({
+        id: "axiom:handheld",
+        label: "Handheld…",
+        group: "Axiom",
+        description: "A TI-Nspire on the USB cable",
+        keywords: ["usb", "calculator", "link"],
+        onSelect: () => setHandheldOpen(true),
+      });
+    }
+    if (install)
+      items.push({
+        id: "axiom:install",
+        label: "Install Axiom as an app",
+        group: "Axiom",
+        description: "Puts it on this computer or phone",
+        keywords: ["install", "app", "pwa"],
+        onSelect: () => void install(),
+      });
+    // The add-ons: each panel, and whatever commands they add themselves.
+    addons.forEach((a) => {
+      items.push({
+        id: `addon:${a.id}`,
+        label: `Open ${a.name}`,
+        group: "Add-ons",
+        description: a.tagline,
+        keywords: [a.name],
+        onSelect: () => openAddon(a.id),
+      });
+      (addonCommands[a.id] ?? []).forEach((c) =>
+        items.push({
+          id: `command:${a.id}:${c.id}`,
+          label: c.label,
+          group: "Add-ons",
+          description: c.description ?? a.name,
+          keywords: [a.name],
+          onSelect: c.run,
+        }),
+      );
+    });
+    return items;
+  }, [runAction, theme, setup, pickTheme, applySetup, install, addons, addonCommands, openAddon, say, snapshot, backupAll, doc]);
+  /**
+   * Every app's menu, built from a page of that kind (the current page's own
+   * state where it is): Manage lists every command, whichever page is open.
+   */
+  const menusEverywhere = useCallback((): Menu[] => {
+    const kinds: Page["kind"][] = ["calculator", "graphs", "lists", "datastats", "notes", "geometry", "python", "pyshell", "program"];
+    return kinds.map((kind) => {
+      if (kind === page?.kind) return pageMenu();
+      let menu: Menu;
+      if (kind === "calculator") menu = calculatorMenu;
+      else if (kind === "graphs") {
+        const g = newPage("graphs") as GraphsPage;
+        menu = graphsMenu({ axes: g.axes, entryLine: false, grid: g.grid, table: false, hideAnalytic: g.hideAnalytic, hideEndValues: g.hideEndValues, hideGuides: g.hideGuides, view: "plane", hideScale: g.hideScale });
+      } else if (kind === "lists") {
+        const l = newPage("lists") as ListsPage;
+        menu = listsMenu("a[]", "", l.table, "=", "b[]", listsInfo(l));
+      } else if (kind === "datastats") menu = dataMenu(newPage("datastats") as DataStatsPage, dataInfo.current);
+      else if (kind === "geometry") menu = geometryMenu(newPage("geometry") as GeometryPage);
+      else if (kind === "notes") menu = notesMenu(newPage("notes") as NotesPage);
+      else if (kind === "python") menu = PYTHON_MENU;
+      else if (kind === "pyshell") menu = SHELL_MENU;
+      else menu = programMenu({ readOnly: false, back: false });
+      return withPacks(menu, ext.menu(kind));
+    });
+  }, [page, pageMenu, listsInfo, ext]);
+  /** A command's alias, recorded shortcut and hiding, as the palette draws them. */
+  const decorate = (items: CommandItem[]): CommandItem[] => {
+    const hidden = new Set(palettePrefs.hidden);
+    return items.map((it) => {
+      const alias = palettePrefs.aliases[it.id];
+      const hotkey = palettePrefs.hotkeys[it.id];
+      return {
+        ...it,
+        ...(alias ? { alias, keywords: [...(it.keywords ?? []), alias] } : {}),
+        ...(hotkey ? { hotkey } : {}),
+        ...(hidden.has(it.id) ? { hidden: true } : {}),
+      };
+    });
+  };
+  const buildCommands = useCallback((): CommandItem[] => {
+    if (view !== "doc") return [];
+    const items: CommandItem[] = [];
+    const go = (i: number) => {
+      setSorter(null);
+      setDoc((d) => ({ ...d, active: i }));
+    };
+    // Where to go: each page (one entry per layout, as the tabs have one), and each
+    // problem once the document has more than one.
+    units(doc).forEach((u) => {
+      const i = u.pages[0]!;
+      const p = doc.pages[i];
+      if (!p) return;
+      items.push({
+        id: `go:page:${i}`,
+        label: `${pageLabel(doc, i)} ${PAGE_APPS[p.kind]}`,
+        group: "Go to",
+        description: "Page",
+        keywords: ["page", PAGE_APPS[p.kind], pageLabel(doc, i)],
+        actions: false,
+        ...(u.pages.includes(doc.active) ? { badge: "Now" } : {}),
+        onSelect: () => go(i),
+      });
+    });
+    const problems = [...new Set(doc.pages.map(problemOf))].sort((a, b) => a - b);
+    if (problems.length > 1)
+      problems.forEach((n) =>
+        items.push({
+          id: `go:problem:${n}`,
+          label: `Problem ${n}`,
+          group: "Go to",
+          description: "Its first page",
+          keywords: ["problem"],
+          actions: false,
+          onSelect: () => go(doc.pages.findIndex((p) => problemOf(p) === n)),
+        }),
+      );
+    // The menus, then the Catalog, then the problem's variables and Axiom's own commands.
+    for (const c of paletteCommands(pageMenu(), DOC_MENU, SETTINGS_MENU)) items.push(toItem(c));
+    items.push(...variableRows());
+    items.push(...appCommands());
+    ext.palette(page?.kind).forEach((c) => items.push(packItem(c)));
+    return decorate(items);
+  }, [view, pageMenu, doc, userVars, pageKey, palettePrefs, appCommands, ext, page?.kind, runAction]);
+
+  /**
+   * Manage's list: every command there is, whichever page is open, so it works
+   * from Home too. It is a settings list, not a launcher: Enter opens a command's
+   * settings, and the palette never runs one from here.
+   */
+  const buildSettingsCommands = useCallback((): CommandItem[] => {
+    const items: CommandItem[] = [];
+    for (const c of paletteCommands(calculatorMenu, DOC_MENU, SETTINGS_MENU, menusEverywhere())) items.push(toItem(c));
+    if (view === "doc") items.push(...variableRows());
+    items.push(...appCommands());
+    const kinds: Page["kind"][] = ["calculator", "graphs", "lists", "datastats", "notes", "geometry", "python", "pyshell", "program"];
+    const packs = new Set<string>();
+    for (const kind of kinds)
+      for (const c of ext.palette(kind)) {
+        if (packs.has(c.id)) continue;
+        packs.add(c.id);
+        items.push(packItem(c));
+      }
+    // Settings is a list to manage, not to run: the current-page ticks and badges are noise here.
+    return decorate(items).map((it) => ({ ...it, badge: undefined }));
+  }, [view, doc, userVars, pageKey, palettePrefs, appCommands, menusEverywhere, ext, runAction]);
+  const commands = useMemo<CommandItem[]>(() => (commandsOpen ? buildCommands() : []), [commandsOpen, buildCommands]);
+  const settingsCommands = useMemo<CommandItem[]>(() => (commandsOpen ? buildSettingsCommands() : []), [commandsOpen, buildSettingsCommands]);
+  /** Why the palette can't record a combination for this command, or null. */
+  const checkHotkey = (combo: string, id: string) => {
+    const why = reservedReason(combo);
+    if (why) return why;
+    const owner = commandForCombo(palettePrefs, combo);
+    if (owner && owner !== id) return `${combo} already runs another command`;
+    if (ext.keyed(combo, view === "doc" ? page?.kind : null)) return `${combo} is a pack's`;
+    return null;
+  };
+  // A command's recorded shortcut runs whatever has the focus, except in a text
+  // field or under a dialog, menu or the palette itself. It runs the row the
+  // palette would, so it only works where that command is.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      // The calculator's own handler has already taken it (Ctrl+Z, a menu key…).
+      if (e.defaultPrevented) return;
+      if (commandsOpen || menu || wizard || finance || catalog || confirm || error || warning || sliderPrompt || palette !== null) return;
+      if ((e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+      const combo = comboOf(e);
+      const id = combo ? commandForCombo(palettePrefs, combo) : undefined;
+      if (!id) return;
+      const command = buildCommands().find((c) => c.id === id);
+      if (!command) return;
+      e.preventDefault();
+      command.onSelect();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [commandsOpen, menu, wizard, finance, catalog, confirm, error, warning, sliderPrompt, palette, palettePrefs, buildCommands]);
+
   /** A document from the handheld: into My Documents/Handheld, linked so Save writes it back. */
   const openFromHandheld = async (devPath: string, bytes: Uint8Array) => {
     const path = files.join(files.join(files.ROOT, "Handheld"), devPath.replace(/^\/+/, ""));
@@ -5930,6 +6276,7 @@ export function CasApp() {
     return {
       surface: pageAddon && pageAddon !== a.id ? "off" : surfaces[a.id] === "min" ? "panel" : (surfaces[a.id] as Surface | undefined) ?? "off",
       setSurface: surfaceFor(a.id),
+      commands: commandRegistrar(a.id),
       ptt: PTT,
       ...(has("calculator") ? { host: agent, keypad: keypadProps, watchKeys, watchMenu } : {}),
       ...(has("documents") ? { binding, doc: docActions, info: docInfo } : {}),
@@ -6512,7 +6859,22 @@ export function CasApp() {
       )}
     </div>
     {/* On every screen, so the shortcut never does nothing: off a document it says why the list is empty. */}
-    <CommandPalette items={commands} open={commandsOpen} onOpenChange={setCommandsOpen} shortcut="shift+k" placeholder="Search commands and menus…" emptyMessage={view === "doc" ? undefined : "Open a document to search its commands."} recent="axiom-command-palette" />
+    {/* On every screen, so the shortcut never does nothing: off a document it says why the list is empty.
+        Its own settings (alias, shortcut, hide) are worked from inside it, with the keyboard. */}
+    <CommandPalette
+      items={commands}
+      open={commandsOpen}
+      onOpenChange={setCommandsOpen}
+      shortcut="shift+k"
+      placeholder="Search commands and menus…"
+      emptyMessage={view === "doc" ? undefined : "Open a document to search its commands."}
+      recent="axiom-command-palette"
+      settingsItems={settingsCommands}
+      onAlias={(id, alias) => savePalettePrefs(withAlias(palettePrefs, id, alias))}
+      onHotkey={(id, combo) => savePalettePrefs(withHotkey(palettePrefs, id, combo))}
+      onHide={(id, hidden) => savePalettePrefs(withHidden(palettePrefs, id, hidden))}
+      checkHotkey={checkHotkey}
+    />
     <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} extraShortcuts={settingsOpen ? ext.shortcuts() : []} theme={theme} onPickTheme={pickTheme} />
     <ChangelogPanel
       open={changelog !== null}

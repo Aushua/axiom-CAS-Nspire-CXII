@@ -123,9 +123,25 @@ export type DocInfo = {
   scratch: boolean;
 };
 
+/** A command an add-on puts in the command palette while it's installed (its `commands` prop). */
+export type AddonCommand = {
+  /** Unique within the add-on. */
+  id: string;
+  label: string;
+  /** A line under the label. */
+  description?: string;
+  run: () => void;
+};
+
 export type AddonProps = {
   surface: Surface;
   setSurface(s: Surface): void;
+  /**
+   * Add commands to the command palette (Ctrl+Shift+K), listed under the add-on's
+   * name: call it again with the new list as its state changes, and call the
+   * returned function to take the list away (an effect's cleanup does).
+   */
+  commands?: (cmds: AddonCommand[]) => () => void;
   ptt: PressToTest | null;
   /** Only with "calculator". */
   host?: () => AgentHost;
