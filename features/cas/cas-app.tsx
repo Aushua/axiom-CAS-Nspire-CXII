@@ -6372,7 +6372,7 @@ export function CasApp() {
             className={HEADER_PILL}
           >
             <Settings2 size={14} aria-hidden />
-            {/* The header's own width is the device's: below lg only Assistant and Add-ons keep their word. */}
+            {/* The header's own width is the device's: below lg its buttons keep only their icons. */}
             <span aria-hidden className="max-lg:hidden">Settings</span>
           </Button>
           <EnginePill ref={enginePill} status={status} hidden={splash} />

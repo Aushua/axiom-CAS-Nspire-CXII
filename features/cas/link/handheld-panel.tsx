@@ -375,7 +375,7 @@ export function HandheldButton({ onClick }: { onClick: () => void }) {
       className={HEADER_PILL}
     >
       <Usb size={14} aria-hidden />
-      {/* The header's own width is the device's: below lg only Assistant and Add-ons keep their word. */}
+      {/* The header's own width is the device's: below lg its buttons keep only their icons. */}
       <span aria-hidden className="max-lg:hidden">Handheld</span>
       {on && <span aria-hidden className="size-1.5 rounded-full bg-emerald-400" />}
     </Button>

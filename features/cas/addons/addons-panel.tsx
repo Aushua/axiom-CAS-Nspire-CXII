@@ -933,7 +933,7 @@ export function AddonsLauncher({ addons, open, onBrowse, onOpen, className }: { 
   const face = (
     <>
       <Puzzle size={14} aria-hidden />
-      <span aria-hidden className="max-sm:hidden">Add-ons</span>
+      <span aria-hidden className="max-lg:hidden">Add-ons</span>
     </>
   );
   if (!openable.length)

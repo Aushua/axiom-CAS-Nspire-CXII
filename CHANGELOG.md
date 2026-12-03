@@ -179,6 +179,9 @@
   Kit, Practice, Formula Sheets, Presenter, Handheld Extended and Packs. That file had
   also drifted from the registry copy and lost beUI's keyboard focus rings on both the
   pill and underline triggers; they are back.
+- The header's **Add-ons** button now drops its word on a narrow window like every other
+  header button, leaving only its puzzle icon beside Handheld, Profiles and Settings
+  (`addons/addons-panel.tsx`).
 
 ### Under the hood
 
