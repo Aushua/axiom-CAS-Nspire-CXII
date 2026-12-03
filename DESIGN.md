@@ -287,3 +287,26 @@ For **each** theme, check every foreground/background pair (including muted text
 
 A passing audit is necessary but not sufficient: never claim visual excellence without checking the rendered result.
 <!-- unslop:end -->
+
+## What the audit flags on purpose
+
+`npx -y unslop-mcp audit .` is a static scan of the source text. Four of its findings are
+false positives here, and changing the code to clear them would make the interface worse.
+Leave them, and check any new finding of these kinds by hand:
+
+- **Missing states on `<Button>`, `<Input>`, `<Select>`.** The scanner lowercases a tag
+  name, so a beUI component read as a native `button`. beUI's button already carries
+  `focus-visible`, `hover`, `disabled`, and a pressed scale (`components/motion/button/base.tsx`);
+  its `Input` and `Select` do too. Only a lowercase `<button>`, `<a>`, `<input>` or
+  `<select>` needs the tokens.
+- **Off-grid spacing in maths.** `features/cas/math/render.tsx` and the Graphs/Calculator
+  rows nudge glyphs by a few hundredths of an `em` (`ml-[0.05em]`, `pt-[0.1em]`) to line
+  mathematics up optically, which the rule's own text allows as a documented exception.
+  Snapping these to a 4px scale would misalign every stacked exponent and limit.
+- **Tiny tracking on uppercase labels.** `tracking-[0.08em]` is deliberate for small caps;
+  the rule's pattern only accepts `tracking-wide|wider|widest`, and `tracking-wide` is
+  too tight for caps at 12px.
+- **Contrast of text over a translucent surface.** The scanner composites `bg-white/[0.04]`
+  or `bg-black/30` against a white page. Axiom is dark-only, so the real composite is the
+  opposite and passes.
+

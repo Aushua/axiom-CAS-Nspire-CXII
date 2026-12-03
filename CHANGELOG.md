@@ -154,6 +154,16 @@
 - **Installing or removing an add-on** no longer waits on the offline cache's background
   fill: the button finishes as soon as that add-on's own files arrive, instead of sitting
   at 30% while the whole build downloads after a deploy (`public/sw.js`, `src/offline.ts`).
+- **An add-on's tabs no longer throw their highlight across the panel.** beUI's tab
+  indicator is a shared `layoutId`, which animates from where that pill last painted;
+  inside a panel that slides, scales or is dragged in, that remembered box is measured
+  through the panel's own transform, so the first click after moving it sent the white
+  pill in from the panel's edge. The pill is now placed from the selected tab's own
+  `offsetLeft`/`offsetWidth`, which the panel's transform never touches
+  (`components/motion/tabs.tsx`). It covers every add-on panel that uses tabs — Teacher
+  Kit, Practice, Formula Sheets, Presenter, Handheld Extended and Packs. That file had
+  also drifted from the registry copy and lost beUI's keyboard focus rings on both the
+  pill and underline triggers; they are back.
 
 ### Under the hood
 
@@ -188,6 +198,30 @@ axiom.commands.add({
   the kit it uses, so the rest of `features/cas/` is the handheld alone. An add-on's `id`
   is still its folder name; `scripts/precache.mjs` now finds the entries one level down
   and still lists each add-on's files apart from the core in `precache.json`.
+- **Every native control now has the same interaction states** as beUI's button:
+  `focus-visible:ring-2 ring-focus/60` for the keyboard, `hover:opacity-90`,
+  `active:opacity-80`, and `disabled:opacity-50 disabled:pointer-events-none` (links use
+  `aria-disabled:`). It reaches the keypad key, the menus, the dialogs, the Home rows,
+  the file browser, the page apps and every add-on panel. beUI's `Input` gained the same
+  hover and pressed tint, and a field with a `label` names itself for a screen reader
+  (`components/motion/input.tsx`).
+- **Reduced motion**: a transition that changed only a colour, a width or an opacity now
+  also carries `motion-reduce:transition-none`, so the system setting switches it off
+  without removing the state it shows.
+- **Labels**: the fields that had only a placeholder (the model picker, the command
+  palette's search, the hidden file pickers) now carry an `aria-label`, so a screen
+  reader names them.
+- **Type**: copy set at 9–11px in the add-on panels, the assistant, the changelogs and
+  the GPL line is 12px, the readable minimum, without changing anything else about the
+  line it sits on (`text-[12px]`). A file's two heading levels are semibold against bold
+  rather than the same weight (`font-bold` on the top one).
+- **Colour**: the purple/indigo gradients the Lessons and Teacher Kit cards wore became
+  sky/blue and teal/cyan, and their fuchsia accents moved with them; a hairline badge
+  and an icon in the Handheld panel are a step brighter. The store's featured banner uses
+  the surface radius and a hairline shadow instead of `rounded-3xl` and `shadow-2xl`.
+- **Calculator history**: a row's width measurement keeps its previous state when the
+  measurement is unchanged, so redrawing the page while typing no longer schedules a
+  second render per row (`calculator/history.tsx`).
 
 ### Good to know
 
