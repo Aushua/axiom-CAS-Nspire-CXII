@@ -35,6 +35,21 @@
   Graph** names the zeros, turning points and asymptotes of what is on screen
   (`graphs/analyze.ts`). `menu 3 1` also takes an inequality such as `y < x² + 1` and
   fills the region it holds.
+- **A connected handheld** (`link/`): a TI-Nspire on a USB cable in Chrome or Edge,
+  through WebUSB. **Handheld** in the header lists its folders and files, what it is and
+  how full it is, and **Open** brings a document here with **Save** writing it back; the
+  open document or files from the computer go the other way, and files and folders can be
+  renamed, copied, made and deleted. The arrows work the list, Enter opens and Backspace
+  goes up a folder, so it all works without a mouse. The link comes back after a reload
+  and answers as soon as the cable is plugged in.
+- **Add-ons** (`features/cas/addons/`): a store in the header (the puzzle), laid out as
+  shelves — Discover, Installed, Liked, then each category — with search and a Featured
+  row. An add-on's page shows its screenshots, what it does, and every permission it asks
+  for in plain words. **Install** fills with the real download and the code is kept for
+  offline use; **Remove** asks inside itself and can delete what the add-on kept. Each
+  add-on is a chunk of its own, downloaded only once installed (`scripts/precache.mjs`),
+  and the header's menu opens the installed ones. The store is hidden in Press-to-Test.
+  The assistant is now one of them.
 - **Packs** (`features/cas/addons/packs/`): a pack is a script from a GitHub repo, run in
   QuickJS in a worker. It adds commands after the last item of a menu, claims a key
   combination the handheld leaves free, and reads the calculator only through the
@@ -52,6 +67,41 @@
   **Collect** marks the automatic ones and shows an amber **to mark** badge for the rest,
   with every line there to read. A link can lock the calculator in Press-to-Test until the
   quiz is finished, and ending it keeps whatever was made during it.
+- **[Practice](#addon:practice)** (`addons/practice/`): a panel of fresh questions on
+  derivatives, antiderivatives, equations, expanding and fractions, marked by the engine
+  by value, so `2(x+1)` passes where `2x+2` does. A hint comes before the answer (which
+  doesn't count), and the streak, best streak and total are kept in this browser.
+- **[Key Coach](#addon:keycoach)** (`addons/keycoach/`): names a command and you find it
+  in the real Calculator menu — by menu, Ctrl+M, keypad or a click. Your path follows as
+  you open submenus, red where it strays, and only the item you pick is marked, so backing
+  out of a wrong submenu is free; while a card waits, that pick isn't run. Cards come back
+  after a day, three days, a week, then three weeks, and one menu can be drilled on its
+  own.
+- **[Formula Sheets](#addon:formulas)** (`addons/formulas/`): six reference sheets —
+  algebra, trigonometry, calculus, statistics, finance and measurement — drawn as the
+  calculator draws them. **Insert** types a formula into the entry line, **Copy** copies
+  it as text the calculator reads, and search finds one by name or by what's in it.
+- **[Worksheet Export](#addon:worksheet)** (`addons/worksheet/`): a document as a clean
+  handout, Calculator entries as numbered questions with their answers or blank lines.
+  Print it or save it as a PDF, or download Markdown, LaTeX or a Jupyter notebook (Python
+  pages as cells that run), choosing the pages and whether it's the worksheet or the key.
+- **[Presenter](#addon:presenter)** (`addons/presenter/`): the calculator full screen with
+  the keypad beside it, each key pressed as a keycap for a few seconds, a laser dot in
+  place of the pointer, pages stepped from the header, and a connected handheld's own
+  screen mirrored instead, its keys left on the calculator.
+- **[Snapshot](#addon:snapshot)** (`addons/snapshot/`): the screen at its own size on a
+  padded card, with the document's title and page number under it, in dark, light or
+  paper, or without the caption; copy the PNG to the clipboard or download it.
+- **[Read Aloud](#addon:read-aloud)** (`addons/read-aloud/`): reads the entry line, the
+  history or a Notes page with the device's own voice, a sentence at a time, marking each
+  as it speaks. Maths is turned into words first (`x^2=4` as "x squared equals 4"), the
+  voice and speed are remembered, and nothing is sent anywhere.
+- **[Handheld Extended](#addon:handheld-extended)** (`addons/handheld-extended/`): the
+  connected handheld worked harder — its own screen live, saved as a PNG, recorded as a
+  clip or projected full screen; a file manager with breadcrumbs, several files at a time
+  and drag and drop from the computer; documents kept in step on both sides after a dry
+  run; the whole handheld backed up and restored as one zip; and the link's counters and
+  log to copy into a bug report.
 - **Lists & Spreadsheet** fills a formula down a selected block in one go:
 
 :::keys Ctrl+Shift+↓
@@ -74,13 +124,50 @@
   the document rather than the palette.
 - **Data & Statistics** has the handheld's pointer: hover reads a point, click keeps it,
   drag the plot to pan.
+- **Data & Statistics** takes a picture: **doc ▸ Insert ▸ Image…** puts one behind the
+  plot, and **menu ▸ Actions ▸ Select Image** moves it with the arrows, sizes it with
+  `+` and `−` and takes it off with `Del`; **Actions ▸ Hide Text** hides the page's text
+  (`data/image.ts`).
 - The installed app opens `.tns` and `.py` files from the file manager, and takes them
   from the share sheet on a phone.
+- **Share** (`screen/share-menu.tsx`, `files/share.ts`): a panel under the screen, not on
+  the handheld, that carries the whole document in its link — inside the URL's `#=`
+  fragment, so it is never sent to a server — with Copy, the system share sheet, email
+  and a QR code (none for a link too long to fit one). What a document holds twice (a row
+  beside its text, a column's values beside its cells, a list's definition beside its
+  column) is left out and put back exactly, and the maths is packed against a frozen
+  dictionary, so a link stays short. The same panel saves the document as `.axiom`
+  (Axiom's own JSON, with nothing lost) or `.tns`, and **My Documents ▸ Back Up Everything
+  (zip)** saves every document the same lossless way. It's hidden in Press-to-Test, where
+  nothing goes in or out.
 - **Privacy** (`/privacy`, `src/privacy.tsx`): what Axiom does with your information, in
   a plain-language summary first and the full notice after it (`PRIVACY.md`). The
   calculator's new footer carries Axiom's mark, a **Privacy** link to it and a line saying
   it isn't Texas Instruments' project; the notice is the same page, so it opens offline
   like the calculator does.
+- **Themes and maths faces** (`screen/themes.ts`, `math/font.ts`): nine themes — Studio,
+  Graphite, Paper, Desk, Dock, Deck, Island, Rail and Split — each laying out the bar,
+  keypad and screen and setting the page's colours, and four maths faces — Libertinus (the
+  default), STIX Two, Source Serif and Literata — for the screen, the dialogs and the
+  assistant. Both are picked in the page's Settings (the gear) or the command palette, and
+  the page behind the dialog redraws with the pick.
+- **Press-to-Test** (`state/ptt.ts`): **Home ▸ 5 Settings ▸ Press-to-Test…** asks for the
+  angle and what to switch off (`isPrime`, vector functions, 3D graphing, Python, the
+  assistant), then reloads into the test: the student's documents and recent list use
+  their own storage, the screen carries a lock and the time it started, the commands
+  switched off are refused wherever they're typed, files can't be brought in, and add-ons
+  and packs are off. **Exit Press-to-Test** deletes what was made during it and brings the
+  student's documents back. A browser can't stop its data being cleared the way the
+  handheld's hardware can, so what this gives a supervisor is a clear, hard-to-fake
+  signal.
+- **Copy as LaTeX and MathML** (`math/latex.ts`): **doc ▸ Edit ▸ Copy as LaTeX** and
+  **Copy as MathML** take the selected part of the entry line or a history row, or the
+  whole entry line when nothing is selected; the handheld has neither. Screen readers hear
+  history entries as MathML, and LaTeX pasted into the calculator comes back as maths.
+- **Sounds** (`sound.ts`): the keypad, menus, dialogs and toasts sound as they happen,
+  synthesised in the browser with cuelume's Bubble preset — no audio files, nothing
+  fetched. Handheld Setup's **Sounds** turns them off and its Volume slider sets how loud
+  they are.
 - **Profiles** in the header: a named set of the Document Settings (display digits, angle,
   complex format, calculation mode) with the theme and maths face. Picking one applies it
   to the open document and makes it what new documents start with, so General Mathematics

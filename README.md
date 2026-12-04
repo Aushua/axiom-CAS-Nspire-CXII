@@ -15,7 +15,7 @@ Axiom is built on [VCE Hub's open-source CAS](https://github.com/vcehub/cas), th
 ## Why Axiom
 
 - **Nothing to install or buy.** It's a static website that runs in any modern browser.
-- **The layout your class uses.** Pages, menus and keys sit where they do on the handheld, and commands are typed the way you'd type them there. Of 188 commands typed as a student would, all 188 give the handheld's answer ([benchmark](docs/cas-benchmark.md)).
+- **The layout your class uses.** Pages, menus and keys sit where they do on the handheld, and commands are typed the way you'd type them there. Of 237 commands typed as a student would, all 237 give the handheld's answer ([benchmark](docs/cas-benchmark.md)).
 - **Works offline.** After the first visit, the whole calculator (the CAS and Python included) is kept in your browser, so it runs with no connection. It can be installed as an app, and in Chrome or Edge the installed app opens `.tns` files from your computer.
 - **Your files.** `.tns` documents open here (Calculator history, Lists, Notes, Python, variables) and save back out. They're kept in your browser, not on a server.
 - **No sign-in, no trackers, no analytics.** VCE Hub's hosted calculator asks you to sign in; Axiom runs its open-source base without an account.
@@ -42,14 +42,18 @@ To publish it, run `npm run build` and serve the `dist/` folder from any static 
 | Part | What it does |
 |---|---|
 | **Home and files** | Scratchpad, Documents (New, Browse, Recent, Current), My Documents with folders, upload by drag and drop (a zipped calculator folder keeps its structure), download, export everything as a zip. |
-| **Calculator** | Exact and decimal answers, `solve`, calculus, matrices, probability distributions, statistics, finance, `Define`. 202 of the handheld's 346 Calculator menu items are built; the rest show greyed. |
+| **Calculator** | Exact and decimal answers, `solve`, calculus, matrices, probability distributions, statistics, finance, `Define`. All 346 of the handheld's Calculator menu items are built. |
 | **Graphs** | Functions, relations, parametric curves, differential equations, sliders, trace and analyze, scatter plots of lists. |
 | **Geometry** | Points, lines, segments, rays, circles, triangles and polygons; midpoints, intersections, perpendiculars, parallels and bisectors; reflections, rotations, translations, dilations and point symmetry; live length, area, angle and slope measurements that follow when you drag a point, and can be stored as variables for the Calculator. Pan, zoom, snap to grid, undo. |
 | **Lists & Spreadsheet** | Named columns become lists for the whole problem; cell formulas like `=a1+b1`, column formulas like `=seq(n^2,n,1,10)`. |
 | **Data & Statistics** | Dot, box, histogram, normal probability, scatter and XY-line plots; linear, quadratic, power, exponential and logarithmic regressions with r²; movable line. |
 | **Notes** | Text with maths boxes that work out (and define variables), chem boxes, comments, templates, formatting, and every Calculator command. |
-| **Python** | Editor and shell on Pyodide, with `ti_system`, `ti_draw` and `ti_plotlib`, live keys, `input()` and Esc to stop. |
-| **Keys** | Ctrl+M menu, Ctrl+K document, Ctrl+I add a page, Ctrl+S save, Ctrl+H home, Esc to step back. On the on-screen keypad, ctrl then a letter does the same. |
+| **Python** | Editor and shell on Pyodide, with `ti_system`, `ti_draw`, `ti_plotlib` and `ti_image`, live keys, `input()` and Esc to stop. |
+| **Keys** | Ctrl+M menu, Ctrl+K document, Ctrl+I add a page, Ctrl+S save, Ctrl+H home, Ctrl+Shift+K command palette, Esc to step back. On the on-screen keypad, ctrl then a letter does the same. |
+| **Handheld** | A TI-Nspire on a USB cable in Chrome or Edge: browse its documents, open one here and save it back, send what's open or files from the computer. |
+| **Add-ons** | A store in the header (Lessons, Teacher Kit, Practice, Packs and more): an add-on downloads only when installed, then works offline. |
+
+**On the cable.** Plug a TI-Nspire (checked on a CX II) into a USB port in Chrome or Edge and use **Handheld** in the header: its folders and files and how full it is, **Open** onto this page with **Save** writing it back, and the open document or files from the computer sent to it. Everything works from the keyboard, and nothing goes anywhere but the cable.
 
 ## The assistant
 
@@ -65,7 +69,27 @@ If a reply did something you didn't want, **Undo changes** puts the calculator b
 
 Four **modes**, chosen in the composer, set how much it does for you. **Solve** does the question on the calculator. **Exam** does it the way you would in a CAS-active exam: the menu keys for each command and the lines to write on paper. **Guide** coaches one step at a time while you press the keys and write the working. **Check** marks your working, on the calculator or in a photo. In every mode it can put numbered **highlights** on your own work on the calculator (a history line, a cell, a point or curve, a Geometry object) to show where it went wrong. Models that can't read images get the screen described in words; Axiom notices when a model refuses a picture, and you can set it in Settings.
 
-The same 26 tools (Geometry, Notes, Analyze Graph, highlights and a look at the screen included) are offered to agents in the browser through [WebMCP](https://webmachinelearning.github.io/webmcp/) (`document.modelContext`), where the browser supports it.
+The same 28 tools (Geometry, Notes, Analyze Graph, highlights and a look at the screen included) are offered to agents in the browser through [WebMCP](https://webmachinelearning.github.io/webmcp/) (`document.modelContext`), where the browser supports it.
+
+## Add-ons
+
+The calculator itself is the core; the extras are add-ons. **Add-ons** (the puzzle in the header) is a store with shelves, search and a Featured row. Install one and only then does its code download; after that it works offline and appears in the Add-ons menu. Each add-on's page lists the few things it may do in plain words, and removing it can delete what it kept.
+
+| Add-on | What it does |
+|---|---|
+| **Practice** | Endless derivatives, antiderivatives, equations, expanding and fraction questions, marked by the engine. |
+| **Key Coach** | Names a command; you find it in the real Calculator menu, and the cards come back by spaced repetition. |
+| **Formula Sheets** | Six reference sheets, algebra to finance, that insert a formula into the entry line. |
+| **Lessons** | Record the keys you press, tidy the steps, and share a link that plays them back. |
+| **Teacher Kit** | Write a quiz, print it or send it as a link, and mark the codes students send back. |
+| **Worksheet Export** | A document as a printable handout, Markdown, LaTeX or a Jupyter notebook. |
+| **Presenter** | Full-screen calculator with keycaps, a laser pointer and a connected handheld's screen. |
+| **Snapshot** | The screen as a titled card for a slide or chat, copied or downloaded. |
+| **Read Aloud** | The entry line, history or Notes read aloud with the device's voice, maths turned into words. |
+| **Handheld Extended** | The cable's file manager, live screen, sync, backup and diagnostics. |
+| **Assistant** | The AI tutor above, installed like any other add-on. |
+
+**Packs**, a tab in the store that stays off until you switch it on, installs commands, key combinations and forms from GitHub repos, run sandboxed. An add-on never changes the handheld's menus, keys, screen layout or answers, and Press-to-Test switches them off.
 
 ## How it works
 
@@ -78,11 +102,10 @@ Everything runs in the browser tab. The page (React and TypeScript) sends each e
 ## Limits
 
 - **`.tns` export is experimental.** Files read back here, but only TI's software or a handheld can confirm they open there. Graphs and Geometry pages made in Axiom aren't written to `.tns` yet.
-- Lua programs (most handheld games) don't run, and Geometry pages in a `.tns` file don't open yet; both keep their tab and data.
+- Lua programs (most handheld games) don't run; they keep their tab and data.
 - Ndless programs can be stored and downloaded, never run (they're ARM code for the handheld).
 - Multi-line TI-Basic programs in a document's variables aren't brought across.
 - Some `.tns` files use a compression case the decoder doesn't know yet; opening one shows the error.
-- 144 Calculator menu items aren't built yet, including TI-Basic programming and several hypothesis tests. The [benchmark](docs/cas-benchmark.md) lists them.
 
 ## Development
 
