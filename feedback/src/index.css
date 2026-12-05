@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* The board wears Axiom's own theme; Tailwind scans this app and the shared components it uses. */
+@import "../../src/index.css";
+@source "./";
+@source "../../components";
+@source "../../lib";
+@source "../../features/cas/toast.tsx";

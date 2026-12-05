@@ -16,6 +16,8 @@ wrangler.toml
 wrangler.json
 wrangler.jsonc
 .dev.vars*
+# …except the feedback board's, which holds no account IDs or secrets (feedback/README.md)
+!feedback/wrangler.jsonc
 
 # The maintainer's own agent instructions (see AGENTS.md)
 AGENTS.private.md

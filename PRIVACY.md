@@ -6,16 +6,16 @@
 
 ## Who this notice is for
 
-Axiom is a free, open-source calculator that works the way a TI-Nspire does, in a web browser. It is published as free software under the GNU General Public License, version 3 or later. This notice explains what information Axiom handles, where that information is kept, and the only circumstances in which anything leaves your device. It covers the public copy at <https://useaxiom.app>, the installed app, and documents opened with either. Anyone may run their own copy of Axiom, since it is free software. The app behaves the same everywhere, so this notice still describes it, but whoever runs that copy is responsible for their own web host.
+Axiom is a free, open-source calculator that works the way a TI-Nspire does, in a web browser. It is published as free software under the GNU General Public License, version 3 or later. This notice explains what information Axiom handles, where that information is kept, and the only circumstances in which anything leaves your device. It covers the public copy at <https://useaxiom.app>, the installed app, documents opened with either, and the feedback board at <https://feedback.useaxiom.app>. Anyone may run their own copy of Axiom, since it is free software. The app behaves the same everywhere, so this notice still describes it, but whoever runs that copy is responsible for their own web host.
 
-The Axiom project operates no service that stores your work. There is no account to create, no user database, and no server that receives your documents, entries, answers or chats. The people who maintain Axiom cannot see them.
+The Axiom project operates no service that stores your work. There is no account to create, no user database, and no server that receives your documents, entries, answers or chats. The people who maintain Axiom cannot see them. The one service the project does run is the feedback board, and it holds only what you choose to post there (see "The feedback board" under "When information leaves your device").
 
 ## What Axiom does not collect
 
 - No names, email addresses, phone numbers, passwords or accounts.
 - No analytics, telemetry, crash reports, or records of how the app is used.
 - No advertising, trackers, pixels, social plug-ins or third-party scripts.
-- No cookies. Axiom sets none and reads none.
+- No cookies. Axiom sets none and reads none. The feedback board sets none for visitors either; its only cookie is the maintainer's own sign-in.
 - No device fingerprinting, location data or contact lists.
 - No profiling, and no automated decisions about you.
 
@@ -61,6 +61,16 @@ Packs are scripts published in GitHub repositories by third parties. When you in
 
 Axiom is a set of static files, served by a web host (Cloudflare for the public copy). As with any web server, that host receives the request itself: your IP address, the address of the page, your browser's user agent and the time. It uses these to deliver the files and protect the service, under its own privacy policy. Axiom has no application server or database, and none of this is linked to your documents, which never reach it.
 
+### The feedback board
+
+The feedback board at <https://feedback.useaxiom.app> is a separate website where anyone can suggest features, comment and vote. It is optional, and the calculator never sends anything to it. It is the one place where the Axiom project keeps information on a server, and only what you post there.
+
+- **What you post is public.** Titles, descriptions, comments and attached files can be read by anyone. They are stored with Cloudflare (D1 and R2) on the project's account until they are deleted. Do not post personal information, or a document you would not publish.
+- **No account, no name of yours.** The board asks for no name, email address or password. The first time you open it, your browser makes a random identifier and keeps it in this site's local storage. With each post, comment or vote, your browser sends that identifier. The board stores only a one-way hash of it, which ties your posts and votes together and picks the two-word name shown beside them, such as "Tidy Otter". Votes are shown only as a count, never as a list of who voted.
+- **The check that you're a person.** Starting a new post loads Cloudflare Turnstile, a check that runs in the page for a moment and then disappears. To tell people from automated spam, it reads signals from your browser and how it behaves, and Cloudflare handles these under its own privacy policy. No cookie is set for it, and it is not loaded for reading, voting or commenting. The board receives only Turnstile's yes or no.
+- **Your connection.** To stop floods of posts, the board counts each IP address's posts, comments, votes and sign-in attempts per minute, using Cloudflare's rate limiting. The board does not store IP addresses with anything you post. When Turnstile is checked, your IP address goes with the token to Cloudflare, so it can compare the two. Cloudflare, as its host, sees each request as described under "Delivering the app".
+- **Removing a post.** Without accounts, the board cannot tell that a post is yours, so there is no delete button for it. To have a post, comment or attachment removed, open an issue in the issue tracker (see [Contact](#contact)) with a link to it. The maintainer can delete anything on the board, and deleting a post deletes its comments, votes and files. Clearing this site's data in your browser gives you a new identifier and a new name. Your earlier posts stay up, but they are no longer linked to you.
+
 ### Reading text aloud
 
 The Read Aloud add-on uses the voices your browser or operating system provides. Some browsers speak locally; others send the text to their own service to synthesise speech. Which happens is decided by your browser and its settings, not by Axiom.
@@ -81,17 +91,18 @@ Axiom is served over HTTPS and keeps working with the network off. Documents are
 
 ## Your choices and rights
 
-Because the Axiom project holds no personal information about you, there is nothing for it to disclose, correct, export or erase on request. Your information is on your device, where you can reach it at any time:
+Apart from what you post on the feedback board, the Axiom project holds no personal information about you, so there is nothing for it to disclose, correct, export or erase on request. Your information is on your device, where you can reach it at any time:
 
 - **Read and export it.** Open your documents in My Documents, download them as files, or back everything up.
 - **Delete it.** Delete documents and chats individually, uninstall an add-on and choose to delete its data, or use **Restore Factory Defaults** to remove documents, preferences and the Scratchpad at once. Clearing this site's data in your browser's settings removes everything, including the offline copy.
 - **Choose the assistant.** Install it or not, use your own key, and remove the key at any time.
+- **Remove what you posted.** Ask in the issue tracker for a feedback board post, comment or attachment to be deleted, as described under "The feedback board".
 
-Axiom does not sell personal information, does not share it for advertising, and does not use it to build a profile. If information has reached an AI provider through the assistant, that provider is responsible for it and handles requests about it; its privacy policy explains how. If you are in the European Economic Area, the United Kingdom or a region with similar laws, you may also complain to your local data protection authority about processing by that provider or by the host. There is no processing by the Axiom project for such a complaint to concern.
+Axiom does not sell personal information, does not share it for advertising, and does not use it to build a profile. If information has reached an AI provider through the assistant, that provider is responsible for it and handles requests about it; its privacy policy explains how. If you are in the European Economic Area, the United Kingdom or a region with similar laws, you may also complain to your local data protection authority about processing by that provider or by the host. The only processing by the Axiom project that such a complaint could concern is the feedback board.
 
 ## Children and classroom use
 
-Axiom is made for students and asks nothing about them. There is no account, no age check and no personal information to provide. The Assistant is not installed by default and does nothing until a teacher, parent or student adds a key; leaving it off keeps all work on the device. Press-to-Test keeps a test's work in separate storage and can switch off add-ons for the length of the test.
+Axiom is made for students and asks nothing about them. There is no account, no age check and no personal information to provide. The Assistant is not installed by default and does nothing until a teacher, parent or student adds a key; leaving it off keeps all work on the device. Press-to-Test keeps a test's work in separate storage and can switch off add-ons for the length of the test. The feedback board asks for nothing about a student either, but what is posted there is public, so students should not include their name or school.
 
 ## Changes to this notice
 

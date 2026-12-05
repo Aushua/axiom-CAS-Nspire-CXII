@@ -22,6 +22,7 @@ import {
   HardDrive,
   History,
   KeyRound,
+  Lightbulb,
   Link2,
   Lock,
   MessageCircle,
@@ -59,13 +60,14 @@ const KEPT: [LucideIcon, string][] = [
   [CloudUpload, "The offline copy"],
 ];
 
-/** Everything that ever leaves, and when: the notice's "When information leaves your device" and "Share links". */
+/** Everything that ever leaves, and when: the notice's "When information leaves your device" (the feedback board included) and "Share links". */
 const LEAVES: [LucideIcon, string, string][] = [
   [Sparkles, "Your AI provider", "Only if you install the Assistant and add your own key"],
   [Package, "GitHub", "Packs you install, and the release notes in What's new"],
   [Globe, "The web host", "Sends the app's files once; never sees your documents"],
   [Link2, "Whoever you share with", "A share link holds the document; it goes where you send it"],
   [Usb, "Your TI-Nspire", "Over the USB cable, never over a network"],
+  [Lightbulb, "The feedback board", "Only what you post there, for anyone to read"],
 ];
 
 const NEVER = ["Accounts", "Analytics", "Ads", "Cookies", "Trackers", "Fingerprinting"];

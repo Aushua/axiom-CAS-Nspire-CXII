@@ -5,10 +5,15 @@
  * design: two short lines under the calculator, so it never competes with the
  * work on screen. Its colours are the theme's ink (--color-ink), so a light
  * theme such as Paper reads it too. The mark isn't a link: the calculator has
- * no address of its own to return to.
+ * no address of its own to return to. Feedback opens the feedback board
+ * (feedback/, its own site) in a new tab, so the work on screen stays put;
+ * Press-to-Test hides it, as nothing leaves the calculator during a test.
  */
-import { ShieldCheck } from "lucide-react";
+import { MessageSquarePlus, ShieldCheck } from "lucide-react";
 import { privacyHref } from "@/src/route";
+import { PTT } from "../state/ptt";
+
+export const FEEDBACK_URL = "https://feedback.useaxiom.app";
 
 export function Footer() {
   return (
@@ -19,13 +24,27 @@ export function Footer() {
           <span className="font-medium tracking-[-0.01em] text-ink/85">Axiom</span>
           <span className="max-sm:hidden">Free software, no account, no tracking</span>
         </span>
-        <a
-          href={privacyHref(location.pathname)}
-          className="flex items-center gap-1.5 rounded-md underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none"
-        >
-          <ShieldCheck size={13} aria-hidden />
-          Privacy
-        </a>
+        <span className="flex items-center gap-4">
+          {!PTT && (
+            <a
+              href={FEEDBACK_URL}
+              target="_blank"
+              rel="noopener"
+              className="flex items-center gap-1.5 rounded-md underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none"
+            >
+              <MessageSquarePlus size={13} aria-hidden />
+              Feedback
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          )}
+          <a
+            href={privacyHref(location.pathname)}
+            className="flex items-center gap-1.5 rounded-md underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none"
+          >
+            <ShieldCheck size={13} aria-hidden />
+            Privacy
+          </a>
+        </span>
       </div>
       <p className="text-ink/45">An independent project, not made, approved or endorsed by Texas Instruments.</p>
     </footer>

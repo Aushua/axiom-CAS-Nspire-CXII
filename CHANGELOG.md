@@ -28,6 +28,32 @@
 
 ## Uncommitted
 
+## [v0.4.1](https://github.com/notnooob/axiom/compare/v0.4.0...v0.4.1) — 2026-12-05
+
+![Axiom 0.4.1: the feedback board's requests with their votes, a reply from Axiom in a discussion, a two-word name instead of an account, the Feedback link under the calculator, and the roadmap's Planned, In progress and Completed columns, round the words Axiom 0.4.1, the feedback board](assets/changelog/0.4.1.png)
+
+Axiom 0.4.1 is a small update with a big ear: there's now a place to tell us what Axiom should do next. Suggest a feature, vote for the ones you want, and follow along as they're planned and built.
+
+### Your say in what comes next
+
+- **The feedback board:** **Feedback**, at the foot of the page beside Privacy, opens feedback.useaxiom.app in a new tab. Sum your idea up in a few words, add a description and screenshots if you like, and the board shows similar requests as you type, so a good idea gets another vote rather than a second post.
+- **Vote and discuss:** Vote for the requests you want, and comment on and reply to them. The board shows how many people voted, never who. Filter by status, search, and sort by Trending, Most wanted, Most discussed or Recent.
+- **Hear back from Axiom:** Replies from the team are signed Axiom. Every request shows where it stands: Under review, Planned, In progress, Completed, or Rejected with the reason why.
+- **The roadmap:** The **Roadmap** tab shows what's Planned, what's In progress and what was recently Completed.
+- **No account needed:** There's nothing to sign up for. The board makes up a two-word name for you, such as "Tidy Otter", and your browser keeps it for next time. A quick check from Cloudflare runs while you post a new request, then gets out of the way.
+
+### Good to know
+
+- **Your work still stays on your device.** The calculator sends nothing to the board. The board is a website of its own, and what you post there is public, so leave out your name and school. The privacy notice now explains what the board keeps and how to have a post removed. Press-to-Test hides the Feedback link.
+
+### Under the hood
+
+- The feedback board is `feedback/`: a second Cloudflare Worker (`axiom-feedback`), separate from the calculator's. Posts, comments and votes are in D1 and attachments in R2. Each browser's random id is hashed into its name (`feedback/shared/names.ts`), and the Worker confirms Cloudflare Turnstile's token before saving a new post, refusing posts rather than skipping the check without its keys (`verifyHuman` in `feedback/worker/index.ts`). The maintainer signs in at the unlinked `/admin` as Axiom to comment, edit titles, set statuses, delete, and drag roadmap cards (Alt+arrows from the keyboard).
+- The board's agent API, behind the `AGENT_TOKEN` bearer token, reads every post, comment, status and roadmap column, and comments, posts and edits as Axiom. It never deletes. It is an MCP server at `/mcp` (`board_overview`, `list_posts`, `get_post`, `get_roadmap`, `export_board`, `add_comment`, `create_post`, `update_post`; `feedback/worker/agent.ts`) with the same tools as JSON under `/api/agent/`. The site and agents change posts through the same checks (`feedback/worker/writes.ts`). Deployment, from the Cloudflare dashboard or the CLI, is in `feedback/README.md`.
+- The footer's Feedback link is in `screen/footer.tsx` (`tests/footer.e2e.ts`). `PRIVACY.md` gains "The feedback board" under "When information leaves your device", and `src/privacy.tsx`'s summary lists the board.
+- `npm run feedback:dev`, `feedback:build` and `feedback:deploy` run the board locally (D1 and R2 simulated), build it, and deploy it through `@cloudflare/vite-plugin`. `wrangler`, `@cloudflare/vite-plugin` and `@cloudflare/workers-types` are new dev dependencies. The root `.gitignore` allows `feedback/wrangler.jsonc`, which holds no account IDs, secrets or domain.
+- `scripts/make-release-hero.mjs` now draws 0.4.1's hero from a sample board it fills through the board's own API.
+
 ## [v0.4.0](https://github.com/notnooob/axiom/compare/v0.3.0...v0.4.0) — 2026-12-05
 
 ![Axiom 0.4: Analyze Graph marking a maximum, a zero and a minimum; the command palette; nine themes; the Add-ons store; sharing a document as a link; endless practice; and a TI-Nspire on a cable, round the words Axiom 0.4](assets/changelog/0.4.0.png)
