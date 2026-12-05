@@ -409,7 +409,7 @@ export function CasApp() {
   const [dirty, setDirty] = useState(false);
   /** The assistant thread whose document is open (it made, opened or worked on it); null for the student's own. */
   const [docOwner, setDocOwner] = useState<string | null>(null);
-  /** The assistant's highlights (ai/highlights.ts): shown on their pages, never saved. */
+  /** The assistant's highlights (screen/highlights.ts): shown on their pages, never saved. */
   const [highlights, setHighlights] = useState<Highlight[]>([]);
   const docOwnerRef = useRef<string | null>(null);
   const own = useCallback((thread: string | null) => {

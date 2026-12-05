@@ -263,9 +263,9 @@ Third-party packs from GitHub repos, run sandboxed. They aren't on the store's s
 
 `scripts/precache.mjs` follows the files a chunk names in its code (the worker, its wasm), so QuickJS ships only with Packs.
 
-### The assistant: `ai/` (the Assistant add-on)
+### The assistant: `addons/ai/` (the Assistant add-on)
 
-Loaded only through `addon.tsx`, the Assistant add-on's entry: it holds `useAssistant`, the panel, AI mode, the settings and WebMCP registration. Nothing outside `ai/` imports from it except types and tests.
+Loaded only through `addon.tsx`, the Assistant add-on's entry: it holds `useAssistant`, the panel, AI mode, the settings and WebMCP registration. Nothing outside `addons/ai/` imports from it except types and tests.
 
 | File | What it is |
 |---|---|
@@ -295,14 +295,14 @@ Loaded only through `addon.tsx`, the Assistant add-on's entry: it holds `useAssi
    - `PAGE_APPS`.
 3. `menus/doc-menus.ts`: add the entry to the add-page list.
 4. `files/home.tsx`: the app icon.
-5. `ai/tools.ts`: add the app to `KIND_NAMES`, `pageContent` and `APPS`; also update `AgentHost` if the tools need to change the page.
-6. `ai/assistant.tsx`: `APP_NAMES`.
+5. `addons/ai/tools.ts`: add the app to `KIND_NAMES`, `pageContent` and `APPS`; also update `AgentHost` if the tools need to change the page.
+6. `addons/ai/assistant.tsx`: `APP_NAMES`.
 7. `tns/import.ts` and `tns/export.ts`: either support the page or let it fall through as unsupported.
 
 **Add a menu item.** Put it in the app's menu file at the handheld's position; if the handheld has an item you aren't building, add it with `off()`. Give it an `app(label, id)` and handle the id in `runAction`. If it needs input, open a wizard whose `build` string you handle in `wizardDone`. A context menu (ctrl then menu, the `ctxmenu` key) is built the same way: `calculatorContextMenu`, `graphsContextMenu`, `listsContextMenu`, `dataContextMenu`, `geometryContextMenu` and `notesContextMenu` are opened in `handleKey` (the assistant reaches them with `run_menu` menu `context`), and a page without one gets its normal menu.
 
 **Add an AI tool.**
-1. Add the tool to `TOOLS` in `ai/tools.ts`: name, description, JSON schema and `run(args, host)`. Errors should say what to do next, and changes should be all or nothing.
+1. Add the tool to `TOOLS` in `addons/ai/tools.ts`: name, description, JSON schema and `run(args, host)`. Errors should say what to do next, and changes should be all or nothing.
 2. Name it in `prompt.ts` (# Your tools, and wherever the model needs to know when to use it): `prompt.test.ts` fails until every tool is named there.
 3. Give it an icon, a verb and a subject in `assistant.tsx`.
 

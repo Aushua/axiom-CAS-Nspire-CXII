@@ -5,7 +5,7 @@
  * window), apps.png (six pages' screens), themes.png (four themes) and addons.png
  * (the store).
  *
- * The document is built through the assistant's own tools (ai/tools.ts), caught with
+ * The document is built through the assistant's own tools (addons/ai/tools.ts), caught with
  * a stand-in for WebMCP's document.modelContext, so every page is typed and evaluated
  * by the real engine, as a student would; no model and no key are involved.
  */

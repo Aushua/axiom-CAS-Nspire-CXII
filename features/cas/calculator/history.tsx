@@ -35,7 +35,7 @@ export function HistoryRow({
 }: {
   entry: HistoryEntry;
   index: number;
-  /** The assistant highlighted this entry (ai/highlights.ts). */
+  /** The assistant highlighted this entry (screen/highlights.ts). */
   flag?: Flag;
   selected?: "input" | "output";
   /** The caret in the selected part, after a click on it. */
