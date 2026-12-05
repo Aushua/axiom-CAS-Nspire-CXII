@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { blocks, bundledDraft, bundledReleases, parseChangelog, releaseOf, uncommittedOf } from "./changelog";
+import { blocks, cardsOf, bundledDraft, bundledReleases, parseChangelog, releaseOf, uncommittedOf } from "./changelog";
 
 const MD = `
 # A changelog
@@ -100,11 +100,26 @@ describe("the changelog", () => {
     expect(blocks(fenced)).toEqual([{ kind: "md", text: fenced }]);
   });
 
+  it("draws a list of features as cards, and anything else as written", () => {
+    const md = "Pick what you want.\n\n- **Graphs:** drag a curve\n  to reshape it.\n- [Practice](#addon:practice): endless questions.\n\n:::keys Ctrl+K\n\n- Plain line";
+    expect(cardsOf(md)).toEqual({
+      intro: "Pick what you want.",
+      cards: [
+        { title: "Graphs", body: "Drag a curve to reshape it.", embeds: [] },
+        { title: "[Practice](#addon:practice)", body: "Endless questions.", embeds: [{ type: "keys", arg: "Ctrl+K" }] },
+        { body: "Plain line", embeds: [] },
+      ],
+    });
+    expect(cardsOf("- one item")).toBeNull();
+    expect(cardsOf("- a\n- b\n\nA paragraph after.")).toBeNull();
+    expect(cardsOf("- [x] done\n- b")).toBeNull();
+  });
+
   it("parses the file this build ships with", () => {
     expect(bundledReleases.map((r) => r.version)).toEqual(["v0.3.0"]);
-    expect(bundledReleases[0]!.hero?.src).toContain("assets/readme/how-it-works.svg");
-    expect(bundledReleases[0]!.sections.length).toBeGreaterThan(2);
+    expect(bundledReleases[0]!.sections.length).toBeGreaterThan(1);
     expect(bundledDraft).toMatchObject({ version: "Uncommitted", draft: true });
+    expect(bundledDraft!.hero?.src).toContain("assets/changelog/0.4.0.png");
     expect(bundledDraft!.sections.map((s) => s.title)).toContain("Under the hood");
   });
 });

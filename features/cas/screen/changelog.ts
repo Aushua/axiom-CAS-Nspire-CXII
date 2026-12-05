@@ -44,7 +44,8 @@ export type Release = {
 };
 
 /** A relative path in the markdown, read from the repo on main. */
-const absolute = (url: string) => (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(url) ? url : REPO + url);
+// A dev build reads the repo's own files, so a draft's pictures show before they're on main; tests keep main's address.
+const absolute = (url: string) => (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(url) ? url : (import.meta.env.MODE === "development" ? "/" : REPO) + url);
 /** `](path)` and `![alt](path)` in one pass: both name a file the same way. */
 const links = (md: string) => md.replace(/(!?\[[^\]]*\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g, (_, open: string, url: string, close: string) => open + absolute(url) + close);
 
@@ -143,6 +144,48 @@ export function blocks(md: string): Block[] {
   }
   flush();
   return out;
+}
+
+/** One feature of a section drawn as a card: its lead as a title, the rest as its text, and any embed under it. */
+export type Card = { title?: string; body: string; embeds: { type: string; arg: string }[] };
+
+/**
+ * A section whose body is a list, as cards: an item's bold lead (`**Graphs:** …`) or add-on link
+ * (`[Practice](#addon:practice): …`) is its title, an embed after an item belongs to that item, and
+ * a paragraph before the list is the section's intro. Anything else (a paragraph after the list, a
+ * task line, a list of one) isn't a set of features, so it's drawn as written: null.
+ */
+export function cardsOf(body: string): { intro: string; cards: Card[] } | null {
+  const intro: string[] = [];
+  const cards: Card[] = [];
+  for (const b of blocks(body)) {
+    if (b.kind === "task") return null;
+    if (b.kind === "embed") {
+      const last = cards.at(-1);
+      if (!last) return null;
+      last.embeds.push({ type: b.type, arg: b.arg });
+      continue;
+    }
+    let item: string[] | null = null;
+    const items: string[][] = [];
+    for (const line of b.text.split("\n")) {
+      if (/^[-*+]\s/.test(line)) items.push((item = [line.replace(/^[-*+]\s+/, "")]));
+      else if (item && /^\s+\S/.test(line)) item.push(line.trim());
+      else if (!line.trim()) continue;
+      else if (!items.length && !cards.length) intro.push(line);
+      else return null;
+    }
+    for (const lines of items) cards.push(cardOf(lines.join(" ")));
+  }
+  return cards.length > 1 ? { intro: intro.join("\n").trim(), cards } : null;
+}
+
+function cardOf(text: string): Card {
+  const lead = /^\*\*(.+?)\*\*\s*(.*)$/s.exec(text) ?? /^(\[[^\]]+\]\(#addon:[^)]+\))\s*[:—–-]\s*(.*)$/s.exec(text);
+  if (!lead) return { body: text, embeds: [] };
+  const title = lead[1]!.trim().replace(/[:,.]$/, "");
+  const rest = lead[2]!.replace(/^[:,.—–-]\s*/, "");
+  return { title, body: rest.charAt(0).toUpperCase() + rest.slice(1), embeds: [] };
 }
 
 /** What this build ships with, so What's new opens before the network answers (and offline). */

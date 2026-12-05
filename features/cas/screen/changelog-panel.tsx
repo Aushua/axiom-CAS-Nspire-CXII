@@ -16,12 +16,13 @@
  * which is also what opens offline. "Uncommitted" never reaches the screen.
  */
 import { AnimatePresence, motion, useReducedMotionConfig } from "motion/react";
-import { ChevronLeft, ChevronRight, Code2, ExternalLink, Info, ListPlus, Minus, Plus, ShieldCheck, Sparkles, Wand2, Wrench, type LucideIcon } from "lucide-react";
+import { Calculator, ChevronDown, ChevronLeft, ChevronRight, Code2, ExternalLink, Info, ListPlus, Minus, Palette, Plus, Puzzle, Share2, ShieldCheck, Sparkles, Usb, Wand2, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as React from "react";
 import { AnimatedBadge } from "@/components/motion/animated-badge";
 import { Button } from "@/components/motion/button/base";
 import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/center-morph-modal";
+import { ImageViewer, ImageViewerContent, ImageViewerThumbnail } from "@/components/motion/morphing-lightbox";
 import { Checkbox } from "@/components/motion/checkbox";
 import { SharedLayoutBg } from "@/components/motion/shared-layout-bg";
 import { Tooltip } from "@/components/motion/tooltip";
@@ -29,8 +30,10 @@ import { EASE_OUT } from "@/lib/ease";
 import { cn } from "@/lib/utils";
 import { cue } from "../sound";
 import { PTT } from "../state/ptt";
-import { APP_VERSION, CHANGELOG_URL, blocks, bundledDraft, bundledReleases, parseChangelog, releaseOf, type Block, type Release } from "./changelog";
+import { APP_VERSION, CHANGELOG_URL, blocks, bundledDraft, bundledReleases, cardsOf, parseChangelog, releaseOf, type Block, type Card, type Release } from "./changelog";
 import { AddonLink, Embed } from "./changelog-embeds";
+import { ADDONS } from "../addons/registry";
+import { Tile } from "../addons/addons-panel";
 
 // The reply renderer (Streamdown, KaTeX, shiki) is heavy: it arrives when the
 // modal first opens, and until then a release shows as plain text.
@@ -44,9 +47,18 @@ function Markdown(props: React.ComponentProps<typeof LazyMarkdown>) {
   );
 }
 
-/** A section's icon and tint, from its heading: Added, Changed, Fixed, … */
+/**
+ * A section's icon and tint, from its heading: the technical kinds (Added, Changed, Fixed, …) in
+ * their own colours, and a release's own headings ("Your handheld, on a cable") in Axiom's blue.
+ */
+const FEATURE = "bg-sky-500/10 text-sky-300";
 const KINDS: [RegExp, LucideIcon, string][] = [
   [/^added/i, Plus, "bg-emerald-500/10 text-emerald-400"],
+  [/closer|calculator/i, Calculator, FEATURE],
+  [/handheld|cable/i, Usb, FEATURE],
+  [/share|save/i, Share2, FEATURE],
+  [/add-?on/i, Puzzle, FEATURE],
+  [/make it yours|theme/i, Palette, FEATURE],
   [/^(changed|improved)/i, Wand2, "bg-sky-500/10 text-sky-400"],
   [/^fixed/i, Wrench, "bg-amber-500/10 text-amber-400"],
   [/^(removed|deprecated)/i, Minus, "bg-rose-500/10 text-rose-400"],
@@ -55,7 +67,7 @@ const KINDS: [RegExp, LucideIcon, string][] = [
   [/^(also|more)/i, ListPlus, "bg-white/[0.06] text-neutral-300"],
   [/^(good to know|notes)/i, Info, "bg-white/[0.06] text-neutral-300"],
 ];
-const kindOf = (title: string) => KINDS.find(([re]) => re.test(title)) ?? [null, Sparkles, "bg-white/[0.06] text-neutral-300"];
+const kindOf = (title: string) => KINDS.find(([re]) => re.test(title)) ?? [null, Sparkles, FEATURE];
 
 /** "2026-12-01" as the day it shipped; N/A is a release that hasn't. */
 function when(date: string): string {
@@ -65,6 +77,8 @@ function when(date: string): string {
 
 const NOTES =
   "text-[13px] leading-relaxed text-neutral-300 [&_p]:my-0 [&_p+p]:mt-2.5 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_li]:marker:text-neutral-600 [&_strong]:font-semibold [&_strong]:text-neutral-100 [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-1 [&_code]:py-px [&_code]:text-[0.92em] [&_a]:text-sky-300 [&_a]:underline [&_a]:decoration-sky-300/40 [&_a]:underline-offset-2 hover:[&_a]:decoration-sky-300 [&_blockquote]:my-4 [&_blockquote]:border-l-2 [&_blockquote]:border-white/15 [&_blockquote]:pl-3 [&_blockquote]:text-neutral-400 [&_h4]:mt-4 [&_h4]:text-[12px] [&_h4]:font-semibold [&_h4]:text-neutral-200 [&_img]:rounded-xl [&_img]:border [&_img]:border-white/10 [&_hr]:my-4 [&_hr]:border-white/10";
+/** A release's welcome: the first thing read, so a step larger than the notes and kept to a readable measure. */
+const LEDE = "max-w-prose text-[15px] leading-relaxed text-neutral-300 [&_p]:my-0 [&_p+p]:mt-3 [&_strong]:font-semibold [&_strong]:text-neutral-100 [&_a]:text-sky-300 [&_a]:underline [&_a]:decoration-sky-300/40 [&_a]:underline-offset-2";
 /** A release's markdown sits on a narrow column: a table fills it evenly and its cells wrap (Streamdown's own cells never do). */
 const WIDE = `${NOTES} [&_table]:w-full [&_table]:table-fixed [&_table]:text-[12px] sm:[&_table]:text-[12px] [&_table_th]:whitespace-normal [&_table_td]:whitespace-normal [&_table_th]:px-2 [&_table_td]:px-2 [&_table_th]:[overflow-wrap:anywhere] [&_table_td]:[overflow-wrap:anywhere]`;
 
@@ -122,6 +136,7 @@ export function ChangelogPanel({
   const [releases, setReleases] = useState(bundledReleases);
   const [picked, setPicked] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const sections = useRef<(HTMLElement | null)[]>([]);
   const reduce = useReducedMotionConfig();
 
   // main's copy, when the modal is asked for: a release writes its notes as it
@@ -187,11 +202,12 @@ export function ChangelogPanel({
       <CenterMorphModalContent
         ariaLabel="What's new in Axiom"
         showCloseButton
-        // The notice's title bar is thin, so its close button is too: seated in the bar rather than over it.
-        {...(single ? { closeClassName: "top-1 right-3 h-7 w-7" } : {})}
-        className="dark max-w-4xl font-sans text-foreground"
+        // A title bar (the notice's, or a phone's row of chips) is thin, so the close button is too, seated in
+        // it rather than over its edge; on a desktop the rail has none, and the button keeps its corner.
+        closeClassName={single ? "top-1 right-3 h-7 w-7" : "top-2 right-3 h-7 w-7 md:top-4 md:right-4 md:h-8 md:w-8"}
+        className="dark max-w-5xl font-sans text-foreground"
       >
-        <div className="flex h-[min(42rem,calc(100dvh-5rem))] flex-col md:flex-row">
+        <div className="flex h-[min(52rem,calc(100dvh-3rem))] flex-col md:flex-row">
           {/* Every release, newest first: the flick through earlier ones. */}
           <nav aria-label="Releases" className={cn("w-48 shrink-0 flex-col border-r border-border bg-white/[0.015] p-3", single ? "hidden" : "hidden md:flex")}>
             <p className="flex items-center gap-2 px-2 pt-1 pb-3 text-base font-semibold">
@@ -269,17 +285,16 @@ export function ChangelogPanel({
                     transition={{ duration: reduce ? 0.12 : 0.24, ease: EASE_OUT }}
                   >
                     {release.hero && (
-                      <div className="relative">
-                        <img src={release.hero.src} alt={release.hero.alt} className="aspect-[3/1] w-full object-cover" loading="lazy" />
-                        {/* The foot of the picture settles into the panel, and its head stays dark under the close button. */}
-                        <div aria-hidden className="pointer-events-none absolute inset-0 bg-linear-to-t from-[#121212] via-transparent to-black/35" />
+                      // Under a desktop's bare corner the hero starts below the close button, so it's never covered.
+                      <div className={cn("px-6 pt-6", !single && "md:pt-14")}>
+                        <Hero key={release.version} id={`hero-${release.version}`} src={release.hero.src} alt={release.hero.alt} caption={`What's new in ${release.version}`} />
                       </div>
                     )}
 
-                    <header className="px-6 pt-5">
+                    <header className="px-6 pt-6">
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                        <h2 className="text-2xl font-bold tracking-[-0.02em]">{release.version}</h2>
-                        <span className="text-xs text-neutral-500">{when(release.date)}</span>
+                        <h2 className="text-3xl font-bold tracking-[-0.03em]">{release.version}</h2>
+                        <span className="text-xs tabular-nums text-neutral-500">{when(release.date)}</span>
                         {release.draft && (
                           <AnimatedBadge status="warning" size="sm">
                             Draft
@@ -302,30 +317,46 @@ export function ChangelogPanel({
                           </a>
                         )}
                       </div>
+                      <div className="mt-3">
+                        <Body md={release.lede} className={LEDE} {...(single ? {} : { onShow: jump })} {...(onOpenAddon ? { onAddon: onOpenAddon } : {})} />
+                      </div>
+                      {/* A long release's sections as a row to jump along, so its shape reads before the first scroll. */}
+                      {release.sections.length > 2 && (
+                        <nav aria-label="Sections" className="mt-4 flex flex-wrap gap-2">
+                          {release.sections.map((section, i) => {
+                            const [, Icon] = kindOf(section.title);
+                            return (
+                              <button
+                                key={section.title}
+                                type="button"
+                                data-cuelume-navigate
+                                onClick={() => sections.current[i]?.scrollIntoView({ block: "start", behavior: reduce ? "auto" : "smooth" })}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[12px] font-medium text-neutral-300 transition-colors hover:bg-white/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none motion-reduce:transition-none"
+                              >
+                                <Icon size={12} aria-hidden />
+                                {section.title}
+                              </button>
+                            );
+                          })}
+                        </nav>
+                      )}
                     </header>
 
-                    <div className="px-6 pt-4 pb-8">
-                      <Body md={release.lede} className={NOTES} {...(single ? {} : { onShow: jump })} {...(onOpenAddon ? { onAddon: onOpenAddon } : {})} />
-                      {release.sections.map((section, i) => {
-                        const [, Icon, tint] = kindOf(section.title);
-                        return (
-                          <motion.section
-                            key={section.title}
-                            initial={reduce ? false : { opacity: 0, y: 8 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{ duration: 0.28, ease: EASE_OUT, delay: reduce ? 0 : Math.min(i, 6) * 0.045 }}
-                            className="mt-6"
-                          >
-                            <h3 className="mb-2 flex items-center gap-2 text-[13px] font-semibold text-neutral-200">
-                              <span className={cn("grid size-5 shrink-0 place-items-center rounded-md", tint)}>
-                                <Icon size={12} aria-hidden />
-                              </span>
-                              {section.title}
-                            </h3>
-                            <Body md={section.body} className={WIDE} {...(single ? {} : { onShow: jump })} {...(onOpenAddon ? { onAddon: onOpenAddon } : {})} />
-                          </motion.section>
-                        );
-                      })}
+                    <div className="px-6 pt-2 pb-10">
+                      {release.sections.map((section, i) => (
+                        <Section
+                          key={section.title}
+                          ref={(el) => {
+                            sections.current[i] = el;
+                          }}
+                          title={section.title}
+                          body={section.body}
+                          beat={i}
+                          reduce={Boolean(reduce)}
+                          {...(single ? {} : { onShow: jump })}
+                          {...(onOpenAddon ? { onAddon: onOpenAddon } : {})}
+                        />
+                      ))}
                     </div>
                   </motion.article>
                 )}
@@ -354,5 +385,124 @@ export function ChangelogPanel({
         </div>
       </CenterMorphModalContent>
     </CenterMorphModal>
+  );
+}
+
+/**
+ * A release's hero: the whole picture at its own shape (it's a grid of tiles, and cropping or
+ * shading it would hide some), and a click opens it full size with zoom, as the add-on store's
+ * screenshots do. The viewer needs the picture's size, so until it has loaded it's a plain image.
+ */
+function Hero({ id, src, alt, caption }: { id: string; src: string; alt: string; caption: string }) {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => setSize({ w: img.naturalWidth, h: img.naturalHeight });
+    img.src = src;
+    return () => {
+      img.onload = null;
+    };
+  }, [src]);
+  if (!size) return <img src={src} alt={alt} className="block h-auto w-full rounded-xl" />;
+  return (
+    <ImageViewer images={[{ id, src, alt, caption, width: size.w, height: size.h }]} label="Release picture" onValueChange={(open) => cue(open ? "open" : "close")}>
+      <ImageViewerThumbnail imageId={id} className="block w-full cursor-zoom-in overflow-hidden rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60" imageClassName="block h-auto w-full" />
+      <ImageViewerContent />
+    </ImageViewer>
+  );
+}
+
+type SectionProps = { title: string; body: string; beat: number; reduce: boolean; onShow?: (version: string) => void; onAddon?: (id: string) => void };
+
+/**
+ * One section of a release, drawn for what it holds: a list of features as cards (each lead a
+ * title), Fixed as a compact list, Under the hood folded away for whoever wants it, and anything
+ * else as written. The section and its cards come in on their own beat as a release opens.
+ */
+const Section = React.forwardRef<HTMLElement, SectionProps>(function Section({ title, body, beat, reduce, onShow, onAddon }, ref) {
+  const [, Icon, tint] = kindOf(title);
+  const links = { ...(onShow ? { onShow } : {}), ...(onAddon ? { onAddon } : {}) };
+  const enter = {
+    initial: reduce ? false : ({ opacity: 0, y: 8 } as const),
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: 0.24, ease: EASE_OUT, delay: reduce ? 0 : Math.min(beat, 6) * 0.045 },
+  };
+
+  if (/^(under the hood|internals)/i.test(title))
+    return (
+      <motion.section ref={ref} {...enter} className="mt-10 scroll-mt-4">
+        <details className="group rounded-lg border border-border">
+          <summary className="flex cursor-pointer list-none items-center gap-2.5 rounded-lg px-4 py-3 text-[13px] font-semibold text-neutral-300 transition-colors hover:text-neutral-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
+            <span className={cn("grid size-6 shrink-0 place-items-center rounded-md", tint)}>
+              <Icon size={13} aria-hidden />
+            </span>
+            {title}
+            <span className="text-neutral-500">for the curious</span>
+            <ChevronDown size={15} aria-hidden className="ml-auto text-neutral-500 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+          </summary>
+          <div className="border-t border-border px-4 py-3">
+            <Body md={body} className={WIDE} {...links} />
+          </div>
+        </details>
+      </motion.section>
+    );
+
+  const fixed = /^fixed/i.test(title);
+  const notes = /^(good to know|notes)/i.test(title);
+  const set = fixed || notes ? null : cardsOf(body);
+  const cards = set && set.cards.filter((c) => c.title).length * 2 >= set.cards.length ? set : null;
+
+  return (
+    <motion.section ref={ref} {...enter} className="mt-10 scroll-mt-4">
+      <h3 className="mb-4 flex items-center gap-2.5 text-lg font-semibold tracking-[-0.015em] text-neutral-100">
+        <span className={cn("grid size-7 shrink-0 place-items-center rounded-lg", tint)}>
+          <Icon size={15} aria-hidden />
+        </span>
+        {title}
+        {cards && <span className="rounded-full bg-white/[0.06] px-2 py-px text-[12px] font-medium tabular-nums text-neutral-300">{cards.cards.length}</span>}
+      </h3>
+      {cards ? (
+        <>
+          {cards.intro && (
+            <div className="mb-4">
+              <Body md={cards.intro} className={cn(NOTES, "max-w-prose text-[14px]")} {...links} />
+            </div>
+          )}
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {cards.cards.map((card, i) => (
+              // An odd set leads with its first card across the row, so none is left alone at the end.
+              <FeatureCard key={i} card={card} order={i} beat={beat} reduce={reduce} wide={i === 0 && cards.cards.length % 2 === 1} {...links} />
+            ))}
+          </ul>
+        </>
+      ) : (
+        <Body md={body} className={cn(WIDE, fixed && "[&_li]:marker:text-amber-400/70")} {...links} />
+      )}
+    </motion.section>
+  );
+});
+
+/** A feature as a card: its title, what it does, and the keycaps or link that go with it. */
+function FeatureCard({ card, order, beat, reduce, wide, onShow, onAddon }: { card: Card; order: number; beat: number; reduce: boolean; wide: boolean; onShow?: (version: string) => void; onAddon?: (id: string) => void }) {
+  const links = { ...(onShow ? { onShow } : {}), ...(onAddon ? { onAddon } : {}) };
+  // An add-on's card wears its store tile, so the section reads as the store does.
+  const addonId = /\(#addon:([\w-]+)\)/.exec(card.title ?? "")?.[1];
+  const addon = addonId ? ADDONS.find((a) => a.id === addonId) : undefined;
+  return (
+    <motion.li
+      initial={reduce ? false : { opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: EASE_OUT, delay: reduce ? 0 : Math.min(beat, 6) * 0.045 + Math.min(order, 8) * 0.03 }}
+      className={cn("flex gap-3 rounded-lg border border-border bg-white/[0.025] p-4", wide && "sm:col-span-2")}
+    >
+      {addon && <Tile a={addon} className="size-9 shrink-0 rounded-[0.65rem]" iconSize={18} />}
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        {card.title && <Body md={card.title} className={cn(NOTES, "text-[14px] font-semibold leading-snug text-neutral-100", wide && "text-[15px]")} {...links} />}
+        <Body md={card.body} className={cn(NOTES, "text-neutral-400", wide && "max-w-prose")} {...links} />
+        {card.embeds.map((e, i) => (
+          <Embed key={i} type={e.type} arg={e.arg} {...(onShow ? { onShow } : {})} />
+        ))}
+      </div>
+    </motion.li>
   );
 }
