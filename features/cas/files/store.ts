@@ -8,6 +8,8 @@
 import { createStore, del, delMany, entries, get, set, setMany } from "idb-keyval";
 import { strToU8, zipSync } from "fflate";
 import type { Saved } from "../state/persist";
+import { PTT } from "../state/ptt";
+import { axiomFile, axiomMember } from "./share";
 
 export const ROOT = "My Documents";
 
@@ -20,9 +22,60 @@ export type FileRecord = {
   bytes?: Uint8Array;
   /** The document was changed after upload, so `bytes` no longer matches it. */
   edited?: boolean;
+  /**
+   * The file on the computer this came from, when the installed app was
+   * opened with it (Chromium's file handlers): Save writes back to it too.
+   * Kept in IndexedDB, which stores handles; the browser asks again for
+   * permission to write after a restart.
+   */
+  handle?: FileSystemFileHandle;
+  /** Whether Save may write a .tns back to `handle` (or the handheld), once the student has said (Axiom's .tns writing is experimental). */
+  disk?: "yes" | "no";
+  /** The connected handheld's file this was opened from (link/): Save writes it there too. */
+  calc?: string;
+  /** Saved here while the handheld wasn't connected: the handheld's copy is older. */
+  calcPending?: boolean;
 };
 
-const store = createStore("axiom-files", "files");
+// Press-to-Test keeps its own files, so the student's own are put away for the test (state/ptt.ts).
+const store = PTT ? createStore("axiom-ptt-files", "files") : createStore("axiom-files", "files");
+
+/** Press-to-Test's ending: everything made during the test goes. */
+export async function clearTestFiles(): Promise<void> {
+  const test = createStore("axiom-ptt-files", "files");
+  await delMany((await entries<string, FileRecord>(test)).map(([k]) => k), test);
+}
+
+/**
+ * A quiz's ending: what was made during it is kept, not deleted, by moving it
+ * into My Documents (a name already taken gets " 2"). Folders are merged where
+ * they exist; files are the only things renamed.
+ */
+export async function mergeTestFiles(): Promise<void> {
+  const test = createStore("axiom-ptt-files", "files");
+  const normal = createStore("axiom-files", "files");
+  const moved = await entries<string, FileRecord>(test);
+  if (!moved.length) return;
+  const taken = new Set((await entries<string, FileRecord>(normal)).map(([k]) => k.toLowerCase()));
+  const out: [string, FileRecord][] = [];
+  for (const [, r] of moved) {
+    let path = r.path;
+    if (r.type === "file" && taken.has(path.toLowerCase())) {
+      const folder = parentOf(path);
+      const name = nameOf(path);
+      const dot = name.lastIndexOf(".");
+      const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+      for (let n = 2; taken.has(path.toLowerCase()); n++) path = join(folder, `${stem} ${n}${ext}`);
+    }
+    if (taken.has(path.toLowerCase())) {
+      if (r.type === "folder") continue;
+    }
+    taken.add(path.toLowerCase());
+    out.push([path, { ...r, path, modified: r.modified || Date.now() }]);
+  }
+  await setMany(out, normal);
+  await delMany(moved.map(([k]) => k), test);
+}
 
 export const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
@@ -73,9 +126,24 @@ export async function saveDoc(path: string, doc: Saved): Promise<void> {
     type: "file",
     doc,
     ...(old?.bytes ? { bytes: old.bytes, edited: true } : {}),
+    ...(old?.handle ? { handle: old.handle } : {}),
+    ...(old?.calc ? { calc: old.calc, ...(old.calcPending ? { calcPending: true } : {}) } : {}),
+    ...(old?.disk ? { disk: old.disk } : {}),
     size: old?.bytes?.length ?? sizeOf(doc),
     modified: Date.now(),
   });
+}
+
+/** Change some of a record's fields (the computer's file it came from), leaving its contents and date as they are. */
+export async function patch(path: string, fields: Partial<Pick<FileRecord, "handle" | "disk" | "calc" | "calcPending">>): Promise<void> {
+  const old = await getFile(path);
+  if (old) await set(path, { ...old, ...fields }, store);
+}
+
+/** After Save wrote `bytes` to the computer's file: they're the file again, as if just uploaded. */
+export async function savedToDisk(path: string, bytes: Uint8Array): Promise<void> {
+  const old = await getFile(path);
+  if (old) await set(path, { ...old, bytes, edited: false, size: bytes.length }, store);
 }
 
 /** Cache the imported form of an uploaded document without marking it edited. */
@@ -131,5 +199,27 @@ export async function exportAll(toTns: (r: FileRecord) => Uint8Array | null): Pr
     const bytes = r.bytes && !r.edited ? r.bytes : toTns(r);
     files[rel] = bytes ?? strToU8(JSON.stringify(r.doc));
   }
+  return zipSync(files);
+}
+
+/**
+ * Everything, with nothing lost, for a backup or a move to another computer:
+ * originals as they were uploaded, and documents made or changed here as
+ * .axiom files (Axiom's own form, files/share.ts), plus `extra` (the
+ * Scratchpad) at the top. `open` is the open document's newest state, saved
+ * or not. Dropped back onto Axiom, the zip restores them (files/upload.ts).
+ */
+export async function backupAll(extra: Record<string, Saved>, open?: { path: string; saved: Saved }): Promise<Uint8Array> {
+  const files: Record<string, Uint8Array> = {};
+  for (const r of await all()) {
+    if (r.type !== "file") continue;
+    const rel = r.path.slice(ROOT.length + 1);
+    const doc = open?.path === r.path ? open.saved : r.doc;
+    if (r.bytes && !r.edited && open?.path !== r.path) files[rel] = r.bytes;
+    else if (doc) files[axiomMember(rel)] = strToU8(axiomFile(doc));
+    else if (r.bytes) files[rel] = r.bytes;
+  }
+  // A saved document can share an extra's name ("Scratchpad"); neither is dropped.
+  for (const [name, saved] of Object.entries(extra)) files[name in files ? name.replace(/(\.axiom)$/, " (2)$1") : name] = strToU8(axiomFile(saved));
   return zipSync(files);
 }

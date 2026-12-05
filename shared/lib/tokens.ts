@@ -109,7 +109,7 @@ export const palette = {
   casShade:       "#c4c4c4",   // integral shading
   casBattery:     "#3cb043",
   casWarn:        "#f5c518",   // the ⚠ triangle beside an entry with a warning (casInk outline and !)
-  // The assistant's highlights (ai/highlights.ts): a ring and a numbered badge, white numbers on the fill.
+  // The assistant's highlights (screen/highlights.ts): a ring and a numbered badge, white numbers on the fill.
   // Crimson rather than casF2's red, so a highlight never reads as a curve.
   casFlag:        "#c8104e",   // a mistake: 5.8:1 with white, 5.2:1 on casRowAlt
   casLook:        "#9a5b00",   // something to look at: 5.4:1 with white, 4.9:1 on casRowAlt

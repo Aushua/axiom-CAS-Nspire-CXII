@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/** Linear maths ("x^2/2") drawn as the calculator draws it, for add-on panels. */
+import { useMemo } from "react";
+import { parse } from "../../math/ast";
+import { MathView } from "../../math/render";
+import { astToRow, chars, type Row } from "../../math/tree";
+import { rowToLatex, rowToMathML } from "../../math/latex";
+
+/** The row for linear text; text the parser can't read is shown as typed. */
+export function rowOf(text: string): Row {
+  try {
+    return astToRow(parse(text));
+  } catch {
+    return chars(text);
+  }
+}
+
+export const latexOf = (text: string) => rowToLatex(rowOf(text));
+export const mathmlOf = (text: string, display = false) => rowToMathML(rowOf(text), display);
+
+/** Screen readers hear it as MathML (speak), so fractions and powers read as such. */
+export function LinearMath({ text, className }: { text: string; className?: string }) {
+  const row = useMemo(() => rowOf(text), [text]);
+  return <MathView row={row} className={className} speak />;
+}

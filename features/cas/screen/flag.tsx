@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * The assistant's highlights on the screen (ai/highlights.ts): a ring round
+ * The assistant's highlights on the screen (screen/highlights.ts): a ring round
  * what it marks and a round numbered badge, crimson for a mistake and amber
  * for something to look at. Sized in cqw, so they scale with the screen. The
  * badge is hidden from screen readers: highlights are read out when they're set.
@@ -8,7 +8,7 @@
 import type { CSSProperties } from "react";
 import { palette } from "@/shared/lib/tokens";
 import { cn } from "@/shared/lib/utils";
-import type { HighlightTone } from "../ai/highlights";
+import type { HighlightTone } from "./highlights";
 
 /** What a page's view needs to draw one highlight. */
 export type Flag = { n: number; tone: HighlightTone };

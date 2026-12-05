@@ -100,6 +100,7 @@ export function SliderView({
   onValue,
   onTyped,
   onMenu,
+  inline = false,
 }: {
   slider: Slider;
   index: number;
@@ -113,6 +114,8 @@ export function SliderView({
   /** A value typed in place of the shown one ("2.5", "π/4"), for the page to work out. */
   onTyped: (text: string) => void;
   onMenu: (x: number, y: number) => void;
+  /** In the flow of the page (a Notes page's sliders) rather than at a place on a graph. */
+  inline?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [typing, setTyping] = useState<string | null>(null);
@@ -147,7 +150,7 @@ export function SliderView({
           aria-label={`Type a value for ${s.name}`}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={() => setTyping(String(s.value))}
-          className="cursor-text border-b border-dotted border-current font-casmono leading-tight"
+          className="cursor-text border-b border-dotted border-current font-casmono leading-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90"
         >
           {sliderText(s, s.value)}
         </button>
@@ -169,7 +172,7 @@ export function SliderView({
             else if (e.key === "Escape") typed(false);
           }}
           onBlur={() => typed(true)}
-          className="w-[5em] border border-casSelect bg-casScreen px-[0.2em] font-casmono text-casInk outline-hidden"
+          className="w-[5em] border border-casSelect bg-casScreen px-[0.2em] font-casmono text-casInk outline-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90"
         />
       )}
       <button
@@ -178,7 +181,7 @@ export function SliderView({
         aria-label={`${s.name} slider menu`}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => onMenu(e.clientX, e.clientY)}
-        className="my-[-0.6em] ml-[0.2em] hidden min-h-[2em] min-w-[2em] items-center justify-center text-[1.3em] leading-none text-casInk pointer-coarse:inline-flex"
+        className="my-[-0.6em] ml-[0.2em] hidden min-h-[2em] min-w-[2em] items-center justify-center text-[1.3em] leading-none text-casInk pointer-coarse:inline-flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90"
       >
         ⋯
       </button>
@@ -193,7 +196,7 @@ export function SliderView({
       disabled={dir > 0 ? s.value >= s.max : s.value <= s.min}
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => onValue(snap(s, s.value + dir * sliderStep(s)), true)}
-      className="flex h-[1.3em] w-[1.6em] items-center justify-center border border-casRule bg-casRowAlt text-casLabel disabled:text-casRule"
+      className="flex h-[1.3em] w-[1.6em] items-center justify-center border border-casRule bg-casRowAlt text-casLabel disabled:text-casRule focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90"
     >
       <svg aria-hidden viewBox="0 0 6 10" className="h-[0.6em]">
         <path d={dir > 0 ? "M1 1 L5 5 L1 9" : "M5 1 L1 5 L5 9"} fill="none" stroke="currentColor" strokeWidth={1.2} />
@@ -270,8 +273,8 @@ export function SliderView({
         endPress();
         onMenu(e.clientX, e.clientY);
       }}
-      className="absolute flex select-none flex-col items-start font-casui [-webkit-touch-callout:none]"
-      style={{ left: place.x * size.w, top: place.y * size.h, fontSize: fs * 0.85 }}
+      className={cn("flex select-none flex-col items-start font-casui [-webkit-touch-callout:none]", inline ? "relative" : "absolute")}
+      style={inline ? { fontSize: fs * 0.85 } : { left: place.x * size.w, top: place.y * size.h, fontSize: fs * 0.85 }}
     >
       {s.minimized ? (
         <div className="flex items-center gap-[0.4em]">

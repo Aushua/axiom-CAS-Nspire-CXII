@@ -8,8 +8,10 @@ import { RENAME_IN } from "../engine/translate";
 import { parseNumbers } from "../graphs/analyze";
 import { SliderMenu } from "../graphs/graphs-app";
 import type { GraphWindow } from "../graphs/model";
+import { mathStack } from "../math/font";
 import { SliderView } from "../graphs/sliders";
 import type { DataStatsPage } from "../state/document";
+import { toggleSelection } from "./keys";
 import {
   autoBins,
   boxPlot,
@@ -42,7 +44,7 @@ import {
 } from "./plot";
 
 /** The regressions worked out by the statistics procedures (an iterative fit) rather than stats.ts's closed forms. */
-const ITERATIVE = new Set(["SinReg", "Logistic"]);
+const ITERATIVE = new Set(["SinReg", "Logistic", "LogisticD"]);
 
 /** A function sampled at even steps (Plot Function's points), read between them. */
 function sampled(f: [number, number][]): (x: number) => number {
@@ -59,9 +61,13 @@ function sampled(f: [number, number][]): (x: number) => number {
 }
 
 const PLOT = "#2c64c8";
+/** A box plot's fill, the handheld's blue. */
+const BOX_FILL = "#2e8ef0";
 const STRIP = "#b8509c";
 const FN = "#d6271c";
 const SELECTED = "#e0832a";
+/** A selected point's or bar's fill, under its heavy black edge, as the handheld marks a selection. */
+const PALE = "#d3e6fb";
 /** A pie chart's slices, in turn. */
 const SLICES = ["#2c64c8", "#e0832a", "#3c9a4a", "#c8453c", "#8a5cc2", "#2aa3b8", "#c25c9e", "#9a8a2a"];
 
@@ -96,8 +102,16 @@ export function shown(v: number, digits = "Auto"): string {
 
 /** A place Graph Trace stops at (or a point a click can select), on screen, with what it says there. */
 type Stop = { sx: number; sy: number; text: string };
-/** A point drawn on screen, by its place in the list (for Select All Points and clicks). */
-type Mark = { sx: number; sy: number; r: number; index: number; text: string };
+/** A point drawn on screen, by its place in the list (for Select All Points and clicks), and what hovering over it shows. */
+type Mark = { sx: number; sy: number; r: number; index: number; text: string; tip: string };
+/**
+ * Something else the pointer can be over, on screen: a bar (its points, which
+ * a click selects) or a part of a box plot (Q₁, the median …), with what
+ * hovering shows and where.
+ */
+type Hot = { x0: number; y0: number; x1: number; y1: number; indices: number[]; tip: string; at: [number, number]; bar?: boolean };
+/** A value with no dot of its own (in a histogram or box plot), by its place on screen: what a box dragged round it selects, ringed on a box plot. */
+type Ghost = { sx: number; sy: number; index: number; ring: boolean };
 
 /**
  * Data & Statistics: a list on the x-axis (dot plot, box plot, histogram,
@@ -115,9 +129,11 @@ export function DataStatsApp({
   page,
   giac,
   ready,
+  defined,
   toGiac,
   onAxis,
   onPage,
+  onData,
   onWindow,
   onInfo,
   onSay,
@@ -128,11 +144,15 @@ export function DataStatsApp({
   page: DataStatsPage;
   giac: Giac | null;
   ready: boolean;
+  /** The problem's variable names, a new set each time a definition changes, so the lists are fetched again then. */
+  defined: ReadonlySet<string>;
   /** A typed expression (TI syntax) as the engine's own. */
   toGiac: (text: string) => string;
   onAxis: (axis: "x" | "y") => void;
   /** A change made on the page itself: the movable line, a text dragged, points selected. */
   onPage: (fn: (p: DataStatsPage) => DataStatsPage) => void;
+  /** A point dragged to new values: each list's item (from 0) and what it now holds. */
+  onData?: (changes: { name: string; index: number; value: number }[]) => void;
   /** The window as drawn, for Zoom In/Out and Window Settings. */
   onWindow: (w: GraphWindow | null) => void;
   /** What the lists turned out to be, which changes what the menu offers. */
@@ -154,7 +174,7 @@ export function DataStatsApp({
   const [extra, setExtra] = useState<{
     fns: [number, number][][];
     values: { at: number; label: string }[];
-    shade?: { pts: [number, number][]; area: number };
+    shade?: { parts: [number, number][][]; area: number; label?: string };
   }>({ fns: [], values: [] });
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -163,6 +183,13 @@ export function DataStatsApp({
   // What the last drawing put where: points (for clicks), texts (for dragging) and the trace's readout.
   const marks = useRef<Mark[]>([]);
   const textBoxes = useRef<{ x: number; y: number; w: number; h: number }[]>([]);
+  const hots = useRef<Hot[]>([]);
+  const ghosts = useRef<Ghost[]>([]);
+  // What the pointer is over (its label, as the handheld shows one), and a box being dragged round points.
+  const [hover, setHover] = useState<{ text: string; x: number; y: number; centre: boolean } | null>(null);
+  const [lasso, setLasso] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  // A new plot under a still pointer: what it was over has gone.
+  useEffect(() => setHover(null), [page.plot, page.x, page.y, page.split, page.bins, page.window]);
   const said = useRef("");
 
   useEffect(() => {
@@ -173,7 +200,7 @@ export function DataStatsApp({
     return () => ro.disconnect();
   }, []);
 
-  // The lists' values, fetched afresh when the page's variables change (edits on a Lists page show when this page next opens).
+  // The lists' values, fetched afresh when the page's variables change: an opened document's are replayed after the page shows.
   useEffect(() => {
     if (!giac || !ready) return;
     let cancelled = false;
@@ -199,11 +226,27 @@ export function DataStatsApp({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toGiac changes each render; the bins' text stands for it
-  }, [giac, ready, page.x, page.y, page.xSummary, page.ySummary, page.split, page.binEdges]);
+  }, [giac, ready, defined, page.x, page.y, page.xSummary, page.ySummary, page.split, page.binEdges]);
 
+  // A point being dragged: the item's new values in the x and y lists, drawn (and worked into every
+  // statistic) until the lists come back from the engine with them.
+  const [nudge, setNudge] = useState<{ index: number; x?: number; y?: number } | null>(null);
+  useEffect(() => setNudge(null), [raw]);
+  const nudged = (v: Values | null, value: number | undefined) =>
+    v && nudge && value !== undefined && !v.cats ? { ...v, nums: v.nums.map((n, i) => (i === nudge.index ? value : n)) } : v;
   // Force Numeric / Force Categorical, then which list is plotted: x along, or y up (drawn turned).
-  const xv = useMemo(() => (raw.x ? forceValues(raw.x, page.forceX) : null), [raw.x, page.forceX]);
-  const yv = useMemo(() => (raw.y ? forceValues(raw.y, page.forceY) : null), [raw.y, page.forceY]);
+  const nx = nudge?.x;
+  const ny = nudge?.y;
+  const xv = useMemo(() => {
+    const v = nudged(raw.x, nx);
+    return v ? forceValues(v, page.forceX) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nudge.index is part of nx's change
+  }, [raw.x, page.forceX, nx, nudge?.index]);
+  const yv = useMemo(() => {
+    const v = nudged(raw.y, ny);
+    return v ? forceValues(v, page.forceY) : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nudge.index is part of ny's change
+  }, [raw.y, page.forceY, ny, nudge?.index]);
   const lay = layoutOf(xv, yv);
   const both = lay === "bothCat";
   const main = lay && lay !== "bothCat" ? lay.main : null;
@@ -315,19 +358,24 @@ export function DataStatsApp({
         }
       }
       // Shade Under Function: the curve between the bounds, and the area the engine works out under it.
-      let shade: { pts: [number, number][]; area: number } | undefined;
+      let shade: { parts: [number, number][][]; area: number; label?: string } | undefined;
       const s = page.shade;
       const f = s ? page.functions?.[s.fn] : undefined;
       if (s && f) {
         try {
-          const [a, b] = parseNumbers(await giac(`evalf([${toGiac(s.from)},${toGiac(s.to)}])`));
-          if (Number.isFinite(a) && Number.isFinite(b) && a !== b) {
+          const parts: [number, number][][] = [];
+          let total = 0;
+          for (const r of [s, ...(s.also ? [s.also] : [])]) {
+            const [a, b] = parseNumbers(await giac(`evalf([${toGiac(r.from)},${toGiac(r.to)}])`));
+            if (!(Number.isFinite(a) && Number.isFinite(b) && a !== b)) continue;
             const lo = Math.min(a!, b!);
             const step = (Math.max(a!, b!) - lo) / 100;
             const ys2 = parseNumbers(await giac(`evalf(seq(${toGiac(f)},x,${lo},${lo + 100 * step},${step}))`));
             const area = parseNumbers(await giac(`evalf(int(${toGiac(f)},x,${a},${b}))`))[0];
-            shade = { pts: ys2.slice(0, 101).map((y, i) => [lo + i * step, y]), area: area ?? NaN };
+            parts.push(ys2.slice(0, 101).map((y, i) => [lo + i * step, y]));
+            total += area ?? NaN;
           }
+          if (parts.length) shade = { parts, area: total, label: s.label };
         } catch {
           // Bounds that don't work out shade nothing.
         }
@@ -359,7 +407,7 @@ export function DataStatsApp({
   const against = useMemo<((x: number) => number) | null>(() => {
     if (one || counts) return null;
     if (reg) return equationFn(reg.eqn);
-    if (movable) return (x) => movable.m * x + movable.b;
+    if (movable && movable.vx === undefined) return (x) => movable.m * x + movable.b;
     if (firstFn?.length) return sampled(firstFn);
     return null;
   }, [one, counts, reg, movable, firstFn]);
@@ -375,13 +423,20 @@ export function DataStatsApp({
     }
     if (counts) return out;
     if (reg) out.push({ f: equationFn(reg.eqn), name: "regression" });
-    if (movable) out.push({ f: (x) => movable.m * x + movable.b, name: "movable line" });
+    if (movable && movable.vx === undefined) out.push({ f: (x) => movable.m * x + movable.b, name: "movable line" });
     extra.fns.forEach((f, i) => out.push({ f: sampled(f), name: `f(x) = ${page.functions?.[i]}` }));
     return out;
   }, [one, counts, reg, movable, extra.fns, page.functions]);
 
   // Movable line: dragging near its middle slides it, nearer an end turns it about the middle.
-  const drag = useRef<{ mode: "slide" | "turn"; cx: number } | { mode: "text"; i: number; dx: number; dy: number } | null>(null);
+  const drag = useRef<
+    | { mode: "slide" | "turn" | "vslide"; cx: number }
+    | { mode: "text"; i: number; dx: number; dy: number }
+    | { mode: "box"; x0: number; y0: number }
+    /** A point: it moves along the plotted list (along), up the other one (up), or both. */
+    | { mode: "point"; index: number; x0: number; y0: number; moved: boolean; along: boolean; up: boolean }
+    | null
+  >(null);
   const toWorld = (e: ReactPointerEvent) => {
     const r = canvas.current!.getBoundingClientRect();
     // With the residual plot under it, the data fills the top two thirds.
@@ -390,6 +445,17 @@ export function DataStatsApp({
   };
 
   const fs = Math.max(9, size.w * 0.028);
+
+  // The page's picture, once the browser has decoded it.
+  const [picture, setPicture] = useState<HTMLImageElement | null>(null);
+  const pictureSrc = page.image?.src;
+  useEffect(() => {
+    setPicture(null);
+    if (!pictureSrc) return;
+    const el = new Image();
+    el.onload = () => setPicture(el);
+    el.src = pictureSrc;
+  }, [pictureSrc]);
 
   useEffect(() => {
     const c = canvas.current;
@@ -403,8 +469,23 @@ export function DataStatsApp({
     screen();
     g.fillStyle = palette.casScreen;
     g.fillRect(0, 0, size.w, size.h);
+    // The page's picture, behind everything; boxed while Select Image moves it.
+    if (page.image && picture) {
+      const { x, y, w: iw, aspect } = page.image;
+      const [px, py, pw] = [x * size.w, y * size.h, iw * size.w];
+      g.drawImage(picture, px, py, pw, pw * aspect);
+      if (page.imageSel) {
+        g.strokeStyle = "#1f4fd8";
+        g.setLineDash([4, 3]);
+        g.lineWidth = 1.5;
+        g.strokeRect(px, py, pw, pw * aspect);
+        g.setLineDash([]);
+      }
+    }
     g.font = `${fs}px "Source Sans 3 Variable", sans-serif`;
     marks.current = [];
+    hots.current = [];
+    ghosts.current = [];
     const stops: Stop[] = [];
 
     // Insert Text: drawn upright on the screen, over everything; the selected one boxed.
@@ -464,7 +545,7 @@ export function DataStatsApp({
     if (!w) {
       g.fillStyle = palette.casInk;
       g.textAlign = "center";
-      g.font = `${fs * 1.4}px "STIX Two Text Variable", serif`;
+      g.font = `${fs * 1.4}px ${mathStack()}`;
       g.fillText(
         both
           ? "Two categorical lists: split one by the other"
@@ -612,9 +693,19 @@ export function DataStatsApp({
       g.fill();
     };
     /** A point a click can select: its screen place, kept for hit-testing. */
-    const mark = (lx: number, ly: number, r: number, index: number, text: string) => {
+    const mark = (lx: number, ly: number, r: number, index: number, text: string, tip = text) => {
       const [sx, sy] = S(lx, ly);
-      marks.current.push({ sx, sy, r, index, text });
+      marks.current.push({ sx, sy, r, index, text, tip });
+    };
+    /** A bar or a part of a box plot, from its logical corners: what's under the pointer there, and what it says. */
+    const hot = (lx0: number, ly0: number, lx1: number, ly1: number, indices: number[], tip: string, at: [number, number], bar = false) => {
+      const [ax, ay] = S(lx0, ly0);
+      const [bx, by] = S(lx1, ly1);
+      hots.current.push({ x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by), indices, tip, at: S(at[0], at[1]), bar });
+    };
+    const ghost = (lx: number, ly: number, index: number, ring: boolean) => {
+      const [sx, sy] = S(lx, ly);
+      ghosts.current.push({ sx, sy, index, ring });
     };
     const stop = (lx: number, ly: number, text: string) => {
       const [sx, sy] = S(lx, ly);
@@ -637,7 +728,7 @@ export function DataStatsApp({
         dotStacks(vals).forEach(([x, h], j) => {
           const ly = bottom - 2 - (h - 0.5) * r * 2.3;
           dot(X(x), ly, r);
-          mark(X(x), ly, r, idx[j]!, `${tag}${name} = ${shown(x, page.digits)}`);
+          mark(X(x), ly, r, idx[j]!, `${tag}${name} = ${shown(x, page.digits)}`, shown(x, page.digits));
           seen.set(x, h);
         });
         // One stop for each value, at the top of its stack.
@@ -648,6 +739,10 @@ export function DataStatsApp({
         const mid = bandTop + bandH * 0.5;
         const half = bandH * 0.14;
         g.lineWidth = 1.5;
+        // Filled, with its lines in black, as the handheld draws a box plot.
+        g.fillStyle = page.fill ?? BOX_FILL;
+        g.fillRect(X(b.q1), mid - half, X(b.q3) - X(b.q1), half * 2);
+        g.strokeStyle = palette.casInk;
         g.strokeRect(X(b.q1), mid - half, X(b.q3) - X(b.q1), half * 2);
         g.beginPath();
         g.moveTo(X(b.median), mid - half);
@@ -674,17 +769,30 @@ export function DataStatsApp({
         ];
         const outs = b.outliers.map((o): [string, number] => ["Outlier", o]);
         for (const [k, v] of [...five, ...outs].sort((p, q) => p[1] - q[1])) stop(X(v), mid, `${tag}${k} = ${shown(v, page.digits)}`);
+        // Hovering over a part names it, above the box (Q₁: 2, Median: 3); the values have no dots, but a box dragged round them selects them.
+        const TIP: Record<string, string> = { minX: "MinX", maxX: "MaxX", Q1: "Q₁", Q3: "Q₃" };
+        for (const [k, v] of [...five, ...outs]) {
+          const at = vals.flatMap((u, j) => (u === v ? [idx[j]!] : []));
+          hot(X(v) - 4, mid - half - 2, X(v) + 4, mid + half + 2, k === "Outlier" ? at : [], `${tag}${TIP[k] ?? k}: ${shown(v, page.digits)}`, [X(v), mid - half - fs * 0.2]);
+        }
+        vals.forEach((v, j) => ghost(X(v), mid, idx[j]!, true));
       } else if (plot === "histogram") {
         const bins = page.bins ?? autoBins(vals);
         const bars = edges ? edgeBars(vals, edges, page.histScale) : histogramBars(vals, bins, page.histScale);
-        for (const bin of bars) {
-          g.fillStyle = "#9dbfea";
+        bars.forEach((bin, k) => {
+          // Its points, for a click to select and for hovering to count: the last bar takes its right edge too.
+          const last = k === bars.length - 1;
+          const inBar = vals.flatMap((v, j) => (v >= bin.from && (v < bin.to || (last && v <= bin.to)) ? [idx[j]!] : []));
+          const n = inBar.length;
+          hot(X(bin.from), Y(bin.h), X(bin.to), Y(0), inBar, `${tag}[${bin.from.toFixed(3)}, ${bin.to.toFixed(3)}) ${n} ${n === 1 ? "point" : "points"}`, [(X(bin.from) + X(bin.to)) / 2, Y(bin.h) - fs * 0.2], true);
+          g.fillStyle = page.fill ?? "#9dbfea";
           g.fillRect(X(bin.from), Y(bin.h), X(bin.to) - X(bin.from), Y(0) - Y(bin.h));
           g.strokeStyle = PLOT;
           g.strokeRect(X(bin.from), Y(bin.h), X(bin.to) - X(bin.from), Y(0) - Y(bin.h));
           if (page.labels) label(shown(bin.h, page.digits), [(X(bin.from) + X(bin.to)) / 2, Y(bin.h) - fs * 0.3]);
           stop((X(bin.from) + X(bin.to)) / 2, Y(bin.h), `${tag}[${shown(bin.from, page.digits)}, ${shown(bin.to, page.digits)}): ${shown(bin.h, page.digits)}`);
-        }
+        });
+        vals.forEach((v, j) => ghost(X(v), Y(0) - 2, idx[j]!, false));
         if (page.normalPdf && vals.length > 1 && !edges) {
           // The normal curve with the data's mean and sd, on the bars' scale.
           const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
@@ -704,7 +812,7 @@ export function DataStatsApp({
         const order = vals.map((v, j) => [v, idx[j]!] as const).sort((a, b) => a[0] - b[0]);
         normalScores(vals).forEach(([x, z], j) => {
           dot(X(x), Y(z));
-          mark(X(x), Y(z), dotR, order[j]![1], `${tag}${name} = ${shown(x, page.digits)}, z = ${shown(z, page.digits)}`);
+          mark(X(x), Y(z), dotR, order[j]![1], `${tag}${name} = ${shown(x, page.digits)}, z = ${shown(z, page.digits)}`, `(${shown(x, page.digits)},${shown(z, page.digits)})`);
           stop(X(x), Y(z), `${tag}${name} = ${shown(x, page.digits)}, z = ${shown(z, page.digits)}`);
         });
       }
@@ -720,14 +828,16 @@ export function DataStatsApp({
         for (let h = 1; h <= Math.round(c.n); h++) {
           const ly = plotH - 2 - (h - 0.5) * r * 2.3;
           dot(X(i), ly, r);
-          if (items[h - 1] !== undefined) mark(X(i), ly, r, items[h - 1]!, `${name} = ${c.name}`);
+          if (items[h - 1] !== undefined) mark(X(i), ly, r, items[h - 1]!, `${name} = ${c.name}`, c.name);
         }
         stop(X(i), plotH - 2 - (Math.round(c.n) - 0.5) * r * 2.3, `${c.name}: ${shown(c.n, page.digits)}`);
       });
     } else if (plot === "bar" && counts) {
       const half = (X(1) - X(0)) * 0.32;
       counts.forEach((c, i) => {
-        g.fillStyle = "#9dbfea";
+        const inBar = summary || !cats ? [] : cats.flatMap((k, j) => (k === c.name ? [j] : []));
+        hot(X(i) - half, Y(c.n), X(i) + half, Y(0), inBar, `${c.name}: ${shown(c.n, page.digits)}`, [X(i), Y(c.n) - fs * 0.2], true);
+        g.fillStyle = page.fill ?? "#9dbfea";
         g.fillRect(X(i) - half, Y(c.n), half * 2, Y(0) - Y(c.n));
         g.strokeStyle = PLOT;
         g.strokeRect(X(i) - half, Y(c.n), half * 2, Y(0) - Y(c.n));
@@ -774,7 +884,7 @@ export function DataStatsApp({
         const y = ys[j]!;
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
         dot(X(x), Y(y));
-        mark(X(x), Y(y), dotR, j, pair(x, y));
+        mark(X(x), Y(y), dotR, j, pair(x, y), `(${xText(x)},${shown(y, page.digits)})`);
       });
       for (const [x, y] of ordered) stop(X(x), Y(y), pair(x, y));
     }
@@ -783,17 +893,30 @@ export function DataStatsApp({
     const sel = page.selected;
     if (sel) {
       screen();
-      const chosen = marks.current.filter((m) => sel === "all" || sel.includes(m.index));
-      g.strokeStyle = SELECTED;
-      g.lineWidth = 2;
-      for (const m of chosen) {
+      const has = (i: number) => sel === "all" || sel.includes(i);
+      const chosen = marks.current.filter((m) => has(m.index));
+      // As the handheld marks what's selected: filled pale inside a heavy black edge, a dot, a bar
+      // holding any selected value, or a ring on a box plot's line for each selected value.
+      g.strokeStyle = palette.casInk;
+      g.lineWidth = 2.5;
+      for (const h of hots.current)
+        if (h.bar && h.indices.some(has)) {
+          g.fillStyle = PALE;
+          g.fillRect(h.x0, h.y0, h.x1 - h.x0, h.y1 - h.y0);
+          g.strokeRect(h.x0, h.y0, h.x1 - h.x0, h.y1 - h.y0);
+        }
+      const rings = ghosts.current.filter((gh) => gh.ring && has(gh.index));
+      for (const m of [...chosen, ...rings.map((gh) => ({ sx: gh.sx, sy: gh.sy, r: Math.max(3, size.w * 0.009) }))]) {
+        g.fillStyle = PALE;
         g.beginPath();
-        g.arc(m.sx, m.sy, m.r + 2.5, 0, Math.PI * 2);
+        g.arc(m.sx, m.sy, m.r, 0, Math.PI * 2);
+        g.fill();
         g.stroke();
       }
+      const count = chosen.length || ghosts.current.filter((gh) => has(gh.index)).length;
       g.fillStyle = SELECTED;
       g.textAlign = "left";
-      if (chosen.length) g.fillText(chosen.length === 1 ? chosen[0]!.text : `${chosen.length} points selected`, fs * 0.5, fs * 1.3);
+      if (count) g.fillText(chosen.length === 1 ? chosen[0]!.text : `${count} points selected`, fs * 0.5, fs * 1.3);
       logical();
     }
 
@@ -822,14 +945,29 @@ export function DataStatsApp({
       labels.push({ text: `y = ${reg.eqn.replace(/(-?\d+\.\d{5,})/g, (n) => shown(Number(n), page.digits)).replace(/\*/g, "·").replace(/\+[-−]/g, "−")}`, colour: "#1f4fd8" });
       if (page.diagnostics && reg.r2 !== undefined) labels.push({ text: `r² = ${shown(reg.r2, page.digits)}`, colour: "#1f4fd8" });
     }
-    if (page.movable) {
+    if (page.movable?.vx !== undefined) {
+      // One list's movable line: up the plot at its x, labelled with it.
+      const vx = page.movable.vx;
+      g.strokeStyle = palette.casInk;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(X(vx), Y(w.ymin));
+      g.lineTo(X(vx), Y(w.ymax));
+      g.stroke();
+      g.fillStyle = palette.casInk;
+      g.textAlign = "left";
+      g.font = `${fs}px ${mathStack()}`;
+      g.fillText(shown(vx, page.digits), X(vx) + fs * 0.6, Y((w.ymin + w.ymax) / 2));
+    } else if (page.movable) {
       const { m, b } = page.movable;
       curve((x) => m * x + b, "#555");
       labels.push({ text: `y = ${shown(m, page.digits)}·x ${b < 0 ? "−" : "+"} ${shown(Math.abs(b), page.digits)}`, colour: "#555" });
     }
     if (extra.shade) {
-      const sp = extra.shade.pts.filter(([, y]) => Number.isFinite(y));
-      if (sp.length > 1) {
+      let drawn = false;
+      for (const part of extra.shade.parts) {
+        const sp = part.filter(([, y]) => Number.isFinite(y));
+        if (sp.length < 2) continue;
         g.fillStyle = "rgba(214, 39, 28, 0.18)";
         g.beginPath();
         g.moveTo(X(sp[0]![0]), Y(0));
@@ -837,8 +975,10 @@ export function DataStatsApp({
         g.lineTo(X(sp.at(-1)![0]), Y(0));
         g.closePath();
         g.fill();
-        labels.push({ text: `Area = ${shown(extra.shade.area, page.digits)}`, colour: FN });
+        drawn = true;
       }
+      // Shade P value names its area as the test's P value; Shade Under Function shows the area it worked out.
+      if (drawn) labels.push({ text: extra.shade.label ?? `Area = ${shown(extra.shade.area, page.digits)}`, colour: FN });
     }
     extra.fns.forEach((f, i) => {
       g.strokeStyle = FN;
@@ -917,14 +1057,15 @@ export function DataStatsApp({
 
     screen();
     g.textAlign = "right";
-    labels.forEach((l, i) => {
+    // Hide Text: the lines and shading stay, what they say doesn't (a class can guess the equation first).
+    (page.hideText ? [] : labels).forEach((l, i) => {
       g.fillStyle = l.colour;
       g.fillText(l.text, size.w - fs * 0.5, fs * (1.3 + i * 1.25));
     });
     drawTrace();
     drawTexts();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onSay only reports; it needn't redraw
-  }, [size, w, page, plot, counts, cats, badSummary, both, values, xs, ys, pts, one, reg, extra, against, resid, residualPlot, vertical, bands, edges, curves, expanded, nums, raw.split, summary, fs]);
+  }, [size, w, page, plot, counts, cats, badSummary, both, values, xs, ys, pts, one, reg, extra, against, resid, residualPlot, vertical, bands, edges, curves, expanded, nums, raw.split, summary, fs, picture]);
 
   // A trace that's ended starts its readout afresh next time.
   useEffect(() => {
@@ -945,11 +1086,9 @@ export function DataStatsApp({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => onAxis(axis)}
         aria-label={title ? `${axis}-axis: ${title}; add a ${axis} variable` : name ? `${axis} variable ${name}; change` : `Add ${axis} variable`}
-        className={
-          axis === "x"
+        className={`${axis === "x"
             ? "flex h-[7cqw] w-full items-center justify-center bg-[#dcdcdc] text-[3.6cqw] text-casLabel"
-            : "flex h-full w-[7cqw] items-center justify-center bg-[#dcdcdc] text-[3.6cqw] text-casLabel"
-        }
+            : "flex h-full w-[7cqw] items-center justify-center bg-[#dcdcdc] text-[3.6cqw] text-casLabel"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none`}
       >
         <span className={axis === "y" ? "-rotate-90 whitespace-nowrap" : ""}>
           {name ? (
@@ -963,6 +1102,59 @@ export function DataStatsApp({
       </button>
     );
   };
+
+  /** The nearest point within reach of a place on the canvas. */
+  const pointAt = (px: number, py: number): Mark | null => {
+    let best: Mark | null = null;
+    let bestD = Infinity;
+    for (const m of marks.current) {
+      const d = Math.hypot(m.sx - px, m.sy - py);
+      if (d <= Math.max(m.r * 2, 7) && d < bestD) [best, bestD] = [m, d];
+    }
+    return best;
+  };
+  /** Every point's place in its list, drawn as a dot or not. */
+  const allIndices = () => [...new Set([...marks.current.map((m) => m.index), ...ghosts.current.map((g) => g.index), ...hots.current.flatMap((h) => h.indices)])];
+  const select = (ids: number[]) => onPage((p) => ({ ...p, selected: toggleSelection(p.selected, ids, allIndices()), textSel: undefined }));
+  /** What hovering at a place shows: a point's value beside it, else a bar's or a box plot part's above it. */
+  const hoverAt = (px: number, py: number): { text: string; x: number; y: number; centre: boolean } | null => {
+    const m = pointAt(px, py);
+    if (m) return { text: m.tip, x: m.sx + m.r + 2, y: m.sy - m.r, centre: false };
+    const h = hots.current.find((t) => px >= t.x0 && px <= t.x1 && py >= t.y0 && py <= t.y1);
+    return h ? { text: h.tip, x: h.at[0], y: h.at[1], centre: true } : null;
+  };
+  /** Where a corner of a dragged box is on the axes: x alone for one list, (x, y) for two. */
+  const cornerText = (px: number, py: number): string => {
+    if (!w || !size.w) return "";
+    const f = (v: number) => v.toFixed(3);
+    const dataH = residualPlot ? size.h * (2 / 3) : size.h;
+    if (vertical) {
+      const x = w.xmin + ((size.h - py) / size.h) * (w.xmax - w.xmin);
+      return one ? f(x) : `(${f(w.ymin + ((size.w - px) / size.w) * (w.ymax - w.ymin))}, ${f(x)})`;
+    }
+    const x = w.xmin + (px / size.w) * (w.xmax - w.xmin);
+    return one ? f(x) : `(${f(x)}, ${f(w.ymax - (py / dataH) * (w.ymax - w.ymin))})`;
+  };
+
+  /**
+   * A place on the canvas as values: along the plotted list, and up the other
+   * one (two lists), undoing the turn of a plot up the y-axis.
+   */
+  const valuesAt = (px: number, py: number) => {
+    const [lw, lh] = vertical ? [size.h, size.w] : [size.w, size.h];
+    const [lx, ly] = vertical ? [lw - py, lh - px] : [px, py];
+    const high = residualPlot ? lh * (2 / 3) : lh;
+    return { along: w!.xmin + (lx / lw) * (w!.xmax - w!.xmin), up: w!.ymax - (ly / high) * (w!.ymax - w!.ymin) };
+  };
+  /** A dragged value as the handheld stores it: to three decimals. */
+  const three = (v: number) => Number(v.toFixed(3));
+  // Which way a point can be dragged: along a numeric list plotted as dots (not counted from a summary list), and
+  // up a numeric list against it in a scatter or XY line plot.
+  const alongOk = Boolean(onData && !summary && !cats && (plot === "dot" || plot === "scatter" || plot === "xyline"));
+  const upOk = Boolean(onData && two && otherV && !otherV.cats && (plot === "scatter" || plot === "xyline"));
+  /** The x and y lists' names, by which way the plot runs. */
+  const alongKey = vertical ? "y" : "x";
+  const upKey = vertical ? "x" : "y";
 
   const summaryNote = summary ? `, summary list ${summary}` : "";
   const ariaLabel = `Data and statistics: ${PLOT_NAMES[plot]}${main ? ` of ${main === "y" ? page.y : page.x}` : ""}${two ? ` against ${main === "y" ? page.x : page.y}` : ""}${summaryNote}${
@@ -992,8 +1184,15 @@ export function DataStatsApp({
                 e.currentTarget.setPointerCapture(e.pointerId);
                 return;
               }
-              // Then the movable line.
-              if (page.movable && w && !vertical) {
+              // Then the movable line: a vertical one slides along x.
+              if (page.movable?.vx !== undefined && w) {
+                const p = toWorld(e);
+                if (Math.abs(p.x - page.movable.vx) <= (w.xmax - w.xmin) * 0.04) {
+                  drag.current = { mode: "vslide", cx: 0 };
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  return;
+                }
+              } else if (page.movable && w && !vertical) {
                 const p = toWorld(e);
                 const { m, b } = page.movable;
                 if (Math.abs(m * p.x + b - p.y) <= (w.ymax - w.ymin) * 0.08) {
@@ -1003,20 +1202,41 @@ export function DataStatsApp({
                   return;
                 }
               }
-              // Then a point: clicking one selects it; clicking nothing lets go.
-              let best: Mark | null = null;
-              let bestD = Infinity;
-              for (const m of marks.current) {
-                const d = Math.hypot(m.sx - px, m.sy - py);
-                if (d <= Math.max(m.r * 2, 7) && d < bestD) [best, bestD] = [m, d];
+              // Then a point or a bar: a click adds it to what's selected, or lets it go if it's selected
+              // already. On nothing, a drag draws a box round points, and a click lets everything go.
+              // A point: a click selects it, a drag moves it, changing the data, as on the handheld.
+              const hit = pointAt(px, py);
+              if (hit && w && (alongOk || upOk)) {
+                drag.current = { mode: "point", index: hit.index, x0: px, y0: py, moved: false, along: alongOk, up: upOk };
+                e.currentTarget.setPointerCapture(e.pointerId);
+                return;
               }
-              const hit = best;
-              if (hit) onPage((p) => ({ ...p, selected: [hit.index], textSel: undefined }));
-              else if (page.selected || page.textSel !== undefined) onPage((p) => ({ ...p, selected: undefined, textSel: undefined }));
+              if (hit) return select([hit.index]);
+              const bar = hots.current.find((h) => h.bar && px >= h.x0 && px <= h.x1 && py >= h.y0 && py <= h.y1);
+              if (bar) return bar.indices.length ? select(bar.indices) : undefined;
+              drag.current = { mode: "box", x0: px, y0: py };
+              e.currentTarget.setPointerCapture(e.pointerId);
             }}
+            onPointerLeave={() => setHover(null)}
             onPointerMove={(e) => {
               const d = drag.current;
-              if (!d) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              const [px, py] = [e.clientX - r.left, e.clientY - r.top];
+              if (!d) return setHover(hoverAt(px, py));
+              if (d.mode === "box") return setLasso({ x0: d.x0, y0: d.y0, x1: px, y1: py });
+              if (d.mode === "point") {
+                if (Math.abs(px - d.x0) + Math.abs(py - d.y0) > 3) d.moved = true;
+                if (!d.moved || !w) return;
+                const v = valuesAt(px, py);
+                const next: { index: number; x?: number; y?: number } = { index: d.index };
+                if (d.along) next[alongKey] = three(v.along);
+                if (d.up) next[upKey] = three(v.up);
+                setNudge(next);
+                // Where it is, beside it: (x, y) for two lists, as the handheld shows it while dragging.
+                const at = (key: "x" | "y") => (next[key] ?? (key === "x" ? xv : yv)?.nums[d.index] ?? NaN).toFixed(3);
+                setHover({ text: d.up ? `(${at("x")}, ${at("y")})` : at(alongKey), x: px + fs * 0.6, y: py - fs * 0.3, centre: false });
+                return;
+              }
               if (d.mode === "text") {
                 const r = e.currentTarget.getBoundingClientRect();
                 const x = Math.min(0.95, Math.max(0, (e.clientX - r.left) / r.width - d.dx));
@@ -1026,6 +1246,7 @@ export function DataStatsApp({
               }
               if (!page.movable || !w) return;
               const p = toWorld(e);
+              if (d.mode === "vslide") return onPage((q) => (q.movable ? { ...q, movable: { ...q.movable, vx: Number(p.x.toPrecision(6)) } } : q));
               const { m, b, lock } = page.movable;
               const set = (m2: number, b2: number) => onPage((q) => (q.movable ? { ...q, movable: { ...q.movable, m: m2, b: b2 } } : q));
               if (lock) set(p.x ? p.y / p.x : m, 0);
@@ -1037,10 +1258,72 @@ export function DataStatsApp({
                 set(m2, cy - m2 * d.cx);
               }
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
+              const d = drag.current;
               drag.current = null;
+              if (d?.mode === "point") {
+                if (!d.moved || !nudge) return select([d.index]);
+                const changes = (["x", "y"] as const).flatMap((key) => {
+                  const name = key === "x" ? page.x : page.y;
+                  const value = nudge[key];
+                  return name && value !== undefined ? [{ name, index: d.index, value }] : [];
+                });
+                onData?.(changes);
+                // The point moved stays selected, as on the handheld.
+                onPage((p) => ({ ...p, selected: p.selected === "all" || p.selected?.includes(d.index) ? p.selected : [d.index], textSel: undefined }));
+                // Should the lists not change (a formula's values), the point goes back.
+                const mine = nudge;
+                setTimeout(() => setNudge((n) => (n === mine ? null : n)), 3000);
+                return;
+              }
+              if (d?.mode !== "box") return;
+              setLasso(null);
+              const r = e.currentTarget.getBoundingClientRect();
+              const [px, py] = [e.clientX - r.left, e.clientY - r.top];
+              if (Math.abs(px - d.x0) + Math.abs(py - d.y0) <= 4) {
+                if (page.selected || page.textSel !== undefined) onPage((p) => ({ ...p, selected: undefined, textSel: undefined }));
+                return;
+              }
+              const [x0, x1] = [Math.min(d.x0, px), Math.max(d.x0, px)];
+              const [y0, y1] = [Math.min(d.y0, py), Math.max(d.y0, py)];
+              const ids = [...marks.current, ...ghosts.current].filter((m) => m.sx >= x0 && m.sx <= x1 && m.sy >= y0 && m.sy <= y1).map((m) => m.index);
+              if (ids.length) onPage((p) => ({ ...p, selected: toggleSelection(p.selected, ids, allIndices(), true), textSel: undefined }));
             }}
+            style={{ cursor: hover ? "pointer" : "default" }}
           />
+          {/* What the pointer is over, as the handheld labels it: a point's value or coordinates beside it, a bar's or a box plot part's above it. */}
+          {hover && !lasso && (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute whitespace-nowrap font-casmath text-casInk"
+              style={{ left: hover.x, top: hover.y, fontSize: fs, transform: hover.centre ? "translate(-50%, -100%)" : "translate(0, -100%)" }}
+            >
+              {hover.text}
+            </div>
+          )}
+          {/* A box dragged round points: dashed, with where its sides are on the axes at two corners. */}
+          {lasso && (
+            <>
+              <div
+                aria-hidden
+                className="pointer-events-none absolute border border-dashed border-casInk"
+                style={{ left: Math.min(lasso.x0, lasso.x1), top: Math.min(lasso.y0, lasso.y1), width: Math.abs(lasso.x1 - lasso.x0), height: Math.abs(lasso.y1 - lasso.y0) }}
+              />
+              {[
+                [lasso.x0, lasso.y0],
+                [lasso.x1, lasso.y1],
+              ].map(([x, y], k) => (
+                <div
+                  key={k}
+                  aria-hidden
+                  className="pointer-events-none absolute whitespace-nowrap font-casmath text-casInk"
+                  style={{ left: x! + 3, top: y!, fontSize: fs * 0.9, transform: "translate(0, -100%)" }}
+                >
+                  {cornerText(x!, y!)}
+                </div>
+              ))}
+            </>
+          )}
           {/* Insert Slider: the Graphs page's sliders, for variables in a plotted function or value. */}
           {(page.sliders ?? []).map((sl, k) => (
             <SliderView

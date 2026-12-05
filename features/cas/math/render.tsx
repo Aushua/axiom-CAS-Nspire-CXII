@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
-import { createContext, useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { cn } from "@/shared/lib/utils";
 import { BUILTINS } from "./builtins";
 import { slotsOf, getSlot, type Cursor, type Step } from "./cursor";
+import { rowToMathML } from "./latex";
 import type { Node, Row } from "./tree";
 
 /**
@@ -22,6 +23,7 @@ export function MathView({
   onSelect,
   onClick,
   onDoubleClick,
+  speak,
 }: {
   row: Row;
   cursor?: Cursor;
@@ -34,8 +36,12 @@ export function MathView({
   onSelect?: (from: Cursor, to: Cursor) => void;
   onClick?: () => void;
   onDoubleClick?: () => void;
+  /** Give screen readers the maths as MathML (fractions, powers, roots read as such) instead of the drawn glyphs. */
+  speak?: boolean;
 }) {
   const box = useRef<HTMLSpanElement>(null);
+  const mathml = useMemo(() => (speak ? rowToMathML(row) : null), [speak, row]);
+  const drawn = <RowView row={row} path={[]} cursor={cursor} top pick={Boolean(onPick)} />;
   return (
     <span
       ref={box}
@@ -62,7 +68,16 @@ export function MathView({
       onDoubleClick={onDoubleClick}
     >
       <Selected.Provider value={selection ?? null}>
-        <RowView row={row} path={[]} cursor={cursor} top pick={Boolean(onPick)} />
+        {mathml ? (
+          <>
+            <span aria-hidden className="contents">
+              {drawn}
+            </span>
+            <span className="sr-only" dangerouslySetInnerHTML={{ __html: mathml }} />
+          </>
+        ) : (
+          drawn
+        )}
       </Selected.Provider>
     </span>
   );
@@ -351,12 +366,13 @@ function Grouped({ open, children }: { open: string; children: ReactNode }) {
 
 /**
  * The integral sign: the maths font's own ∫, stretched to the height it
- * needs. The view box is the glyph's ink box in STIX Two Text at 100px
- * (measured in the browser), so the sign fills the box top to bottom.
+ * needs. The view box holds the glyph's ink box in both Libertinus Math and
+ * STIX Two Math at 100px (measured from the fonts), so whichever face is
+ * picked the sign fills the box and is never clipped.
  */
 function IntegralSign() {
   return (
-    <svg aria-hidden viewBox="0 -95.4 28.7 106.7" preserveAspectRatio="none" className="w-[0.4em] shrink-0 self-stretch">
+    <svg aria-hidden viewBox="1 -31 66 114" preserveAspectRatio="none" className="w-[0.4em] shrink-0 self-stretch">
       <text x="0" y="0" fontSize="100" fill="currentColor" className="font-casmath">
         ∫
       </text>

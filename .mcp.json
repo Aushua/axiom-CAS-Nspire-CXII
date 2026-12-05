@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "e2e": {
+      "command": "npx",
+      "args": [
+        "e2e",
+        "mcp"
+      ]
+    },
+    "unslop": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "unslop-mcp",
+        "--mcp"
+      ]
+    }
+  }
+}

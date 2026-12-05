@@ -1,0 +1,152 @@
+# Axiom changelog
+
+<!--
+  What's new reads this file from main (features/cas/screen/changelog.ts), so a
+  release's notes are right as soon as it's tagged. The newest release goes first.
+
+  - A release is one `## ` heading:  ## [v0.4.0](compare link) — 2026-12-01
+    The version is linked to the changes since the release before it; the date
+    after the dash is the day it shipped.
+  - "Uncommitted" is the next release's notes: what changed, where it lives (menu
+    path, key, file or app) and what it replaced, technical rather than
+    promotional. A dev build's What's new opens on them; a release build never
+    shows them, and a release rewrites them for the student.
+  - The first image in a release, alone on its line, is the hero above its title.
+    A relative path (assets/changelog/0.4.0.png) is read from the repo on main.
+  - Everything else is ordinary GitHub markdown: headings, lists, tables, code,
+    quotes, task lists, pictures.
+  - An add-on is an ordinary markdown link to `#addon:<id>` — `[Lessons](#addon:lessons)`
+    draws its name with a preview on hover, and either the name or the preview
+    opens its listing in Add-ons.
+  - Something live is one line of its own (features/cas/screen/changelog-embeds.tsx):
+      :::keys Ctrl+Shift+↓      the keys as keycaps
+      :::release v0.3.0         turns to that release's notes
+      :::file src/main.tsx      a file in the repo on main, opened on GitHub
+    Outside a list (an embed ends the list it interrupts). A `- [x] …` task line
+    is drawn with beUI's checkbox and reads as a record, not a to-do.
+-->
+
+## Uncommitted
+
+## [v0.4.0](https://github.com/notnooob/axiom/compare/v0.3.0...v0.4.0) — 2026-12-05
+
+![Axiom 0.4: Analyze Graph marking a maximum, a zero and a minimum; the command palette; nine themes; the Add-ons store; sharing a document as a link; endless practice; and a TI-Nspire on a cable, round the words Axiom 0.4](assets/changelog/0.4.0.png)
+
+We're excited to bring you Axiom 0.4, our biggest update yet. Axiom now talks to a real TI-Nspire over a USB cable, its menus match the handheld's in every app, a whole document fits in one link, and an add-on store lets you choose the extras you want. Here's what's new.
+
+### Your handheld, on a cable
+
+- **Open and save on the handheld:** Plug a TI-Nspire CX II into your computer and open **Handheld** in the header (in Chrome or Edge). You'll see its folders and files and how full it is. **Open** brings a document into Axiom, and **Save** writes it back to the handheld.
+- **Send files across:** Send the document you have open, or files from your computer, to the handheld. You can also rename, copy and delete files and make folders, all from the keyboard if you like.
+- [Handheld Extended](#addon:handheld-extended): It goes further, with the handheld's own screen live, so you can save it, record it or put it on a projector. It also drags files across, keeps documents in step on both sides, and backs up the whole handheld as one zip.
+
+### Even closer to the handheld
+
+- **Menus like the handheld's:** Every app's menus now match the handheld's, and each app has a context menu (ctrl then menu), so the keys you learn here work on the real thing.
+- **Program Editor:** write TI-Basic functions and programs on a page beside your work, then check, store and run them. They travel in `.tns` files too.
+- **Answers in the handheld's own forms:** `domain()` is new, `solve()` understands more of the handheld's forms, and exact answers are written the way the handheld writes them.
+- **Graphs:** drag a line, parabola or sine wave to reshape it, and watch its function rewrite as you go. Hovering a graph names it.
+- **Data & Statistics:** It has the handheld's pointer. Hover to read a point, click to select points, and drag a point to change the data behind it. You can also put a picture behind a plot (**doc ▸ Insert ▸ Image…**) and hide the page's text.
+- **Lists & Spreadsheet:** select a block of cells with Shift and the arrows, then copy, cut, paste or empty it in one go. Columns can be moved and resized, formulas take ranges such as `a1:b3`, and statistics run straight from the sheet, recalculating as the data changes.
+- **Notes:** Format text in fonts, sizes and colours, places sliders in the text, and gives maths boxes the handheld's options.
+- **Geometry:** It names the object under the pointer, as the handheld does.
+- **Python:** The `ti_image` module is here.
+- **Press-to-Test:** Home ▸ Settings ▸ Press-to-Test… locks the calculator for a test. It keeps a separate set of documents and switches off the commands you choose and every add-on. Ending it brings your own documents back.
+- **Touchpad and menus:** The touchpad's click works a dialog's checkboxes, lists and buttons. Long menus and dialogs show the handheld's scroll marks.
+
+### Share and save
+
+- **A document in a link:** **Share**, under the screen, puts a whole document in a link. The document travels inside the link itself, so nothing is uploaded anywhere. You can copy the link, send it from your device's share sheet or by email, or show it as a QR code.
+- **Axiom files and backups:** Save a document as an **Axiom file**, which keeps everything, or as a `.tns` file. **My Documents ▸ Back Up Everything** saves all your documents in one zip.
+- **More of your `.tns` files:** Files with Graphs & Geometry pages now open as Graphs and Geometry pages. If something on a page can't be brought across, Axiom tells you how many objects were left out. Larger documents open and save correctly too.
+- **The installed app:** Axiom opens `.tns` and `.py` files from your computer and takes them from the share sheet on a phone. **Save** writes back to the file you opened.
+- **LaTeX and MathML:** **doc ▸ Edit ▸ Copy as LaTeX** and **Copy as MathML** copy your maths for documents and websites. LaTeX pasted into the calculator turns back into maths.
+
+### Add-ons
+
+The new **Add-ons** store (the puzzle in the header) holds everything the handheld doesn't do. An add-on downloads only when you install it, then works offline. Each one says in plain words what it's allowed to do, and removing one can tidy away what it kept.
+
+- [Practice](#addon:practice): endless derivative, antiderivative, equation, expanding and fraction questions, marked by the calculator itself, with hints and streaks.
+- [Key Coach](#addon:keycoach): names a command and you find it in the real Calculator menu. Cards come back by spaced repetition until you know where everything lives.
+- [Formula Sheets](#addon:formulas): six reference sheets, from algebra to finance. Insert any formula straight into the entry line.
+- [Lessons](#addon:lessons): record the keys you press, tidy them into steps, and share a link that plays them back key by key.
+- [Teacher Kit](#addon:teacher): write a quiz, print it or send it as a link. Students answer in a bar beside the calculator. Their answer codes mark choices and maths answers for you, and leave written answers and working for you to read.
+- [Worksheet Export](#addon:worksheet): turn a document into a printable handout, or into Markdown, LaTeX or a Jupyter notebook.
+- [Presenter](#addon:presenter): the calculator full screen for a class, with keycaps, a laser pointer and a connected handheld's screen.
+- [Snapshot](#addon:snapshot): the screen as a tidy card for a slide or a chat.
+- [Read Aloud](#addon:read-aloud): hear the entry line, the history or a Notes page, with the maths read as words.
+- [Assistant](#addon:ai): the AI tutor is now an add-on. Its replies cite the calculator entries they came from (click one to see it ringed on the page), it names the documents it makes, and each chat is titled by its topic.
+- **Packs:** Commands, key combinations and forms from GitHub repos (Add-ons ▸ Packs, off until you switch it on), run in a sandbox that can only reach what each pack declares.
+
+### Make it yours
+
+- **Themes and maths faces:** Nine themes lay out the keypad, screen and controls in different ways, and four maths faces set the type: Libertinus, STIX Two, Source Serif and Literata. Pick both in Settings (the gear).
+- **Profiles:** **Profiles** in the header save your Document Settings with a theme and a maths face, so you can switch between subjects in one click.
+- **Command palette:** It opens on any screen and reaches every menu command, page, variable and setting. Give a command your own alias or shortcut, or hide it:
+
+:::keys Ctrl+Shift+K
+
+- **Sounds:** Keys, menus and dialogs now make soft sounds. You can turn them off, or change the volume, in Settings.
+
+### Also new
+
+- **What's new:** This window. The version next to Axiom opens it, and it opens once by itself after an update. Each release shows its features as cards with a row of sections to jump between, and its picture opens full size with zoom.
+- **Privacy:** A page at the foot of the window explains what Axiom does with your information. It opens on a map of where everything lives (what stays on your device, and the short list of what can ever leave it), then the full notice in numbered sections with a contents list that follows you as you read.
+- **A new loading screen:** On your first visit, Axiom's seven apps light up one by one in their own colours as the maths engine downloads, beside a progress bar. After that it starts straight from your device.
+
+### Fixed
+
+- The keypad's **ctrl** and **shift** click like every other key, only one is on at a time, and they light up when you hold them on your keyboard.
+- Dialog dropdowns no longer cut off their text, and long dialogs keep their fields clear of the scrollbar.
+- History no longer clips an italic last letter, and a cell's maths shrinks to fit instead of being cut off.
+- Graph labels keep clear of each other and the axes. Three page tabs keep clear of the title, and their arrows go to the previous and next page.
+- Shift+F10 opens the Calculator's context menu.
+- Lists & Spreadsheet keeps column A and the formula row in view after you scroll back.
+- A long document title keeps both its ends in view.
+
+### Under the hood
+
+- Every add-on is a chunk of its own under `features/cas/addons/<id>/`, listed apart from the core in `precache.json` (`scripts/precache.mjs`). The service worker keeps only the installed ones.
+- The interface moved from amicro to beUI components, and every control now has the same focus, hover, pressed and disabled states. Transitions respect reduced motion.
+- Share links are packed and deflated against a frozen dictionary (`files/share-dictionary.ts`), leaving out what a document holds twice.
+- The handheld link (`features/cas/link/`) is ported from libnspire and was checked on a real CX II. `?simcalc` puts a simulated calculator on the cable in development.
+- Packs run in QuickJS in a worker (`features/cas/addons/packs/`).
+- Code blocks load only the syntax highlighting they use.
+- `/privacy` (`src/privacy.tsx`) cuts `PRIVACY.md` at its `##` headings into numbered sections, with a sticky contents list on wide screens that marks the section in view (an IntersectionObserver), after an opening drawn in React: where everything is kept, what leaves and when, what is never collected and what you control.
+- The first visit's loading screen (`LoadingScreen` in `screen/dialogs.tsx`) lights the Home screen's app tiles (`HOME_APPS` in `files/home.tsx`) by the download's share, over a progress bar in Axiom's blue; the boot splash in `index.html` draws the same mark and name with an indeterminate bar.
+- What's new draws a section's list as cards (`cardsOf` in `features/cas/screen/changelog.ts`): an item's bold lead or add-on link is its title, and an add-on's card wears its store tile. Fixed is a compact list, Under the hood a fold, and the modal is wider and taller (`screen/changelog-panel.tsx`).
+- An end-to-end suite (`tests/*.e2e.ts`) drives the real app in Chromium.
+- The README was rewritten with real screenshots (`scripts/readme-shots.mjs`), and release heroes are made by `scripts/make-release-hero.mjs`. `package.json`'s `homepage` is now `https://useaxiom.app`.
+
+### Good to know
+
+- [x] Press-to-Test still switches every add-on and pack off
+- [x] My Documents survives the browser's clean-ups once you allow it (Settings ▸ Documents)
+- [x] Axiom is still not an exam device: in an exam, use your handheld
+
+> Packs are code written by other people. Axiom asks before Packs is switched on, a pack can only reach the calculator through the permissions its listing names, and Press-to-Test switches every pack off.
+
+---
+
+## [v0.3.0](https://github.com/notnooob/axiom/compare/v0.1.0...v0.3.0) — 2026-11-22
+
+Axiom 0.3 filled in most of the handheld's menus, and made Axiom something you can install.
+
+### Added
+
+- **Statistics:** the rest of the handheld's tests, intervals and regressions, including sinusoidal and logistic regressions with residuals. Lists & Spreadsheet gained the full Statistics menu.
+- **Calculator:** functions, programs and libraries, LU and QR decompositions, and the matrix dialog.
+- **Graphs:** polar curves, sequence plots, equation templates, bounded area, analyze conics, the Actions menu, zoom box, user and data zooms, trace all and trace step, 3D graphing, path plots, and the geometry tools on a graph.
+- **Data & Statistics:** dot, bar and pie charts, summary lists, sorting, labels, shading under a function, graph trace, variable bins, split categories, sliders and histogram scale.
+- **Lists & Spreadsheet:** the Insert and Table menus, the cell line with its arrows, and `name:=` formulas.
+- **Geometry:** hide and show, attributes, text, coordinates and equations, and the analytic window.
+- **The doc menu:** Edit, the page sorter, problems and page layout.
+- **Install as an app:** Use Axiom offline, with a QWERTY keypad layout and Handheld Setup options for the keypad, start-up and animations.
+- **Settings:** Document Settings can become the default for new documents. Dialog dropdowns open as lists, as on the handheld.
+
+### Fixed
+
+- A save that fails now says so instead of hanging.
+- `.tns` export keeps imported pages and functions.
+- After the engine restarts, commands wait until your definitions are back.
+- `log` typed with one argument is shown as log base 10.

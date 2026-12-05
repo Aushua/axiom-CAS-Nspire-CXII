@@ -13,6 +13,8 @@ export type Key =
   | { k: "text"; text: string }
   | { k: "template"; id: TemplateId }
   | { k: "enter" }
+  /** The touchpad's centre: acts on the focused control (a dialog's checkbox, list or button); elsewhere it is Enter. */
+  | { k: "click" }
   | { k: "approx" }
   | { k: "backspace" }
   | { k: "delete" }
@@ -25,6 +27,10 @@ export type Key =
   | { k: "tab" }
   | { k: "esc" }
   | { k: "menu" }
+  /** ctrl then menu: the context menu for what's selected, where the page has one. */
+  | { k: "ctxmenu" }
+  /** The var key: the problem's variables to pick from. */
+  | { k: "vars" }
   | { k: "doc" }
   | { k: "clear" }
   | { k: "insertPage" }
@@ -38,6 +44,9 @@ export type Key =
   | { k: "redo" }
   | { k: "selectLeft" }
   | { k: "selectRight" }
+  /** Shift ▲ ▼: a block of cells in Lists & Spreadsheet grows up or down, as shift ◀ ▶ grow it across. */
+  | { k: "selectUp" }
+  | { k: "selectDown" }
   | { k: "paste"; text: string }
   /** The handheld's home key (Ctrl+H), the scratchpad key, and ctrl+scratchpad: save (Ctrl+S). */
   | { k: "homeScreen" }
@@ -54,9 +63,10 @@ export function keyFromEvent(e: KeyboardEvent | ReactKeyboardEvent): Key | null 
       case "enter":
         return { k: "approx" };
       case "m":
-        return { k: "menu" };
+        return e.shiftKey ? { k: "ctxmenu" } : { k: "menu" };
       case "k":
-        return { k: "doc" };
+        // Ctrl+Shift+K is the command palette's (cas-app.tsx), not the doc menu's.
+        return e.shiftKey ? null : { k: "doc" };
       case "i":
         return { k: "insertPage" };
       case "tab":
@@ -101,9 +111,9 @@ export function keyFromEvent(e: KeyboardEvent | ReactKeyboardEvent): Key | null 
     case "ArrowRight":
       return e.shiftKey ? { k: "selectRight" } : { k: "right" };
     case "ArrowUp":
-      return { k: "up" };
+      return e.shiftKey ? { k: "selectUp" } : { k: "up" };
     case "ArrowDown":
-      return { k: "down" };
+      return e.shiftKey ? { k: "selectDown" } : { k: "down" };
     case "Home":
       return { k: "home" };
     case "End":
@@ -113,7 +123,10 @@ export function keyFromEvent(e: KeyboardEvent | ReactKeyboardEvent): Key | null 
     case "Escape":
       return { k: "esc" };
     case "ContextMenu":
-      return { k: "menu" };
+      return { k: "ctxmenu" };
+    // Shift+F10: the context menu key on keyboards without one. Chromium keeps Ctrl+Shift+M for its profile menu.
+    case "F10":
+      if (e.shiftKey) return { k: "ctxmenu" };
   }
   if (e.key.length === 1 && !e.altKey) return { k: "char", c: e.key };
   return null;

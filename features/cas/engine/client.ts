@@ -9,6 +9,8 @@ import { userName } from "./translate";
  * and replays every definition made so far, so variables survive.
  */
 export type EngineStatus = "loading" | "ready" | "busy" | "failed";
+/** Bytes of Giac downloaded so far, for the loading screen. */
+export type EngineProgress = { loaded: number; total: number };
 
 const TIMEOUT_MS = 20000;
 
@@ -26,6 +28,7 @@ export class CasEngine {
   private definitions: string[] = [];
   private settings: Settings;
   private listeners = new Set<(s: EngineStatus) => void>();
+  private progressListeners = new Set<(p: EngineProgress) => void>();
   status: EngineStatus = "loading";
   /** Why the worker stopped, when it did: shown with "didn't load". */
   lastError = "";
@@ -41,6 +44,11 @@ export class CasEngine {
     return () => this.listeners.delete(fn);
   }
 
+  onProgress(fn: (p: EngineProgress) => void): () => void {
+    this.progressListeners.add(fn);
+    return () => this.progressListeners.delete(fn);
+  }
+
   private setStatus(s: EngineStatus) {
     this.status = s;
     for (const fn of this.listeners) fn(s);
@@ -53,7 +61,11 @@ export class CasEngine {
     this.worker = worker;
     const loaded = new Promise<void>((resolve, reject) => {
       worker.onmessage = (e: MessageEvent) => {
-        const d = e.data as { type?: string; id?: number; out?: string; error?: string };
+        const d = e.data as { type?: string; id?: number; out?: string; error?: string; loaded?: number; total?: number };
+        if (d.type === "progress") {
+          for (const fn of this.progressListeners) fn({ loaded: d.loaded!, total: d.total! });
+          return;
+        }
         if (d.type === "ready") {
           resolve();
           return;
@@ -161,7 +173,7 @@ export class CasEngine {
 
   /** Remember a definition so a restart can replay it. */
   remember(cmd: string) {
-    this.definitions.push(cmd);
+    this.definitions = addDefinition(this.definitions, cmd);
   }
 
   /** Definitions so far, for saving; restore() replays a saved list. */
@@ -194,6 +206,27 @@ export class CasEngine {
   }
 }
 
+/** name:=a value with no names in it (a number, a list of numbers): nothing it says depends on anything else. */
+const LITERAL_DEF = /^([A-Za-z]\w*)\s*:=\s*[\d\s.,[\]+\-*/^()]*$/;
+
+/**
+ * A definition added to the list to replay, dropping an earlier one it makes
+ * pointless: a Lists column stores its list again on every cell typed, which
+ * would otherwise pile up in every saved document and share link. Only a
+ * literal value replaces, and only past other literal values, so nothing
+ * replayed in between could have read the dropped one.
+ */
+export function addDefinition(defs: string[], cmd: string): string[] {
+  const name = LITERAL_DEF.exec(cmd.trim())?.[1];
+  if (!name) return [...defs, cmd];
+  for (let j = defs.length - 1; j >= 0; j--) {
+    const d = defs[j]!.trim();
+    if (new RegExp(`^${name}\\s*(\\([^)]*\\))?\\s*:=`).test(d)) return [...defs.slice(0, j), ...defs.slice(j + 1), cmd];
+    if (!LITERAL_DEF.test(d)) break;
+  }
+  return [...defs, cmd];
+}
+
 /**
  * The names a list of definitions leaves defined, in order: f(x):=… and
  * a:=… add a name, purge(…) (DelVar, Clear a–z) removes it. Engine-internal
@@ -209,7 +242,9 @@ export function definedNames(defs: string[]): Set<string> {
       continue;
     }
     const m = /^([A-Za-z]\w*)\s*(?:\([^)]*\))?\s*:=/.exec(d);
-    if (m && !m[1]!.endsWith("_")) out.add(userName(m[1]!));
+    // Names ending _ are the engine's own (g12f1_), but only once a reserved name the student used (len → len_) is given back.
+    const name = m ? userName(m[1]!) : "";
+    if (name && !name.endsWith("_")) out.add(name);
   }
   return out;
 }

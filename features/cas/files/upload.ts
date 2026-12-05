@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { unzipSync } from "fflate";
-import { join, put, type FileRecord } from "./store";
+import { strFromU8, unzipSync } from "fflate";
+import { axiomName, readAxiom } from "./share";
+import { join, nameOf, parentOf, put, type FileRecord } from "./store";
 
 /**
  * Where each member of an uploaded zip goes: macOS's __MACOSX and .DS_Store
@@ -34,4 +35,14 @@ export async function addFiles(folder: string, files: File[]): Promise<number> {
   return added;
 }
 
-const record = (path: string, bytes: Uint8Array): FileRecord => ({ path, type: "file", bytes, size: bytes.length, modified: Date.now() });
+/**
+ * A file's record. An .axiom file (a share or a backup, files/share.ts) is a
+ * document already in Axiom's own form, so it's kept as one, under its .tns
+ * name; one that can't be read is refused rather than kept as a broken file.
+ */
+export function record(path: string, bytes: Uint8Array): FileRecord {
+  if (!/\.axiom$/i.test(path)) return { path, type: "file", bytes, size: bytes.length, modified: Date.now() };
+  const doc = readAxiom(strFromU8(bytes));
+  if (!doc) throw new Error(`${nameOf(path)} isn't an Axiom document`);
+  return { path: join(parentOf(path), axiomName(nameOf(path))), type: "file", doc, size: bytes.length, modified: Date.now() };
+}

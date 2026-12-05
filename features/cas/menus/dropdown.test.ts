@@ -68,6 +68,25 @@ describe("a wizard's dropdown", () => {
     expect(wizardKeyPress(r.state!, { k: "enter" }).done).toBe("setup:Large:Yes:");
   });
 
+  it("click acts on the focused control and reaches OK and Cancel", () => {
+    const click: Key = { k: "click" };
+    // On a dropdown it opens the list, and in the list it picks; it never presses OK.
+    const open = wizardKeyPress(w0, click);
+    expect(open.done).toBeUndefined();
+    expect(open.state?.list).toEqual({ field: 0, sel: 1 });
+    expect(press(open.state!, click).values[0]).toBe("Medium");
+    // On a checkbox it toggles.
+    expect(press(w0, { k: "down" }, click).values[1]).toBe("No");
+    // ▼ past the last field lands on OK, then Cancel, then wraps.
+    const ok = press(w0, { k: "down" }, { k: "down" }, { k: "down" });
+    expect(ok.focus).toBe(3);
+    expect(wizardKeyPress(ok, click).done).toBe("setup:Medium:Yes:");
+    const cancel = press(ok, { k: "right" });
+    expect(cancel.focus).toBe(4);
+    expect(wizardKeyPress(cancel, { k: "enter" })).toEqual({ state: null, button: undefined });
+    expect(press(cancel, { k: "down" }).focus).toBe(0);
+  });
+
   it("Esc closes the list, not the dialog", () => {
     const r = wizardKeyPress(press(w0, { k: "right" }, { k: "down" }), { k: "esc" });
     expect(r.state?.list).toBeNull();

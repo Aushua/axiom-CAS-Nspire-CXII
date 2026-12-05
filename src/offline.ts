@@ -3,17 +3,21 @@
  * Registers public/sw.js (production builds only; the dev server sends the
  * isolation headers itself) and tells the student what it's doing: once
  * everything is kept for offline use, and when a new version is ready.
+ * The cache holds the core and the installed add-ons (cacheAddons).
  */
-import { toast } from "sonner";
+import { toast } from "@/features/cas/toast";
 
 const RELOADED = "axiom-isolation-reload";
 
-export function registerOffline() {
+/** installed: the add-ons whose files the cache should hold too (addons/registry.ts). */
+export function registerOffline(installed: () => string[]) {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
   const sw = navigator.serviceWorker;
   const firstVisit = !sw.controller;
 
-  sw.addEventListener("message", (e: MessageEvent<{ type: string; added?: number; error?: string }>) => {
+  sw.addEventListener("message", (e: MessageEvent<{ type: string; added?: number; error?: string; reason?: string }>) => {
+    // An add-on's own fill (cacheAddons) reports through its caller.
+    if (e.data?.reason) return;
     if (e.data?.type === "cached" && e.data.added) toast.success("Axiom is ready to use offline.");
     if (e.data?.type === "cache-failed") console.warn("Offline cache incomplete:", e.data.error);
   });
@@ -52,7 +56,33 @@ export function registerOffline() {
     });
     // Fill (or finish filling) the cache; quick when it's already full. Not
     // from a first-visit page about to reload for isolation: the reloaded one asks.
-    if (!firstVisit || crossOriginIsolated) sw.ready.then((r) => r.active?.postMessage("precache"));
+    if (!firstVisit || crossOriginIsolated) sw.ready.then((r) => r.active?.postMessage({ type: "precache", addons: installed() }));
     void navigator.storage?.persist?.();
   }, (err) => console.warn("Service worker not registered:", err));
+}
+
+/**
+ * The cache made to hold the core and exactly these add-ons (their files
+ * fetched, a removed one's deleted). reason: the add-on that changed, so the
+ * reply is matched to this call. At once when no service worker runs the page.
+ */
+export function cacheAddons(addons: string[], reason: string, progress?: (part: number) => void): Promise<void> {
+  if (!import.meta.env.PROD || !("serviceWorker" in navigator) || !navigator.serviceWorker.controller) return Promise.resolve();
+  const sw = navigator.serviceWorker;
+  return sw.ready.then(
+    (r) =>
+      new Promise<void>((resolve, reject) => {
+        if (!r.active) return resolve();
+        const on = (e: MessageEvent<{ type: string; error?: string; reason?: string; done?: number; total?: number }>) => {
+          if (e.data?.reason !== reason) return;
+          if (e.data.type === "progress" && e.data.total) progress?.(e.data.done! / e.data.total);
+          if (e.data.type !== "cached" && e.data.type !== "cache-failed") return;
+          sw.removeEventListener("message", on);
+          if (e.data.type === "cached") resolve();
+          else reject(new Error(e.data.error));
+        };
+        sw.addEventListener("message", on);
+        r.active.postMessage({ type: "precache", addons, reason });
+      }),
+  );
 }

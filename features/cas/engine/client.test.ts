@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The engine handle's restart and replay, against a stand-in worker (no Giac).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CasEngine } from "./client";
+import { addDefinition, CasEngine, definedNames } from "./client";
 import { DEFAULT_SETTINGS } from "./evaluate";
 
 /** A worker that answers each command with itself, and fails on any containing "bad". */
@@ -62,5 +62,25 @@ describe("CasEngine", () => {
     const w = FakeWorker.all.at(-1)!;
     expect(w.received.slice(-3)).toEqual(["a:=1", "c:=3", "a+c"]);
     expect(FakeWorker.all.length).toBe(3); // the first, the restart, and one more without the bad definition
+  });
+});
+
+describe("definedNames", () => {
+  it("gives back a variable whose name Giac reserves, and leaves out the engine's own", () => {
+    const names = definedNames(["len_:=5", "a:=1", "g12f1_(x):=x^2", "purge(a)"]);
+    expect([...names]).toEqual(["len"]);
+  });
+});
+
+describe("addDefinition", () => {
+  const add = (defs: string[]) => defs.reduce(addDefinition, [] as string[]);
+  it("drops a literal value a later literal value of the same name replaces", () => {
+    expect(add(["w:=[]", "w:=[1]", "sqrw:=[]", "w:=[1]", "sqrw:=[1]"])).toEqual(["w:=[1]", "sqrw:=[1]"]);
+    expect(add(["f(x):=x^2", "f:=3"])).toEqual(["f:=3"]);
+  });
+  it("keeps one that something replayed in between could have read", () => {
+    expect(add(["a:=5", "b:=a+1", "a:=7"])).toEqual(["a:=5", "b:=a+1", "a:=7"]);
+    expect(add(["a:=5", "a:=a+1"])).toEqual(["a:=5", "a:=a+1"]);
+    expect(add(["a:=5", "a:=g()"])).toEqual(["a:=5", "a:=g()"]);
   });
 });

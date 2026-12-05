@@ -58,6 +58,19 @@ export const CASES: Case[] = [
   A("left/right of an equation", "right(y=3x+2)", "3*x+2"),
   A("▶ln", "log(x)▶ln", /^ln\(x\)\/\(?ln\(10\)\)?$/),
   A("exact", "exact(0.25)", "1/4"),
+  // domain(), written out as the handheld does (checked in TI's software).
+  A("domain (every real)", "domain(9x^2+3,x)", "-∞<x<∞"),
+  A("domain (a root)", "domain(9+√(x),x)", "0≤x<∞"),
+  A("domain (a point left out)", "domain(1/x,x)", "x≠0"),
+  A("domain (two points left out)", "domain(1/(x^2-4),x)", "x≠-2 and x≠2"),
+  A("domain (two pieces)", "domain(√(x^2-4),x)", "-∞<x≤-2 or 2≤x<∞"),
+  A("domain (a point out of a piece)", "domain(ln(x)/(x-1),x)", "x≠1 and 0<x<∞"),
+  A("domain (an odd root)", "domain(x^(1/3),x)", "-∞<x<∞"),
+  A("domain (no reals)", "domain(ln(x)+ln(-x),x)", "false"),
+  A("solve (exponential, one log each side)", "solve(10^x=20,x)", "x=ln(20)/(ln(10))"),
+  A("solve (with a condition joined by and)", "solve(x^2=4 and x>0,x)", "x=2"),
+  A("product order", "d(a*x^2+b*x,x)", "2*a*x+b"),
+  A("power of a product", "(2x)^3", "8*x^3"),
 
   // Calculus
   K("derivative", "d(x^3,x)", "3*x^2"),
@@ -89,6 +102,11 @@ export const CASES: Case[] = [
   K("nInt", "nInt(ℯ^(-x^2),x,0,1)", /^0\.7468/),
   K("nfMin", "nfMin(x^2-4x,x)", /^2(\.0*)?$/),
   K("nfMax", "nfMax(-x^2+6x,x)", /^3(\.0*)?$/),
+  K("derivative of tan", "d(tan(x),x)", "1/(cos(x))^2"),
+  K("derivative of ln(cos)", "d(ln(cos(x)),x)", "-tan(x)"),
+  K("derivative, ℯ taken out", "d(x^3*ℯ^(2x),x)", "(2*x^3+3*x^2)*ℯ^(2*x)"),
+  K("integral of a root", "∫(√(x),x)", "2*x^(3/2)/3"),
+  K("fMin at 1/ℯ", "fMin(x*ln(x),x)", "x=ℯ^(-1)"),
 
   // Number
   N("factor (integer)", "factor(360)", "2^3*3^2*5"),
@@ -114,6 +132,10 @@ export const CASES: Case[] = [
   N("exact surds", "√(8)", "2*√(2)"),
   N("powers of ℯ", "ln(ℯ^3)", "3"),
   N("log base", "log(8,2)", "3"),
+  N("log over log", "ln(8)/ln(2)", "3"),
+  N("ℯ to a log", "ℯ^(3ln(2))", "8"),
+  N("Float 6 below 1: six places", "normCdf(80,∞,70,5)", "0.02275"),
+  N("Float 6 below 10^−6: E form", "binomPdf(20,0.5,0)", "9.53674E-7"),
 
   // Trigonometry
   T("sin (radians)", "sin(π/6)", "1/2"),
@@ -124,6 +146,11 @@ export const CASES: Case[] = [
   T("tExpand", "tExpand(sin(2x))", "2*sin(x)*cos(x)"),
   T("tCollect", "tCollect(2*sin(x)*cos(x))", "sin(2*x)"),
   T("sinh", "sinh(0)", "0"),
+  T("sin(π/12), the handheld's form", "sin(π/12)", "(√(3)-1)*√(2)/4"),
+  T("tan(π/8), the handheld's form", "tan(π/8)", "(√(8)-2)/2"),
+  T("general solution of cos(x)=0", "solve(cos(x)=0,x)", /^x=\(2\*n\d+-1\)\*π\/2$/),
+  T("domain of tan", "domain(tan(x),x)", /^x≠\(2\*n\d+-1\)\*π\/2$/),
+  T("domain of √(sin(x))", "domain(√(sin(x)),x)", /^2\*n(\d+)\*π≤x≤2\*n\1\*π\+π$/),
   T("solve trig on an interval", "solve(2sin(x)=1,x)|0≤x≤2π", ["x=π/6 or x=5*π/6", "x=5*π/6 or x=π/6"]),
 
   // Complex
@@ -225,7 +252,7 @@ export const CASES: Case[] = [
   S("2-Sample z Test", "stat.z", /^-3\.3410/, { before: ["zTest_2Samp 2,3,10,30,12,40"] }),
   S("2-Sample t Interval (pooled)", "stat.sp", /^2\.6206/, { before: ["tInterval_2Samp 10,2,30,12,3,40,0.95,1"] }),
   S("2-Prop z Test", "stat.z", /^-1\.1685/, { before: ["zTest_2Prop 30,100,45,120"] }),
-  S("χ² GOF", "stat.pval", /^0\.006737/, { before: ["χ²GOF {10,20,30},{20,20,20},2"] }),
+  S("χ² GOF", "stat.pval", /^0\.006738$/, { before: ["χ²GOF {10,20,30},{20,20,20},2"] }),
   S("χ² 2-way", "stat.χ²", /^0\.79365/, { before: ["χ²2way [[10,20][30,40]]"] }),
   S("Linear Reg t Test", "stat.t", /^33\.321/, { before: ["LinRegtTest {1,2,3,4,5},{2.1,3.9,6.2,7.8,10.1}"] }),
   S("One-way ANOVA", "stat.F", /^20\.846/, { before: ["ANOVA {1,2,3},{4,5,6},{7,8,10}"] }),
@@ -234,6 +261,7 @@ export const CASES: Case[] = [
 
   // Finance
   F("tvmFV", "tvmFV(10,5,-1000,0,1,1)", /^1628\.89/),
+  F("tvmI (a very high rate)", "tvmI(60,-500,25000,0,12,12)", "60000."),
   F("tvmPmt", "tvmPmt(12,6,10000,0,12,12)", /^-860\.66/),
   F("tvmN", "tvmN(5,-1000,0,1276.28,1,1)", /^(5\.|4\.999)/),
   F("tvmI", "tvmI(10,-1000,0,2593.74,1,1)", /^(10\.|9\.999)/),

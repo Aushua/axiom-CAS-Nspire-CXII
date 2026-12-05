@@ -16,13 +16,16 @@ afterEach(() => store.clear());
 
 describe("parseSetup", () => {
   it("reads every field", () => {
-    expect(parseSetup("setup:Large:No:QWERTY:No:Last Document:Off")).toEqual({
+    expect(parseSetup("setup:Large:No:QWERTY:No:Last Document:Off:No")).toEqual({
       text: "Large",
       haptics: false,
       keypad: "QWERTY",
       showKeypad: false,
       start: "Last Document",
       motion: "Off",
+      sounds: false,
+      volume: 1,
+      mathFont: "Libertinus",
     });
     expect(parseSetup("setup:Small:Yes:ABC:Yes:Home:On")).toEqual({ ...DEFAULT_SETUP, text: "Small", motion: "On" });
   });
@@ -30,6 +33,15 @@ describe("parseSetup", () => {
   it("falls back to the defaults", () => {
     expect(parseSetup("setup:Huge:Yes:DVORAK:Yes:Moon:Fast")).toEqual(DEFAULT_SETUP);
     expect(parseSetup("setup:Large:No")).toEqual({ ...DEFAULT_SETUP, text: "Large", haptics: false });
+  });
+
+  it("keeps the volume, which the wizard doesn't have", () => {
+    expect(parseSetup("setup:Large:No", 0.4).volume).toBe(0.4);
+  });
+
+  it("keeps the maths face, which the wizard doesn't have either", () => {
+    expect(parseSetup("setup:Large:No", 1, "Literata").mathFont).toBe("Literata");
+    expect(parseSetup("setup:Large:No", 1, "Comic Sans" as never).mathFont).toBe("Libertinus");
   });
 });
 

@@ -34,7 +34,7 @@ export function PageSorter({ doc, sel, names, onPick }: { doc: CasDocument; sel:
                     aria-selected={chosen}
                     onClick={() => onPick(first, false)}
                     onDoubleClick={() => onPick(first, true)}
-                    className={cn("flex h-[15cqw] w-[20cqw] flex-col items-center justify-center gap-[0.6cqw] rounded-[0.6cqw] border-[0.4cqw] bg-casScreen text-[2.6cqw]", chosen ? "border-casSelect" : "border-casRule")}
+                    className={cn("flex h-[15cqw] w-[20cqw] flex-col items-center justify-center gap-[0.6cqw] rounded-[0.6cqw] border-[0.4cqw] bg-casScreen text-[2.6cqw]", chosen ? "border-casSelect" : "border-casRule", "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                   >
                     <span className="font-semibold text-[3.2cqw]">{pageLabel(doc, first)}</span>
                     {u.pages.map((i) => (

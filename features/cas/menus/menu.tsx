@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { useLayoutEffect, useRef } from "react";
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { cn } from "@/shared/lib/utils";
 import { presets } from "@/src/lib/presets";
 import { AppIcon } from "../files/home";
 import type { Key } from "../keys";
+import { MoreArrow } from "./scroll";
 import { isEnabled, menuIndexForKey, menuKey, type Menu, type MenuAction, type MenuItem } from "./types";
 
-/** amicro motion: lists open in 200ms from their top-left corner, close in 140ms. */
+/** A list's rows, without the ▲ ▼ marks that share its children. */
+const rowsOf = (el: HTMLElement) => el.querySelectorAll<HTMLElement>(":scope > [role=menuitem]");
+
+/** Menu motion: lists open in 200ms from their top-left corner, close in 140ms. */
 const EASE = [0.16, 1, 0.3, 1] as const;
 const OPEN = { initial: { opacity: 0, scale: 0.96 }, animate: { opacity: 1, scale: 1 }, transition: { duration: 0.2, ease: EASE } };
 // Clicks go through a closing menu to the page under it (it's still fading for a moment).
@@ -31,21 +35,21 @@ function listAt(menu: Menu, path: number[], depth: number): MenuItem[] {
   return items;
 }
 
-/**
- * A key while the menu is open: the next state (null when it closes) and the
- * chosen action, if one was picked.
- */
-export function menuKeyPress(menu: Menu, state: MenuState, key: Key): { state: MenuState | null; action?: MenuAction } {
+/** A key's effect on the open menu: the next state (null when it closes) and, when an item was picked, its action and where it is. */
+export type MenuKeyResult = { state: MenuState | null; action?: MenuAction; path?: number[] };
+
+/** A key while the menu is open. */
+export function menuKeyPress(menu: Menu, state: MenuState, key: Key): MenuKeyResult {
   if (state.cols) return gridKeyPress(menu, state, state.cols, key);
   const depth = state.path.length - 1;
   const items = listAt(menu, state.path, depth);
   const sel = state.path[depth] ?? 0;
   const setSel = (i: number) => ({ state: { path: [...state.path.slice(0, depth), i] } });
-  const choose = (i: number): { state: MenuState | null; action?: MenuAction } => {
+  const choose = (i: number): MenuKeyResult => {
     const item = items[i];
     if (!item || !isEnabled(item)) return setSel(i);
     if (item.items) return { state: { path: [...state.path.slice(0, depth), i, 0] } };
-    return { state: null, action: item.action };
+    return { state: null, action: item.action, path: [...state.path.slice(0, depth), i] };
   };
   switch (key.k) {
     case "up":
@@ -70,8 +74,25 @@ export function menuKeyPress(menu: Menu, state: MenuState, key: Key): { state: M
   }
 }
 
+/**
+ * The keys that do what a click at path does from state, so a recorded click
+ * plays back as keys: up to the submenu both share, then each item's key (in
+ * a panel's grid, right arrows across to it, then Enter).
+ */
+export function clickAsKeys(menu: Menu, state: MenuState, path: number[]): Key[] {
+  if (state.cols) {
+    const n = menu.length;
+    const steps = ((path[0]! - (state.path[0] ?? 0)) % n + n) % n;
+    return [...Array.from({ length: steps }, (): Key => ({ k: "right" })), { k: "enter" }];
+  }
+  const opened = state.path.slice(0, -1);
+  let shared = 0;
+  while (shared < opened.length && shared < path.length - 1 && opened[shared] === path[shared]) shared++;
+  return [...Array.from({ length: opened.length - shared }, (): Key => ({ k: "left" })), ...path.slice(shared).map((i): Key => ({ k: "char", c: menuKey(i) }))];
+}
+
 /** A panel's grid: the arrows move across and down, Enter picks, Esc closes. */
-function gridKeyPress(menu: Menu, state: MenuState, cols: number, key: Key): { state: MenuState | null; action?: MenuAction } {
+function gridKeyPress(menu: Menu, state: MenuState, cols: number, key: Key): MenuKeyResult {
   const sel = state.path[0] ?? 0;
   const n = menu.length;
   const to = (i: number) => ({ state: { ...state, path: [((i % n) + n) % n] } });
@@ -86,7 +107,7 @@ function gridKeyPress(menu: Menu, state: MenuState, cols: number, key: Key): { s
       return sel + cols < n ? to(sel + cols) : { state };
     case "enter": {
       const item = menu[sel];
-      return item && isEnabled(item) ? { state: null, action: item.action } : { state };
+      return item && isEnabled(item) ? { state: null, action: item.action, path: [sel] } : { state };
     }
     case "esc":
     case "menu":
@@ -123,15 +144,17 @@ export function MenuOverlay({
     state.path.forEach((sel, depth) => {
       const el = lists.current[depth];
       if (!el) return;
-      const row = el.children[sel] as HTMLElement | undefined;
+      const row = rowsOf(el)[sel];
+      // Keep the row clear of the ▲ ▼ strips (scroll.tsx), which sit over the list's edges.
+      const pad = el.querySelector<HTMLElement>("[data-more] > span")?.offsetHeight ?? 0;
       if (row) {
-        if (row.offsetTop < el.scrollTop) el.scrollTop = row.offsetTop;
-        else if (row.offsetTop + row.offsetHeight > el.scrollTop + el.clientHeight)
-          el.scrollTop = row.offsetTop + row.offsetHeight - el.clientHeight;
+        if (row.offsetTop - pad < el.scrollTop) el.scrollTop = row.offsetTop - pad;
+        else if (row.offsetTop + row.offsetHeight + pad > el.scrollTop + el.clientHeight)
+          el.scrollTop = row.offsetTop + row.offsetHeight + pad - el.clientHeight;
       }
       if (depth === 0) return;
       const parent = lists.current[depth - 1];
-      const prow = parent?.children[state.path[depth - 1]!] as HTMLElement | undefined;
+      const prow = parent && rowsOf(parent)[state.path[depth - 1]!];
       if (!parent || !prow) return;
       let left = parent.offsetLeft + parent.offsetWidth - 0.025 * W;
       if (left + el.offsetWidth > W) left = Math.max(0, W - el.offsetWidth);
@@ -158,6 +181,7 @@ export function MenuOverlay({
             {...OPEN}
             className="absolute left-0 top-0 max-h-full w-max min-w-[28cqw] max-w-[75cqw] origin-top-left overflow-y-auto border border-casRule bg-casScreen shadow-[0.6cqw_0.6cqw_0_rgba(0,0,0,0.12)] scrollbar-none"
           >
+            <MoreArrow dir="up" />
             {items.map((item, i) => (
               <MenuRow
                 key={`${depth}-${i}`}
@@ -173,6 +197,7 @@ export function MenuOverlay({
                 }}
               />
             ))}
+            <MoreArrow dir="down" />
           </motion.div>
         );
       })}
@@ -223,7 +248,7 @@ function PanelGrid({
                 className={cn(
                   "flex h-[6.2cqw] items-center justify-center whitespace-nowrap px-[1.6cqw]",
                   i === sel ? "bg-casSelect text-casScreen" : enabled ? "bg-casScreen text-casInk" : "bg-casScreen text-casDim",
-                )}
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
               >
                 {item.label}
               </button>
@@ -269,7 +294,7 @@ function MenuRow({
         state === "selected" && "text-casScreen",
         state === "parent" && "bg-casSelectParent text-casInk",
         state === "idle" && (enabled ? "text-casInk" : "text-casDim"),
-      )}
+      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
     >
       {/* The handheld's blue bar, sliding to the selected row instead of jumping. */}
       {state === "selected" && <motion.span aria-hidden layoutId={`menu-bar-${depth}`} transition={presets.snappy} className="absolute inset-0 bg-casSelect" />}

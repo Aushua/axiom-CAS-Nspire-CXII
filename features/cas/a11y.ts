@@ -35,7 +35,9 @@ export function wizardSaid(w: WizardState): string {
   if (w.list && lf?.options) return `${lf.label.replace(/:$/, "")} list, ${lf.options[w.list.sel]}, ${w.list.sel + 1} of ${lf.options.length}`;
   const f = w.wizard.fields[w.focus];
   const title = w.wizard.note ? `${w.wizard.title}. ${w.wizard.note}` : w.wizard.title;
-  return f ? `${title}. ${f.label} ${w.values[w.focus] ?? ""}` : title;
+  if (f) return `${title}. ${f.label} ${w.values[w.focus] ?? ""}`;
+  const button = (w.wizard.buttons ?? ["OK", "Cancel"])[w.focus - w.wizard.fields.length];
+  return button ? `${title}. ${button} button` : title;
 }
 
 /** Each app's name, as the page's tab and the add-page menu give it. */
@@ -48,6 +50,7 @@ const APP_SAID: Record<Page["kind"], string> = {
   geometry: "Geometry",
   python: "Python",
   pyshell: "Python Shell",
+  program: "Program Editor",
   unsupported: "an app Axiom doesn't have yet",
 };
 

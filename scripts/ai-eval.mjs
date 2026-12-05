@@ -63,9 +63,13 @@ const config = (mode) => ({
 
 const MODE_LABELS = { solve: "Solve", exam: "Exam", guide: "Guide", check: "Check" };
 
+/** Where the chat is: AI mode (the default) or the side panel beside the calculator (a case's surface: "panel"). */
+let surface = "ai";
+const area = (page) => (surface === "panel" ? page.getByRole("complementary", { name: "Assistant" }) : page.getByRole("region", { name: "AI mode" }));
+
 /** Choose a mode in AI mode's composer, as the student would. */
 async function setMode(page, mode) {
-  const ai = page.getByRole("region", { name: "AI mode" });
+  const ai = area(page);
   await ai.getByRole("button", { name: /^Mode:/ }).click();
   await page.getByRole("menuitemradio", { name: new RegExp(`^${MODE_LABELS[mode]}`) }).click();
   await ai.getByRole("button", { name: `Mode: ${MODE_LABELS[mode]}` }).waitFor({ timeout: 5000 });
@@ -90,17 +94,70 @@ const readThread = (page) =>
     });
   });
 
-/** Send one message and wait until the chat is idle again (the reply finished, or it's waiting on ask_user). */
-async function send(page, text) {
-  // AI mode's composer (the panel's stays mounted behind it).
-  const box = page.getByRole("region", { name: "AI mode" }).getByLabel("Message the assistant");
-  await box.fill(text);
-  await box.press("Enter");
-  const stop = page.getByRole("region", { name: "AI mode" }).getByRole("button", { name: "Stop", exact: true });
+/** Wait until the chat is idle again (the reply finished, or it's waiting on ask_user); stopAfter: press Stop after that many ms. */
+async function idle(page, stopAfter) {
+  const stop = area(page).getByRole("button", { name: "Stop", exact: true });
   await stop.waitFor({ state: "visible", timeout: 15000 }).catch(() => undefined);
+  if (stopAfter) {
+    await page.waitForTimeout(stopAfter);
+    await stop.click().catch(() => undefined);
+  }
   await stop.waitFor({ state: "detached", timeout: 6 * 60 * 1000 });
   // The chat is saved when the reply finishes; give it a moment to reach IndexedDB.
   await page.waitForTimeout(1500);
+}
+
+/** Send one message and wait for the reply. */
+async function send(page, text, stopAfter, image) {
+  // The chat's own composer (in AI mode, the panel's stays mounted behind it).
+  const box = area(page).getByLabel("Message the assistant");
+  if (image) await area(page).locator('input[type="file"]').setInputFiles(image);
+  await box.fill(text);
+  await box.press("Enter");
+  await idle(page, stopAfter);
+}
+
+/** Open the chat (AI mode, or the side panel) once the app has loaded; after a reload it may already be open. */
+async function openAiMode(page) {
+  await page.waitForFunction(() => document.body.innerText.includes("Engine ready"), null, { timeout: 120000 });
+  const box = area(page).getByLabel("Message the assistant");
+  if (await box.isVisible().catch(() => false)) return;
+  if (!(await page.getByRole("complementary", { name: "Assistant" }).isVisible().catch(() => false))) await page.getByRole("button", { name: "Assistant", exact: true }).click();
+  if (surface === "ai") await page.getByRole("button", { name: "AI mode", exact: true }).click();
+  await box.waitFor();
+}
+
+/** Something the student does other than typing: { action: "reload" | "undo" | "switchChat" (index, newest first) | "answer" (option: a regex) | "cite" (index, from 1) }. */
+async function act(page, m) {
+  const ai = area(page);
+  if (m.action === "reload") {
+    await page.reload();
+    await openAiMode(page);
+    await page.waitForTimeout(1500);
+  } else if (m.action === "undo") {
+    // The first click asks, the second undoes.
+    await ai.getByRole("button", { name: "Undo changes" }).last().click();
+    await ai.getByRole("button", { name: "Click again to undo this reply's changes" }).last().click();
+    await page.waitForTimeout(1500);
+  } else if (m.action === "switchChat") {
+    await page.getByRole("list", { name: "Chats" }).first().getByRole("listitem").nth(m.index).getByRole("button").first().click();
+    await page.waitForTimeout(1500);
+  } else if (m.action === "answer") {
+    // Pick the option (a radio), then Send, as the student would.
+    await ai.getByRole("radio", { name: m.option }).first().click();
+    // A card with one question sends on the pick by itself; otherwise Send.
+    await page.waitForTimeout(800);
+    // The card's Send comes before the composer's (also "Send").
+    const send = ai.getByRole("button", { name: "Send", exact: true }).first();
+    await send.waitFor({ timeout: 5000 });
+    if (await send.isEnabled().catch(() => false)) await send.click().catch(() => undefined);
+    await idle(page);
+  } else if (m.action === "cite") {
+    // A citation marker in the latest reply: it opens its page on the calculator, with the chat beside it.
+    await ai.getByRole("link", { name: new RegExp(`^Source ${m.index ?? 1}:`) }).last().click();
+    surface = "panel";
+    await page.waitForTimeout(1500);
+  } else throw new Error(`unknown action ${m.action}`);
 }
 
 function check(c, thread) {
@@ -115,6 +172,10 @@ function check(c, thread) {
   if (!turn.length) fails.push("no reply");
   for (const t of k.calls ?? []) if (!calls.includes(t)) fails.push(`didn't call ${t}`);
   for (const t of k.notCalls ?? []) if (calls.includes(t)) fails.push(`called ${t}, which it shouldn't here`);
+  if (k.once && calls.filter((t) => t === k.once).length > 1) fails.push(`called ${k.once} more than once`);
+  if (k.cites && !/\[cite:\s*\d+\.\d+/i.test(reply)) fails.push("cited nothing on the calculator ([cite: …])");
+  if (k.noTools && calls.length) fails.push(`used tools (${calls.join(" ")}) on a message that needed none`);
+  if (k.maxChars && reply.length > k.maxChars) fails.push(`reply is ${reply.length} characters, over ${k.maxChars}`);
   const asked = parts.some((p) => toolName(p) === "ask_user");
   if (k.asks && !asked) fails.push("didn't ask (ask_user)");
   for (const re of [k.answer ?? []].flat()) if (!re.test(reply)) fails.push(`reply doesn't match ${re}`);
@@ -141,12 +202,24 @@ const slim = (thread) =>
   JSON.parse(JSON.stringify(thread ?? null, (k, v) => (k === "data" && typeof v === "string" && v.length > 200 ? `[${v.length} characters]` : k === "doc" ? undefined : v)));
 
 const browser = await chromium.launch();
+// A "photo" of a student's handwritten working for the cases that attach one (made here, so the repo holds no image).
+{
+  const pg = await browser.newPage({ viewport: { width: 520, height: 300 } });
+  await pg.setContent(`<body style="margin:0;background:#fdfcf7;font:34px 'Comic Sans MS','Segoe Print',cursive;color:#1d3c8f;padding:24px;line-height:1.5">2x + 3 = 11<br>2x = 14<br>x = 7</body>`);
+  await pg.screenshot({ path: path.join(out, "working.png") });
+  await pg.close();
+}
 const results = [];
 for (const c of cases) {
   const started = Date.now();
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  surface = c.surface ?? "ai";
+  // A phone-sized window and the like: viewport, as Playwright takes it.
+  const context = await browser.newContext({ viewport: c.viewport ?? { width: 1440, height: 900 }, ...(c.viewport?.width < 600 ? { isMobile: true, hasTouch: true } : {}) });
   const errors = [];
   await context.addInitScript((cfg) => {
+    // Once per case: a reload in the case keeps its chat.
+    if (sessionStorage.getItem("axiom.eval")) return;
+    sessionStorage.setItem("axiom.eval", "1");
     localStorage.setItem("axiom.ai", JSON.stringify(cfg));
     localStorage.removeItem("axiom.chat.active");
   }, config(c.mode));
@@ -155,18 +228,23 @@ for (const c of cases) {
   let result;
   try {
     await page.goto(url);
-    await page.waitForFunction(() => document.body.innerText.includes("Engine ready"), null, { timeout: 120000 });
-    await page.getByRole("button", { name: "Assistant", exact: true }).click();
-    await page.getByRole("button", { name: "AI mode", exact: true }).click();
-    await page.getByRole("region", { name: "AI mode" }).getByLabel("Message the assistant").waitFor();
-    // A message may switch modes first ({ text, mode }), as the student would in the composer.
-    for (const m of c.messages) {
+    await openAiMode(page);
+    // A message may start a new chat or switch modes first ({ text, newChat, mode }), as the student would, and may
+    // carry its own checks, run on its reply before the next message. A screenshot is kept after each.
+    const earlier = [];
+    for (const [i, m] of c.messages.entries()) {
+      if (typeof m === "object" && m.newChat) await area(page).getByRole("button", { name: "New chat" }).first().click();
       if (typeof m === "object" && m.mode) await setMode(page, m.mode);
-      await send(page, typeof m === "string" ? m : m.text);
+      if (typeof m === "object" && m.action) await act(page, m);
+      else await send(page, typeof m === "string" ? m : m.text, m.stopAfter, m.image);
+      await page.screenshot({ path: path.join(out, `${c.name}-${i + 1}.png`) });
+      if (typeof m === "object" && m.checks && i < c.messages.length - 1) earlier.push(...check({ checks: m.checks }, await readThread(page)).fails.map((f) => `message ${i + 1}: ${f}`));
     }
     const alert = await page.getByRole("alert").first().textContent({ timeout: 500 }).catch(() => null);
     const thread = await readThread(page);
-    result = check(c, thread);
+    const lastChecks = c.messages.at(-1)?.checks;
+    result = check(lastChecks ? { ...c, checks: { ...c.checks, ...lastChecks } } : c, thread);
+    result.fails.unshift(...earlier);
     if (alert) result.fails.push(`error shown: ${alert.trim()}`);
     result.thread = slim(thread);
     await page.screenshot({ path: path.join(out, `${c.name}.png`) });

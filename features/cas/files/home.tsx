@@ -47,9 +47,12 @@ const ICONS: Icon[] = [
 const MORE: Icon[] = [
   { app: "vernier", label: "Vernier DataQuest", colour: "#8cc63f", on: false, glyph: <FlaskGlyph /> },
   { app: "widget", label: "Widget", colour: "#6e4f9e", on: false, glyph: <WidgetGlyph /> },
-  { app: "program", label: "Program Editor", colour: "#e5555c", on: false, glyph: <BinaryGlyph /> },
+  { app: "program", label: "Program Editor", colour: "#e5555c", on: true, glyph: <BinaryGlyph /> },
 ];
 const BY_APP = new Map([...ICONS, ...MORE].map((ic) => [ic.app, ic]));
+
+/** The home row's seven apps, for the first visit's loading screen. */
+export const HOME_APPS: readonly Pick<Icon, "app" | "label" | "colour" | "glyph">[] = ICONS;
 
 /** An app's icon as a small rounded square, sized by the text around it (the add-page menu). */
 export function AppIcon({ app }: { app: string }) {
@@ -128,7 +131,7 @@ export function HomeScreen({
         className={cn(
           "flex h-[7.4cqw] w-full items-center gap-[3cqw] px-[2.2cqw] text-left",
           on ? "bg-casSelect text-white" : dim ? "text-casDim" : "text-white",
-        )}
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
       >
         <span className="w-[3cqw]">{item.key}</span>
         {item.label}
@@ -163,7 +166,7 @@ export function HomeScreen({
                 "flex size-[10.4cqw] items-center justify-center rounded-[1.8cqw] text-white",
                 !ic.on && "opacity-35",
                 on && "outline-solid outline-[0.7cqw] outline-offset-[0.5cqw] outline-casSelect",
-              )}
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
               style={{ background: ic.colour }}
             >
               {ic.glyph}

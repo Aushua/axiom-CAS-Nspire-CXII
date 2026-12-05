@@ -1,0 +1,104 @@
+<!--
+  The privacy notice. src/privacy.tsx draws it at /privacy, after the plain-language
+  summary; edit this file, not the page, for anything the notice itself says.
+  Keep it true: if a feature starts sending something somewhere, say so here.
+-->
+
+## Who this notice is for
+
+Axiom is a free, open-source calculator that works the way a TI-Nspire does, in a web browser. It is published as free software under the GNU General Public License, version 3 or later. This notice explains what information Axiom handles, where that information is kept, and the only circumstances in which anything leaves your device. It covers the public copy at <https://useaxiom.app>, the installed app, and documents opened with either. Anyone may run their own copy of Axiom, since it is free software. The app behaves the same everywhere, so this notice still describes it, but whoever runs that copy is responsible for their own web host.
+
+The Axiom project operates no service that stores your work. There is no account to create, no user database, and no server that receives your documents, entries, answers or chats. The people who maintain Axiom cannot see them.
+
+## What Axiom does not collect
+
+- No names, email addresses, phone numbers, passwords or accounts.
+- No analytics, telemetry, crash reports, or records of how the app is used.
+- No advertising, trackers, pixels, social plug-ins or third-party scripts.
+- No cookies. Axiom sets none and reads none.
+- No device fingerprinting, location data or contact lists.
+- No profiling, and no automated decisions about you.
+
+## What is stored on your device
+
+Everything Axiom saves stays in this browser, on this device:
+
+- **Documents.** Files in My Documents are kept in the browser's IndexedDB store, including documents opened from a `.tns` file or from a connected handheld.
+- **The Scratchpad and settings.** The unsaved document, preferences (theme, keypad layout, sounds, text size) and the open document are kept in the browser's local storage.
+- **Chats and the assistant's settings.** If you install the Assistant, its conversations, its settings and the API key you enter are kept in this browser so you can return to them.
+- **Add-ons.** Installed add-ons and whatever data each one keeps are stored in this browser. Each add-on's page in the store lists exactly what that is before you install it.
+- **The offline copy.** A service worker keeps the app's files, and the files of the add-ons you installed, so Axiom starts without a network connection.
+
+None of this is transmitted to the Axiom project or to anyone else. Axiom does not back it up for you and it does not sync between devices: if this browser's data is cleared, or the device is lost, it is gone.
+
+## When information leaves your device
+
+Only in the following cases, and only because you chose them.
+
+### The AI assistant (optional, and off until you set it up)
+
+The Assistant add-on is not installed by default. Once installed, it does nothing until you enter an API key for a provider you choose: Anthropic, OpenAI, Google, OpenRouter, or an OpenAI-compatible service of your own.
+
+When you send a message, Axiom sends it **directly from your browser to that provider**, together with the context the assistant needs to help: a summary of the calculator's state (the document, its pages, their contents and settings), the results of the calculator steps it takes, any standing notes you have written about yourself, and, when it asks to look at the screen, a picture of it. The provider answers directly to your browser. Axiom has no server in the middle and keeps no copy of the exchange.
+
+That provider is a separate organisation and handles the information under its own privacy policy and terms. Read them before you use the assistant, and do not send it anything you would not send that provider.
+
+Your API key is kept in this browser's storage. Anyone who can use this browser profile can use it, so remove the key in the assistant's settings before handing the device on. Your provider may charge the key's owner for use.
+
+### Add-ons you install
+
+Add-ons are optional. Each one lists the permissions it asks for and, where it uses the network, the hosts it may contact, before you install it. Only the Assistant and Packs contact the network themselves; the others work on your device (Read Aloud's voices are your browser's, below). An add-on cannot read another add-on's data.
+
+### Packs
+
+Packs are scripts published in GitHub repositories by third parties. When you install or update one, Axiom downloads its files from GitHub (`raw.githubusercontent.com` and `api.github.com`), and GitHub sees the request as any web server would. Packs then run in a sandbox with no network access of their own, and reach the calculator only through the permissions their listing shows.
+
+### What's new
+
+**What's new** fetches the release notes from GitHub (`raw.githubusercontent.com`) so they are current without a new build. That happens when you open it, and when it opens by itself once after an update. The request carries nothing about you or your documents, and GitHub sees it as any web server would.
+
+### Delivering the app
+
+Axiom is a set of static files, served by a web host (Cloudflare for the public copy). As with any web server, that host receives the request itself: your IP address, the address of the page, your browser's user agent and the time. It uses these to deliver the files and protect the service, under its own privacy policy. Axiom has no application server or database, and none of this is linked to your documents, which never reach it.
+
+### Reading text aloud
+
+The Read Aloud add-on uses the voices your browser or operating system provides. Some browsers speak locally; others send the text to their own service to synthesise speech. Which happens is decided by your browser and its settings, not by Axiom.
+
+### A connected calculator
+
+**Handheld** in the header and the Handheld Extended add-on talk to a TI-Nspire over a USB cable using the browser's WebUSB support. Documents, screenshots and settings travel over that cable only; nothing about the connection is sent over a network.
+
+## Share links
+
+A share link carries a whole document inside the part of the address that follows `#`. Browsers never send that part to a server, so a link shares a document without uploading it anywhere. Anyone who receives the link can read the document, so treat it as you would the document itself. Sending a link through the share sheet, by email or as a QR code hands it to the app or person you choose, under their terms.
+
+Lessons (`#L=`) and Teacher Kit quizzes (`#Q=`) travel the same way. A student's answer code from Teacher Kit holds the name the student typed and their answers. It goes only where the student pastes or sends it, and a teacher who collects codes keeps them in their own browser. Axiom never transmits either.
+
+## Security
+
+Axiom is served over HTTPS and keeps working with the network off. Documents are stored in your browser's storage, which Axiom does not encrypt beyond whatever protection your device and browser provide. Anyone who can use this browser profile, or read its files, can read them. Use your device's screen lock and disk encryption, and avoid saving sensitive work on a shared or public computer. As free software, Axiom comes with no warranty (GNU GPL v3, sections 15 to 17).
+
+## Your choices and rights
+
+Because the Axiom project holds no personal information about you, there is nothing for it to disclose, correct, export or erase on request. Your information is on your device, where you can reach it at any time:
+
+- **Read and export it.** Open your documents in My Documents, download them as files, or back everything up.
+- **Delete it.** Delete documents and chats individually, uninstall an add-on and choose to delete its data, or use **Restore Factory Defaults** to remove documents, preferences and the Scratchpad at once. Clearing this site's data in your browser's settings removes everything, including the offline copy.
+- **Choose the assistant.** Install it or not, use your own key, and remove the key at any time.
+
+Axiom does not sell personal information, does not share it for advertising, and does not use it to build a profile. If information has reached an AI provider through the assistant, that provider is responsible for it and handles requests about it; its privacy policy explains how. If you are in the European Economic Area, the United Kingdom or a region with similar laws, you may also complain to your local data protection authority about processing by that provider or by the host. There is no processing by the Axiom project for such a complaint to concern.
+
+## Children and classroom use
+
+Axiom is made for students and asks nothing about them. There is no account, no age check and no personal information to provide. The Assistant is not installed by default and does nothing until a teacher, parent or student adds a key; leaving it off keeps all work on the device. Press-to-Test keeps a test's work in separate storage and can switch off add-ons for the length of the test.
+
+## Changes to this notice
+
+This notice is updated when Axiom's behaviour changes, and a change takes effect when it is published. A change that affects what leaves your device is also described in **What's new**, and earlier versions of this notice are kept in the project's public history on GitHub.
+
+Last changed: 5 December 2026.
+
+## Contact
+
+Questions, corrections or concerns about this notice can be raised in the project's public issue tracker at <https://github.com/notnooob/axiom/issues>. Please do not include personal information in a public issue.

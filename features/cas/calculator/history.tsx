@@ -35,7 +35,7 @@ export function HistoryRow({
 }: {
   entry: HistoryEntry;
   index: number;
-  /** The assistant highlighted this entry (ai/highlights.ts). */
+  /** The assistant highlighted this entry (screen/highlights.ts). */
   flag?: Flag;
   selected?: "input" | "output";
   /** The caret in the selected part, after a click on it. */
@@ -57,6 +57,7 @@ export function HistoryRow({
       onPick: (c: Cursor) => onCaret?.(part, { row, cursor: c }),
       onSelect: (a: Cursor, b: Cursor) => onCaret?.(part, selectBetween({ row, cursor: a }, a, b)),
       onDoubleClick: () => onPick?.(part, true),
+      speak: true,
       cursor: mine ? caret.cursor : undefined,
       selection: mine ? selection(caret) : null,
       // Picked whole with the arrows, the part is highlighted; with a caret in it, only the selected stretch is.
@@ -92,7 +93,7 @@ export function HistoryRow({
         type="button"
         onClick={onWarning}
         aria-label={`Warning: ${entry.warning[0]}`}
-        className="ml-[1.3cqw] w-[4.2cqw] shrink-0"
+        className="ml-[1.3cqw] w-[4.2cqw] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none"
       >
         <WarningMark />
       </button>
@@ -172,10 +173,14 @@ function Clipped({ children, scroll, active, right }: { children: ReactNode; scr
     const measure = () => {
       const style = getComputedStyle(row);
       const avail = row.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      const width = (el.firstElementChild as HTMLElement | null)?.scrollWidth ?? 0;
+      // The padding is room for an italic last letter's slant, so it counts as width.
+      const width = ((el.firstElementChild as HTMLElement | null)?.scrollWidth ?? 0) + parseFloat(getComputedStyle(el).paddingRight);
       const step = Math.max(1, avail * SCROLL_STEP);
       const wide = width > avail + 1;
-      setM({ wide, max: wide ? Math.ceil((width - avail) / step) : 0, step });
+      const max = wide ? Math.ceil((width - avail) / step) : 0;
+      // Equal measurements keep the same state object, so a parent render that
+      // re-runs this effect doesn't schedule a second render per history row.
+      setM((prev) => (prev.wide === wide && prev.max === max && prev.step === step ? prev : { wide, max, step }));
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -191,7 +196,7 @@ function Clipped({ children, scroll, active, right }: { children: ReactNode; scr
   const mark = "pointer-events-none absolute top-1/2 -translate-y-1/2 bg-inherit px-[0.6cqw] font-casui text-[3cqw]";
   return (
     <span className={cn("relative max-w-full bg-inherit", right && !m.wide && "ml-auto", m.wide && "w-full")}>
-      <span ref={box} data-cas-max-scroll={active ? m.max : undefined} className="block overflow-hidden whitespace-nowrap">
+      <span ref={box} data-cas-max-scroll={active ? m.max : undefined} className="block overflow-hidden whitespace-nowrap pr-[0.15em]">
         {children}
       </span>
       {m.wide && at < m.max && (

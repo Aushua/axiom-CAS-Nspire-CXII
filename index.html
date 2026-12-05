@@ -16,9 +16,34 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <!-- Painted before the app's script and CSS arrive, so the page is never blank; React replaces #root's contents.
+         The mark and name sit as the first visit's loading screen draws them (screen/dialogs.tsx), so one becomes the other. -->
+    <style>
+      html { background: #121212; }
+      #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #f0f0f0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+      #boot img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 16px 48px rgba(0, 0, 0, 0.36); }
+      #boot .name { margin-top: 20px; font-size: 28px; font-weight: 600; letter-spacing: -0.03em; }
+      /* Axiom's blue, sliding along a track while the app's code arrives: how long isn't known yet. */
+      #boot .track { position: relative; margin-top: 32px; width: 112px; height: 4px; overflow: hidden; border-radius: 9999px; background: rgba(255, 255, 255, 0.08); }
+      #boot .track::after { content: ""; position: absolute; inset: 0; width: 40%; border-radius: inherit; background: #5aaee6; }
+      @media (prefers-reduced-motion: no-preference) {
+        #boot .track::after { animation: boot 1.1s cubic-bezier(0.25, 0.46, 0.45, 0.94) infinite; }
+        @keyframes boot { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <div id="root"><div id="boot" role="status" aria-label="Loading Axiom"><img src="icon.svg" alt="" /><span class="name">Axiom</span><span class="track"></span></div></div>
+    <script type="module">
+      // ?simcalc puts a simulated calculator on the cable, for looking at the handheld's
+      // screens without one (scripts/shots-handheld.mjs). Development builds only.
+      if (import.meta.env.DEV && location.search.includes("simcalc")) {
+        import("/features/cas/link/sim.ts")
+          .catch((e) => console.error("simcalc", e))
+          .then(() => import("/src/main.tsx"));
+      } else {
+        import("/src/main.tsx");
+      }
+    </script>
   </body>
 </html>

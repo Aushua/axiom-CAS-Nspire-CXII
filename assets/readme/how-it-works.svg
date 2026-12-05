@@ -1,71 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="430" viewBox="0 0 1200 430" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520" role="img" aria-labelledby="title desc">
   <title id="title">How Axiom runs</title>
-  <desc id="desc">Everything runs inside your browser tab: the Axiom page talks to Giac, a computer algebra system compiled to WebAssembly, in a worker; to Python through Pyodide in a second worker; and to My Documents in the browser's IndexedDB storage. A static host serves the files once. The only outside connection is an optional AI service, using your own key.</desc>
+  <desc id="desc">Everything runs inside your browser tab. The Axiom page talks to Giac, a computer algebra system compiled to WebAssembly, in a worker; to Python through Pyodide in a second worker; to installed packs in a QuickJS sandbox in a third; and to My Documents and the offline copy, kept in the browser. Outside the tab: a static host serves the files once; an AI provider is reached only by the optional Assistant add-on with your own key; GitHub is asked for packs and the release notes; a TI-Nspire can be connected by USB cable. A share link carries the document in the part of the address after #, which is never sent to a server.</desc>
 
-  <rect width="1200" height="430" rx="28" fill="#121212"/>
-  <rect x="0.5" y="0.5" width="1199" height="429" rx="27.5" fill="none" stroke="#ffffff" stroke-opacity="0.07"/>
+  <rect width="1200" height="520" rx="28" fill="#121212"/>
+  <rect x="0.5" y="0.5" width="1199" height="519" rx="27.5" fill="none" stroke="#ffffff" stroke-opacity="0.07"/>
 
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif">
-    <!-- Static host -->
-    <g transform="translate(48 56)">
-      <rect width="210" height="96" rx="16" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
-      <text x="105" y="42" text-anchor="middle" font-size="22" font-weight="600" fill="#f0f0f0">Static host</text>
-      <text x="105" y="72" text-anchor="middle" font-size="18" fill="#a3a3a3">HTML · JS · WASM</text>
+    <!-- Outside the tab -->
+    <g transform="translate(40 40)">
+      <rect width="220" height="88" rx="16" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
+      <text x="110" y="38" text-anchor="middle" font-size="22" font-weight="600" fill="#f0f0f0">Static host</text>
+      <text x="110" y="66" text-anchor="middle" font-size="17" fill="#a3a3a3">once, then offline</text>
     </g>
-    <path d="M258 104 H322" stroke="#a3a3a3" stroke-width="2"/>
-    <path d="M322 104 l-10 -6 v12 z" fill="#a3a3a3"/>
-    <text x="290" y="88" text-anchor="middle" font-size="18" fill="#a3a3a3">once</text>
+    <g transform="translate(40 152)">
+      <rect width="220" height="88" rx="16" fill="none" stroke="#a3a3a3" stroke-opacity="0.7" stroke-dasharray="6 6"/>
+      <text x="110" y="38" text-anchor="middle" font-size="22" font-weight="600" fill="#f0f0f0">AI provider</text>
+      <text x="110" y="66" text-anchor="middle" font-size="17" fill="#a3a3a3">Assistant, your key</text>
+    </g>
+    <g transform="translate(40 264)">
+      <rect width="220" height="88" rx="16" fill="none" stroke="#a3a3a3" stroke-opacity="0.7" stroke-dasharray="6 6"/>
+      <text x="110" y="38" text-anchor="middle" font-size="22" font-weight="600" fill="#f0f0f0">GitHub</text>
+      <text x="110" y="66" text-anchor="middle" font-size="17" fill="#a3a3a3">packs, What's new</text>
+    </g>
+    <g transform="translate(40 376)">
+      <rect width="220" height="88" rx="16" fill="none" stroke="#a3a3a3" stroke-opacity="0.7" stroke-dasharray="6 6"/>
+      <text x="110" y="38" text-anchor="middle" font-size="22" font-weight="600" fill="#f0f0f0">TI-Nspire</text>
+      <text x="110" y="66" text-anchor="middle" font-size="17" fill="#a3a3a3">USB cable, WebUSB</text>
+    </g>
+
+    <g stroke="#a3a3a3" stroke-width="2" fill="none">
+      <path d="M260 84 H312"/>
+      <g stroke-dasharray="6 6">
+        <path d="M260 196 H348"/>
+        <path d="M260 308 H348"/>
+        <path d="M260 420 H348"/>
+      </g>
+    </g>
+    <path d="M320 84 l-10 -6 v12 z" fill="#a3a3a3"/>
 
     <!-- The browser tab -->
-    <g transform="translate(330 32)">
-      <rect width="822" height="366" rx="22" fill="none" stroke="#5aaee6" stroke-opacity="0.55" stroke-width="2"/>
+    <g transform="translate(320 28)">
+      <rect width="840" height="464" rx="22" fill="none" stroke="#5aaee6" stroke-opacity="0.55" stroke-width="2"/>
       <text x="28" y="44" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="18" letter-spacing="2" fill="#5aaee6">YOUR BROWSER TAB</text>
 
       <!-- The page -->
-      <g transform="translate(28 78)">
-        <rect width="236" height="252" rx="16" fill="#ffffff"/>
+      <g transform="translate(28 72)">
+        <rect width="236" height="360" rx="16" fill="#ffffff"/>
         <rect width="236" height="44" rx="16" fill="#3d3d3d"/>
         <rect y="28" width="236" height="16" fill="#3d3d3d"/>
         <rect x="16" y="12" width="40" height="32" fill="#f4f4f4"/>
         <text x="36" y="35" text-anchor="middle" font-size="18" fill="#0a0a0a">1.1</text>
-        <text x="118" y="104" text-anchor="middle" font-size="26" font-weight="700" fill="#0a0a0a">Axiom</text>
-        <text x="118" y="140" text-anchor="middle" font-size="20" fill="#5c5c5c">the handheld:</text>
-        <text x="118" y="168" text-anchor="middle" font-size="20" fill="#5c5c5c">screen, keypad,</text>
-        <text x="118" y="196" text-anchor="middle" font-size="20" fill="#5c5c5c">menus, pages</text>
+        <text x="118" y="128" text-anchor="middle" font-size="28" font-weight="700" fill="#0a0a0a">Axiom</text>
+        <text x="118" y="166" text-anchor="middle" font-size="19" fill="#5c5c5c">the handheld,</text>
+        <text x="118" y="192" text-anchor="middle" font-size="19" fill="#5c5c5c">its files and</text>
+        <text x="118" y="218" text-anchor="middle" font-size="19" fill="#5c5c5c">your add-ons</text>
+        <text x="118" y="300" text-anchor="middle" font-size="16" fill="#8a8a8a">React · TypeScript</text>
       </g>
 
-      <!-- Connections -->
-      <g stroke="#a3a3a3" stroke-width="2" fill="none">
-        <path d="M264 128 C330 128 330 104 392 104"/>
-        <path d="M264 204 H392"/>
-        <path d="M264 280 C330 280 330 304 392 304"/>
+      <!-- Page to workers and storage -->
+      <g stroke="#5aaee6" stroke-opacity="0.8" stroke-width="2" fill="none">
+        <path d="M264 140 C320 140 320 104 380 104"/>
+        <path d="M264 200 C320 200 320 194 380 194"/>
+        <path d="M264 260 C320 260 320 284 380 284"/>
+        <path d="M264 320 C320 320 320 374 380 374"/>
       </g>
 
-      <!-- Workers and storage -->
-      <g transform="translate(392 70)">
-        <rect width="402" height="70" rx="14" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
+      <g transform="translate(380 69)">
+        <rect width="430" height="70" rx="14" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
         <text x="24" y="31" font-size="22" font-weight="600" fill="#f0f0f0">Giac CAS</text>
-        <text x="24" y="56" font-size="18" fill="#a3a3a3">WebAssembly, in a worker</text>
+        <text x="24" y="56" font-size="17" fill="#a3a3a3">WebAssembly, in a worker</text>
       </g>
-      <g transform="translate(392 170)">
-        <rect width="402" height="70" rx="14" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
+      <g transform="translate(380 159)">
+        <rect width="430" height="70" rx="14" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
         <text x="24" y="31" font-size="22" font-weight="600" fill="#f0f0f0">Python</text>
-        <text x="24" y="56" font-size="18" fill="#a3a3a3">Pyodide, in a worker</text>
+        <text x="24" y="56" font-size="17" fill="#a3a3a3">Pyodide, in a worker</text>
       </g>
-      <g transform="translate(392 270)">
-        <rect width="402" height="70" rx="14" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
+      <g transform="translate(380 249)">
+        <rect width="430" height="70" rx="14" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
+        <text x="24" y="31" font-size="22" font-weight="600" fill="#f0f0f0">Packs</text>
+        <text x="24" y="56" font-size="17" fill="#a3a3a3">QuickJS sandbox, in a worker, only if on</text>
+      </g>
+      <g transform="translate(380 339)">
+        <rect width="430" height="70" rx="14" fill="#1b1b1d" stroke="#ffffff" stroke-opacity="0.12"/>
         <text x="24" y="31" font-size="22" font-weight="600" fill="#f0f0f0">My Documents</text>
-        <text x="24" y="56" font-size="18" fill="#a3a3a3">IndexedDB, in this browser</text>
+        <text x="24" y="56" font-size="17" fill="#a3a3a3">IndexedDB, plus the offline copy</text>
       </g>
-    </g>
 
-    <!-- The one optional way out -->
-    <g transform="translate(48 250)">
-      <rect width="210" height="110" rx="16" fill="none" stroke="#a3a3a3" stroke-opacity="0.7" stroke-dasharray="6 6"/>
-      <text x="105" y="42" text-anchor="middle" font-size="22" font-weight="600" fill="#f0f0f0">AI service</text>
-      <text x="105" y="70" text-anchor="middle" font-size="18" fill="#a3a3a3">optional,</text>
-      <text x="105" y="92" text-anchor="middle" font-size="18" fill="#a3a3a3">your own key</text>
+      <text x="380" y="444" font-size="16" fill="#8a8a8a">Share links carry the document after the #: no server sees it.</text>
     </g>
-    <path d="M258 305 H358" stroke="#a3a3a3" stroke-width="2" stroke-dasharray="6 6"/>
   </g>
 </svg>

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { app, off, rule, sub, type Menu } from "./types";
+import { PTT } from "../state/ptt";
 
 /** Ctrl+I's list of apps; the ones not built yet are greyed, as the handheld lists them. */
 export const ADD_PAGE: Menu = (
@@ -13,8 +14,9 @@ export const ADD_PAGE: Menu = (
     [app("Add Notes", "addNotes"), "notes"],
     [off("Add Vernier DataQuest™"), "vernier"],
     [off("Add Widget"), "widget"],
-    [off("Add Program Editor"), "program"],
-    [sub("Add Python", [app("New...", "addPython"), app("Shell", "addShell")]), "python"],
+    [sub("Add Program Editor", [app("New...", "prgmNew"), app("Open...", "prgmOpen"), app("Import...", "prgmImport"), app("View...", "prgmView")]), "program"],
+    // Greyed while Press-to-Test switches Python off.
+    [PTT?.noPython ? off("Add Python") : sub("Add Python", [app("New...", "addPython"), app("Shell", "addShell")]), "python"],
   ] as const
 ).map(([item, icon]) => ({ ...item, icon }));
 
@@ -35,6 +37,9 @@ export const DOC_MENU: Menu = [
     { ...app("Copy", "editCopy"), hint: "Ctrl+C" },
     { ...app("Paste", "editPaste"), hint: "Ctrl+V" },
     app("Delete", "editDelete"),
+    // Not on the handheld: maths for homework write-ups and word processors, after its own items.
+    rule(app("Copy as LaTeX", "editCopyLatex")),
+    app("Copy as MathML", "editCopyMathml"),
   ]),
   sub("View", [app("Page Sorter", "pageSorter")]),
   sub("Insert", [
@@ -44,7 +49,9 @@ export const DOC_MENU: Menu = [
     app("Lists & Spreadsheet", "addLists"),
     app("Data & Statistics", "addData"),
     app("Notes", "addNotes"),
-    app("Python", "addPython"),
+    PTT?.noPython ? off("Python") : app("Python", "addPython"),
+    // A picture behind a Data & Statistics plot (data/image.ts).
+    rule(app("Image...", "insertImage")),
   ]),
   sub("Problem", [app("Rename...", "problemRename"), app("Delete", "problemDelete")]),
   sub("Page Layout", [
@@ -70,6 +77,9 @@ export const SETTINGS_MENU: Menu = [
   off("Login..."),
   off("Network..."),
   app("Restore Factory Defaults...", "factoryReset"),
+  // The handheld starts Press-to-Test from a key combination as it turns on; here it's after its Settings items.
+  // A quiz's own test offers no way out: the quiz ends it (state/ptt.ts).
+  ...(PTT?.quiz ? [] : [app(PTT ? "Exit Press-to-Test..." : "Press-to-Test...", "pressToTest")]),
 ];
 
 /** The menu key in My Documents. */
@@ -83,4 +93,9 @@ export const BROWSE_MENU: Menu = [
   app("Download", "browseDownload"),
   app("Export All (zip)", "browseExportAll"),
   rule(sub("Sort", [app("By Name", "browseSortName"), app("By Size", "browseSortSize")])),
+  // A TI-Nspire on the USB cable (link/), after the handheld's own items.
+  rule(app("Send to Handheld", "browseSendHandheld")),
+  // Axiom's own, last so the items above keep their keys: everything, nothing lost
+  // (.axiom inside), to restore by dropping the zip back on Axiom.
+  rule(app("Back Up Everything (zip)", "browseBackup")),
 ];

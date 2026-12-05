@@ -42,6 +42,14 @@ export type WizardField = {
   check?: boolean;
   /** The label on its own line and the field across the dialog under it, for a label that's a question. */
   stacked?: boolean;
+  /** OK refuses an empty field, as the handheld's Input Error does ("Required field is empty!"). */
+  required?: boolean;
+  /** What each of `options` puts in the command: a worded choice ("Ha: μ > μ0") that builds a code (1). */
+  codes?: string[];
+  /** Greyed and skipped, as the handheld shows a setting that doesn't apply here (Grid in Plane Geometry). */
+  disabled?: boolean;
+  /** A dropdown's result for each of `options`, drawn as maths under it for the one chosen (a pack's Choose Form). */
+  previews?: string[];
 };
 
 export type MenuAction =
@@ -57,10 +65,26 @@ export type MenuAction =
       title: string;
       /** A line of text under the title, before the fields (Conflict Detected's formula). */
       note?: string;
+      /** More lines under the title, words or maths (a pack's dialog, extend.ts). */
+      blocks?: ({ text: string } | { math: string })[];
       fields: WizardField[];
+      /** The buttons, the first being Enter's; OK and Cancel when unset. */
+      buttons?: string[];
+      /**
+       * Set by a pack's dialog (extend.ts): the shell answers here instead of
+       * building, with the button pressed and the values, or null when it's
+       * cancelled or closed some other way.
+       */
+      resolve?: (r: { button: number; values: string[] } | null) => void;
       build: string;
       /** false: the arrow button only on dropdown fields (Window Settings). */
       arrows?: boolean;
+      /**
+       * A first step (Num of Lists, Data Input Method): OK opens the dialog
+       * this returns from its values instead of building, and Esc there
+       * comes back to this one, as on the handheld.
+       */
+      then?: (values: string[]) => Extract<MenuAction, { kind: "wizard" }>;
     }
   /** An app-level action handled by the app, e.g. "clearHistory". */
   | { kind: "app"; id: string };

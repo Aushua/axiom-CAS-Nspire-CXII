@@ -1,40 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { MotionConfig } from "framer-motion";
-import { Toaster } from "sonner";
-import "@fontsource-variable/stix-two-text";
+import { MotionConfig } from "motion/react";
+// The screen's maths faces (math/font.ts): src/fonts-math.css names each
+// family's latin and greek faces, roman and italic, so switching is just CSS.
+import "./fonts-math.css";
 import "@fontsource-variable/source-sans-3";
 import "@fontsource-variable/outfit";
 import "./index.css";
 import { CasApp } from "@/features/cas";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@/features/cas/toast";
+import { TooltipProvider } from "@/components/motion/tooltip";
 import { registerOffline } from "./offline";
+import { installed } from "@/features/cas/addons/registry";
 import { listenForInstall } from "./install";
+import { PrivacyPage } from "./privacy";
+import { isPrivacy } from "./route";
 
 listenForInstall();
 
+// The calculator and its privacy notice are the whole site (route.ts): the
+// host rewrites /privacy to this page, and the path picks which one draws.
+const privacy = isPrivacy(location.pathname);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    {/* amicro: every animation follows the system's reduced-motion setting. */}
+    {/* Every animation follows the system's reduced-motion setting. */}
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
-      <main className="relative flex min-h-dvh flex-col items-center justify-center px-3 py-5 sm:px-6">
-        <h1 className="sr-only">Axiom calculator</h1>
-        <CasApp />
+      <main className={privacy ? "relative mx-auto flex min-h-dvh w-full max-w-4xl flex-col items-start px-4 py-6 sm:px-6" : "relative flex min-h-dvh flex-col items-center justify-center px-3 py-5 sm:px-6"}>
+        {privacy ? <PrivacyPage /> : <h1 className="sr-only">Axiom calculator</h1>}
+        {privacy ? null : <CasApp />}
       </main>
-      <Toaster
-        theme="dark"
-        position="bottom-center"
-        duration={2500}
-        toastOptions={{
-          className:
-            "font-sans! rounded-2xl! border-white/[0.08]! bg-[#1a1a1a]! text-[13px]! text-neutral-100! shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05),0_12px_32px_-12px_rgba(0,0,0,0.7)]!",
-        }}
-      />
+      <Toaster />
       </TooltipProvider>
     </MotionConfig>
   </StrictMode>,
 );
 
-registerOffline();
+registerOffline(installed);
