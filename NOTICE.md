@@ -101,6 +101,10 @@ Python runs on Pyodide, https://pyodide.org, under the Mozilla Public License 2.
 - Shiki, https://shiki.style, MIT (code blocks); tw-animate-css, MIT.
 - cuelume, https://cuelume.dev, MIT (interaction sounds, synthesised with Web Audio).
 
+## The feedback board's editor
+
+The feedback board (`feedback/`) writes posts and comments with Tiptap (`@tiptap/*`), https://tiptap.dev, MIT, built on ProseMirror, https://prosemirror.net, MIT; shows them with Streamdown, above; and drags the roadmap's cards with dnd kit (`@dnd-kit/*`), https://dndkit.com, MIT.
+
 ## KaTeX
 
 The assistant's replies are typeset with KaTeX, https://katex.org, under the MIT licence; its stylesheet and fonts are bundled with the site, unmodified.

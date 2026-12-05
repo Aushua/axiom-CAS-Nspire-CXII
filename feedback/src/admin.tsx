@@ -12,7 +12,7 @@ import { toast } from "@/features/cas/toast";
 import { cn } from "@/lib/utils";
 import { api } from "./api";
 import { go, navigate } from "./router";
-import { CARD, ICON_URL } from "./ui";
+import { CARD, ICON_URL , SQUARE } from "./ui";
 
 export function AdminPage({ admin, onChange }: { admin: boolean; onChange: (admin: boolean) => void }) {
   const [password, setPassword] = useState("");
@@ -45,16 +45,16 @@ export function AdminPage({ admin, onChange }: { admin: boolean; onChange: (admi
   return (
     <div className={cn(CARD, "mx-auto mt-8 grid max-w-sm gap-5 p-6")}>
       <div className="flex items-center gap-3">
-        <img src={ICON_URL} alt="" className="size-9 rounded-lg" />
+        <img src={ICON_URL} alt="" className="size-8 rounded-md" />
         <div>
-          <h1 className="text-[17px] font-semibold text-neutral-50">Sign in as Axiom</h1>
+          <h1 className="text-[15px] font-semibold text-neutral-50">Sign in as Axiom</h1>
           <p className="text-[13px] text-neutral-400">For the maintainer only.</p>
         </div>
       </div>
       {admin ? (
         <div className="grid gap-3">
-          <p className="text-[14px] text-neutral-300">You're signed in. Moderation shows on each request, and the roadmap's cards can be dragged.</p>
-          <ButtonLink href="/roadmap" onClick={navigate("/roadmap")} size="sm" className="justify-self-start">
+          <p className="text-[14px] text-neutral-300">You're signed in. Moderation shows on each post, and the roadmap's cards can be dragged.</p>
+          <ButtonLink href="/roadmap" onClick={navigate("/roadmap")} size="sm" className={cn(SQUARE, "justify-self-start")}>
             Open the roadmap
           </ButtonLink>
         </div>
@@ -69,8 +69,9 @@ export function AdminPage({ admin, onChange }: { admin: boolean; onChange: (admi
             autoFocus
             error={error ?? undefined}
             leftIcon={<KeyRound size={14} aria-hidden />}
+            classNames={{ field: "rounded-md" }}
           />
-          <Button type="submit" disabled={busy || !password}>
+          <Button className={SQUARE} type="submit" disabled={busy || !password}>
             {busy ? "Signing in…" : "Sign in"}
           </Button>
         </form>

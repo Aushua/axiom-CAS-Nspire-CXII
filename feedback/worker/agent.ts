@@ -2,7 +2,7 @@
 /**
  * The agent API: everything on the board for the maintainer's own AI agents
  * and scripts, to read and to act on as Axiom (comment and reply, make posts,
- * retitle them, set their status and roadmap place). One token (the
+ * edit and tag them, set their status and roadmap place, delete them). One token (the
  * AGENT_TOKEN secret, sent as `Authorization: Bearer …`) opens two doors:
  *
  * - /mcp, a Model Context Protocol server (Streamable HTTP, answering each
@@ -12,28 +12,31 @@
  *
  * Writes go through writes.ts, the same checks the site's own forms pass.
  * Names are the same pseudonyms the board shows; no browser id or hash ever
- * leaves the database. Nothing here deletes.
+ * leaves the database. delete_post is the one tool that can't be undone.
  */
 import { SORTS, column, rank, type Sort } from "../shared/rank";
-import { ROADMAP, STATUSES, STATUS_LABEL, isLocked, isStatus, type PostSummary } from "../shared/types";
+import { ROADMAP, STATUSES, STATUS_LABEL, TAGS, TAG_LABEL, isLocked, isStatus, isTag, type PostSummary } from "../shared/types";
 import { passwordMatches } from "./auth";
-import { ADMIN, HttpError, SUMMARY, authorOf, json, summary, type Env, type PostRow } from "./common";
-import { changePost, insertComment, insertPost } from "./writes";
+import { ADMIN, HttpError, SUMMARY, authorOf, eventOf, json, summary, type Env, type PostRow } from "./common";
+import { changePost, insertComment, insertPost, removePost } from "./writes";
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
 type FileOut = { name: string; type: string; size: number; url: string };
 type CommentOut = { id: number; author: string; byAxiom: boolean; body: string; created: string | null; files: FileOut[]; replies: CommentOut[] };
-type PostOut = ReturnType<typeof shape> & { body: string; files: FileOut[]; comments: CommentOut[]; duplicateOf: { id: number; title: string } | null };
+type HistoryOut = { change: string; by: string; byAxiom: boolean; from: string | null; to: string | null; at: string | null };
+type PostOut = ReturnType<typeof shape> & { body: string; files: FileOut[]; comments: CommentOut[]; history: HistoryOut[]; duplicateOf: { id: number; title: string } | null };
 
-/** A post without its discussion and attachments, for lists: their counts instead. */
-const brief = ({ comments: _, files, ...p }: PostOut) => ({ ...p, fileCount: files.length });
+/** A post without its discussion, history and attachments, for lists: their counts instead. */
+const brief = ({ comments: _, history: __, files, ...p }: PostOut) => ({ ...p, fileCount: files.length });
 
 /** A post as an agent reads it: dates as ISO strings, the status spelled out, what it means, and where it lives. */
 function shape(p: PostSummary, origin: string) {
   return {
     id: p.id,
     title: p.title,
+    tag: p.tag,
+    tagLabel: TAG_LABEL[p.tag],
     author: p.name,
     byAxiom: p.admin,
     status: p.status,
@@ -53,10 +56,11 @@ function shape(p: PostSummary, origin: string) {
  * shortcut: every tool reads every post, comment and file row; give each tool its own query past a few thousand posts.
  */
 async function loadBoard(env: Env, origin: string) {
-  const [postRows, commentRows, fileRows] = await env.DB.batch<Record<string, unknown>>([
+  const [postRows, commentRows, fileRows, eventRows] = await env.DB.batch<Record<string, unknown>>([
     env.DB.prepare(SUMMARY(true)).bind(""),
     env.DB.prepare("SELECT id, post_id, parent_id, author, body, created FROM comments ORDER BY created"),
     env.DB.prepare("SELECT key, post_id, comment_id, name, type, size FROM files ORDER BY rowid"),
+    env.DB.prepare("SELECT id, post_id, actor, kind, old, new, created FROM events ORDER BY created"),
   ]);
   const summaries = (postRows!.results as unknown as PostRow[]).map(summary);
   const fileOut = (f: Record<string, unknown>): FileOut => ({ name: f.name as string, type: f.type as string, size: f.size as number, url: `${origin}/api/files/${f.key as string}` });
@@ -77,6 +81,10 @@ async function loadBoard(env: Env, origin: string) {
       body: bodies.get(p.id) ?? "",
       files: filesOf(p.id, null),
       comments: roots,
+      history: eventRows!.results
+        .filter((e) => e.post_id === p.id)
+        .map(eventOf)
+        .map((e) => ({ change: e.kind === "body" ? "description" : e.kind, by: e.name, byAxiom: e.admin, from: e.old, to: e.new, at: iso(e.created) })),
       duplicateOf: p.dupOf ? { id: p.dupOf, title: titles.get(p.dupOf) ?? "(deleted)" } : null,
     });
   }
@@ -111,10 +119,10 @@ function exportBoard(b: Board) {
   };
 }
 
-const INSTRUCTIONS = `Axiom's feedback board (feedback.useaxiom.app). Students post feature requests, vote and comment under generated two-word names; "Axiom" (byAxiom: true) is the maintainer.
+const INSTRUCTIONS = `Axiom's feedback board (feedback.useaxiom.app). Students post bug reports, feature requests and general enquiries (each post's tag: bug, feature or question), vote and comment under generated two-word names; "Axiom" (byAxiom: true) is the maintainer. Descriptions and comments are Markdown.
 Statuses: open, review (Under review), planned, started (In progress), completed, rejected, duplicate. The roadmap's columns are exactly planned, started and completed, so a post's status is its roadmap column; position orders a column. completed, rejected and duplicate are locked (no more votes or replies from students).
-Read: start with board_overview, then list_posts to search or filter, get_post for one request's full text and discussion, get_roadmap for the columns, or export_board for everything at once.
-Write: add_comment, create_post and update_post act as Axiom and are public at once, so write as the maintainer would. Setting a status moves a post on or off the roadmap; position places it within its column (1 is the top). Nothing here deletes.`;
+Read: start with board_overview, then list_posts to search or filter, get_post for one post's full text, discussion and history, get_roadmap for the columns, or export_board for everything at once.
+Write: add_comment, create_post and update_post act as Axiom and are public at once, so write as the maintainer would. Changes of status, title, description or tag show in the post's history, signed Axiom. Setting a status moves a post on or off the roadmap; position places it within its column (1 is the top). delete_post removes a post and its whole discussion for good: only use it when asked.`;
 
 type Args = Record<string, unknown>;
 /** A tool reads (`run`, given the whole board) or acts as Axiom (`act`, which returns what changed). */
@@ -131,21 +139,22 @@ type Tool = {
 /** A post as it is after a change, for the agent to see the result. */
 const postAfter = async (env: Env, origin: string, id: number) => (await loadBoard(env, origin)).full.get(id)!;
 
+const TAG_FIELD = { type: "string", enum: TAGS, description: "bug (Bug report), feature (Feature request) or question (General enquiry)." };
 const STATUS_FIELD = { type: "string", enum: STATUSES, description: "open, review (Under review), planned, started (In progress), completed, rejected or duplicate." };
 
 const TOOLS: Tool[] = [
   {
     name: "board_overview",
     title: "Board overview",
-    description: "Totals, how many posts have each status, the roadmap's columns with their items in order, the most-voted open requests, and the newest posts and comments.",
+    description: "Totals, how many posts have each status, the roadmap's columns with their items in order, the most-voted open posts, and the newest posts and comments.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     run: (_, b) => ({
       totals: exportBoard(b).totals,
       countsByStatus: countsByStatus(b),
       statuses: STATUS_GUIDE,
       roadmap: roadmap(b, false),
-      mostVotedOpen: rank(b.summaries, "top").filter((p) => !isLocked(p.status)).slice(0, 10).map((p) => ({ id: p.id, title: p.title, votes: p.votes, status: p.status })),
-      newestPosts: rank(b.summaries, "recent").slice(0, 10).map((p) => ({ id: p.id, title: p.title, status: p.status, created: iso(p.created) })),
+      mostVotedOpen: rank(b.summaries, "top").filter((p) => !isLocked(p.status)).slice(0, 10).map((p) => ({ id: p.id, title: p.title, tag: p.tag, votes: p.votes, status: p.status })),
+      newestPosts: rank(b.summaries, "recent").slice(0, 10).map((p) => ({ id: p.id, title: p.title, tag: p.tag, status: p.status, created: iso(p.created) })),
       newestComments: [...b.commentRows]
         .reverse()
         .slice(0, 10)
@@ -160,6 +169,7 @@ const TOOLS: Tool[] = [
       type: "object",
       properties: {
         status: { type: "array", items: { type: "string", enum: STATUSES }, description: "Only these statuses; leave out for all." },
+        tag: { type: "array", items: { type: "string", enum: TAGS }, description: "Only these tags (bug, feature, question); leave out for all." },
         query: { type: "string", description: "Words to find, case-insensitive." },
         sort: { type: "string", enum: Object.keys(SORTS), description: "trending (votes and comments cooled by age, the default), top (votes), discussed (comments) or recent." },
         limit: { type: "integer", minimum: 1, maximum: 500, description: "Default 50." },
@@ -169,11 +179,12 @@ const TOOLS: Tool[] = [
     },
     run: (args, b) => {
       const statuses = Array.isArray(args.status) ? args.status.filter(isStatus) : [];
+      const tags = Array.isArray(args.tag) ? args.tag.filter(isTag) : [];
       const q = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
       const sort: Sort = typeof args.sort === "string" && args.sort in SORTS ? (args.sort as Sort) : "trending";
       const limit = Math.min(500, Math.max(1, Number(args.limit) || 50));
       const offset = Math.max(0, Number(args.offset) || 0);
-      const found = rank(b.summaries, sort, statuses).filter((p) => !q || b.searchText.get(p.id)!.includes(q));
+      const found = rank(b.summaries, sort, statuses).filter((p) => (!tags.length || tags.includes(p.tag)) && (!q || b.searchText.get(p.id)!.includes(q)));
       return {
         total: found.length,
         offset,
@@ -184,7 +195,7 @@ const TOOLS: Tool[] = [
   {
     name: "get_post",
     title: "Get a post",
-    description: "One request in full: its description, attachments (with URLs), votes, status, the post it duplicates, and every comment with its replies.",
+    description: "One post in full: its description, tag, attachments (with URLs), votes, status, the post it duplicates, every comment with its replies, and its history (each change of status, title, description or tag, who made it and when).",
     inputSchema: { type: "object", properties: { id: { type: "integer", description: "The post's number (#12 is 12)." } }, required: ["id"], additionalProperties: false },
     run: (args, b) => {
       const post = b.full.get(Number(args.id));
@@ -209,12 +220,12 @@ const TOOLS: Tool[] = [
   {
     name: "add_comment",
     title: "Comment as Axiom",
-    description: "Posts a comment on a request as Axiom, or a reply to one of its comments (replyTo; a reply to a reply joins that thread). Works on locked requests too. Returns the request with its discussion.",
+    description: "Posts a comment on a post as Axiom, or a reply to one of its comments (replyTo; a reply to a reply joins that thread). Works on locked posts too. Returns the post with its discussion.",
     inputSchema: {
       type: "object",
       properties: {
-        postId: { type: "integer", description: "The request's number." },
-        body: { type: "string", description: "The comment, plain text, up to 3000 characters." },
+        postId: { type: "integer", description: "The post's number." },
+        body: { type: "string", description: "The comment in Markdown, up to 3000 characters." },
         replyTo: { type: "integer", description: "A comment's id, to reply to it." },
       },
       required: ["postId", "body"],
@@ -229,35 +240,38 @@ const TOOLS: Tool[] = [
   {
     name: "create_post",
     title: "Make a post as Axiom",
-    description: "Makes a new request as Axiom, at the top of its status's column. Give status planned, started or completed to put it straight on the roadmap. Returns the new post.",
+    description: "Makes a new post as Axiom, with Axiom's vote on it, at the top of its status's column. Give status planned, started or completed to put it straight on the roadmap. Returns the new post.",
     inputSchema: {
       type: "object",
       properties: {
         title: { type: "string", description: "4 to 120 characters." },
-        body: { type: "string", description: "The description, plain text, up to 6000 characters." },
+        tag: TAG_FIELD,
+        body: { type: "string", description: "The description in Markdown, up to 6000 characters." },
         status: { ...STATUS_FIELD, description: `Default open. ${STATUS_FIELD.description}` },
       },
-      required: ["title"],
+      required: ["title", "tag"],
       additionalProperties: false,
     },
     act: async (a, env, origin) => {
       if (a.status !== undefined && !isStatus(a.status)) throw new HttpError(400, `That isn't a status. ${STATUS_FIELD.description}`);
-      const id = await insertPost(env, { title: a.title, body: a.body ?? "", author: ADMIN, status: isStatus(a.status) ? a.status : "open" });
+      const id = await insertPost(env, { title: a.title, body: a.body ?? "", tag: a.tag, author: ADMIN, status: isStatus(a.status) ? a.status : "open" });
       return postAfter(env, origin, id);
     },
   },
   {
     name: "update_post",
     title: "Change a post",
-    description: "Changes a request: its title, its status (which is its roadmap column, and completed, rejected or duplicate lock it), the original it duplicates, and its position in its column. Give only what changes. Returns the post as it is now.",
+    description: "Changes a post: its title, description, tag, status (which is its roadmap column, and completed, rejected or duplicate lock it), the original it duplicates, and its position in its column. Give only what changes. A change of status, title, description or tag shows in the post's history, signed Axiom. Returns the post as it is now.",
     destructive: true,
     inputSchema: {
       type: "object",
       properties: {
-        id: { type: "integer", description: "The request's number." },
+        id: { type: "integer", description: "The post's number." },
         title: { type: "string", description: "A new title, 4 to 120 characters." },
+        body: { type: "string", description: "A new description in Markdown, up to 6000 characters (it replaces the whole description)." },
+        tag: TAG_FIELD,
         status: STATUS_FIELD,
-        duplicateOf: { type: ["integer", "null"], description: "With status duplicate: the original request's number (null clears it)." },
+        duplicateOf: { type: ["integer", "null"], description: "With status duplicate: the original post's number (null clears it)." },
         position: { type: "integer", minimum: 1, description: "Where it goes in its column, 1 being the top. Without it, a status change puts it at the top." },
       },
       required: ["id"],
@@ -265,9 +279,21 @@ const TOOLS: Tool[] = [
     },
     act: async (a, env, origin) => {
       const id = Number(a.id);
-      if (a.title === undefined && a.status === undefined && a.duplicateOf === undefined && a.position === undefined) throw new HttpError(400, "Say what to change: title, status, duplicateOf or position.");
-      await changePost(env, id, { title: a.title, status: a.status, dupOf: a.duplicateOf, position: a.position });
+      if ([a.title, a.body, a.tag, a.status, a.duplicateOf, a.position].every((v) => v === undefined)) throw new HttpError(400, "Say what to change: title, body, tag, status, duplicateOf or position.");
+      await changePost(env, id, ADMIN, { title: a.title, body: a.body, tag: a.tag, status: a.status, dupOf: a.duplicateOf, position: a.position });
       return postAfter(env, origin, id);
+    },
+  },
+  {
+    name: "delete_post",
+    title: "Delete a post",
+    description: "Deletes a post for good, with its comments, votes, history and attachments. It can't be undone, and its number is never reused. Only do this when you're asked to.",
+    destructive: true,
+    inputSchema: { type: "object", properties: { id: { type: "integer", description: "The post's number." } }, required: ["id"], additionalProperties: false },
+    act: async (a, env) => {
+      const id = Number(a.id);
+      await removePost(env, id, ADMIN);
+      return { deleted: id };
     },
   },
 ];
@@ -282,6 +308,7 @@ const REST: [string, RegExp, string, (m: RegExpExecArray, body: Args) => Args][]
   ["POST", /^\/api\/agent\/posts$/, "create_post", (_, b) => b],
   ["PATCH", /^\/api\/agent\/posts\/(\d+)$/, "update_post", (m, b) => ({ ...b, id: Number(m[1]) })],
   ["POST", /^\/api\/agent\/posts\/(\d+)\/comments$/, "add_comment", (m, b) => ({ ...b, postId: Number(m[1]) })],
+  ["DELETE", /^\/api\/agent\/posts\/(\d+)$/, "delete_post", (m) => ({ id: Number(m[1]) })],
 ];
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -340,10 +367,10 @@ export async function handleAgent(req: Request, env: Env, path: string): Promise
   for (const [method, re, name, toArgs] of REST) {
     const m = re.exec(path);
     if (!m || req.method !== method) continue;
-    const body = method === "GET" ? {} : ((await req.json().catch(() => null)) as Args | null);
+    const body = method === "GET" || method === "DELETE" ? {} : ((await req.json().catch(() => null)) as Args | null);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Send the fields as a JSON object.");
     const tool = TOOLS.find((t) => t.name === name)!;
     return json(await runTool(tool, toArgs(m, body), env, origin), method === "POST" ? 201 : 200);
   }
-  throw new HttpError(404, "The agent API has GET /api/agent/board, /roadmap and /posts/:id, POST /posts and /posts/:id/comments, PATCH /posts/:id, and /mcp.");
+  throw new HttpError(404, "The agent API has GET /api/agent/board, /roadmap and /posts/:id, POST /posts and /posts/:id/comments, PATCH and DELETE /posts/:id, and /mcp.");
 }

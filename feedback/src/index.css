@@ -5,3 +5,8 @@
 @source "../../components";
 @source "../../lib";
 @source "../../features/cas/toast.tsx";
+
+/* The calculator's page glows behind the device; the board is a plain, flat page (DESIGN.md: no ambient washes). */
+body {
+  background: var(--background);
+}

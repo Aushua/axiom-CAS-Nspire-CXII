@@ -64,3 +64,13 @@ export function similar(posts: PostSummary[], title: string, max = 3): PostSumma
     .slice(0, max)
     .map((x) => x.p);
 }
+
+/** Markdown as plain words, for a list's excerpt: no syntax, code blocks gone, links and pictures by their text. */
+export const plain = (md: string) =>
+  md
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
+    .replace(/\*\*|__|~~|[*`]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();

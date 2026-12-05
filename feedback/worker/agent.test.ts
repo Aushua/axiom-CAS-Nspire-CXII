@@ -20,16 +20,16 @@ describe("agent API", () => {
     expect(init.result.capabilities).toHaveProperty("tools");
     expect((await rpc({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
     const list = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json<{ result: { tools: { name: string; annotations: { readOnlyHint: boolean } }[] } }>();
-    expect(list.result.tools.map((t) => t.name)).toEqual(["board_overview", "list_posts", "get_post", "get_roadmap", "export_board", "add_comment", "create_post", "update_post"]);
-    // Reads say so; the three writes (as Axiom) don't.
-    expect(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual(["add_comment", "create_post", "update_post"]);
+    expect(list.result.tools.map((t) => t.name)).toEqual(["board_overview", "list_posts", "get_post", "get_roadmap", "export_board", "add_comment", "create_post", "update_post", "delete_post"]);
+    // Reads say so; the writes (as Axiom) don't.
+    expect(list.result.tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual(["add_comment", "create_post", "update_post", "delete_post"]);
     const unknown = await (await rpc({ jsonrpc: "2.0", id: 3, method: "resources/list" })).json<{ error: { code: number } }>();
     expect(unknown.error.code).toBe(-32601);
   });
-  it("never deletes, and wants JSON for a write", async () => {
+  it("deletes only a post, and wants JSON for a write", async () => {
     const call = (method: string, path: string, body?: string) =>
       handleAgent(new Request(`https://feedback.test${path}`, { method, body, headers: { Authorization: "Bearer secret-token-123" } }), env, path).catch((e: { status: number }) => e);
-    expect(((await call("DELETE", "/api/agent/posts/1")) as { status: number }).status).toBe(404);
+    expect(((await call("DELETE", "/api/agent/comments/1")) as { status: number }).status).toBe(404);
     expect(((await call("POST", "/api/agent/posts", "not json")) as { status: number }).status).toBe(400);
   });
 });

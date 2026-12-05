@@ -1,12 +1,15 @@
 # Axiom Feedback
 
-The feedback board at **feedback.useaxiom.app**: feature requests (votes, comments with replies, attachments) and a roadmap. It is a Cloudflare Worker of its own, separate from the calculator's, kept in this repo so it can share Axiom's theme and beUI components (`@/components/…`). The calculator links to it from its footer (**Feedback**, beside Privacy; hidden in Press-to-Test).
+The feedback board at **feedback.useaxiom.app**: bug reports, feature requests and general enquiries (votes, comments with replies, attachments, Markdown) and a roadmap. It is a Cloudflare Worker of its own, separate from the calculator's, kept in this repo so it can share Axiom's theme and beUI components (`@/components/…`). The calculator links to it from its footer (**Feedback**, beside Privacy; hidden in Press-to-Test).
 
-- **Anyone** can post a request, comment, reply, attach files and vote. There are no accounts. Each browser keeps a random id in `localStorage` (`axiom-feedback-id`), and the Worker turns its hash into a two-word name such as "Tidy Otter" (`shared/names.ts`). Nobody can pick or change a name, or post as Axiom. Votes show only as "{n} people voted".
+- **Anyone** can post, comment, reply, attach files and vote. Each post has a tag, picked before it can be posted: Bug report, Feature request or General enquiry (`bug`, `feature`, `question`); the board filters by it. A new post starts with its author's vote, as on Reddit.
+- **Authors** can edit their post's title, description and tag until Axiom closes it (Completed, Rejected or Duplicate), and delete it until Axiom takes it up (on the roadmap, or closed). The board knows its author by the same hashed browser id that names them.
+- **Descriptions and comments are Markdown,** written as formatted text with a toolbar (headings, bold, italic, strikethrough, lists, code, quotes, links, attach a picture) or, after **Show Markdown**, as source to paste into. Files dragged onto a post or comment box are attached ("Drop your files here").
+- **History:** each change of a post's status, title, description or tag, by its author, Axiom on the site or an agent, shows in its discussion between the comments, with who made it and when, as GitHub shows an issue's events. The same person changing the same thing again within five minutes updates that entry (and removes it if the change is undone). A title change keeps the old title, as GitHub does; a description edit keeps no copy of the old text. There are no accounts. Each browser keeps a random id in `localStorage` (`axiom-feedback-id`), and the Worker turns its hash into a two-word name such as "Tidy Otter" (`shared/names.ts`). Nobody can pick or change a name, or post as Axiom. Votes show only as "{n} people voted".
 - **A new post needs Cloudflare Turnstile.** When someone starts a post, the widget appears above the Post button and shows "Verifying…" while it checks them. Once it passes it leaves the page, and Post becomes available. The Worker checks the token with Cloudflare before saving anything (`verifyHuman` in `worker/index.ts`). Comments, votes and Axiom's own posts don't need the check.
-- **The maintainer** signs in at `/admin`, which nothing links to, with the `ADMIN_PASSWORD` secret. They then post, comment and vote as **Axiom**, edit a request's title (Edit title, beside it), set its status, delete requests and comments, and drag cards on the roadmap. Alt and the arrow keys move a focused card too.
-- **Agents** (yours) use the agent API with the `AGENT_TOKEN` secret: an MCP server at `/mcp` and JSON at `/api/agent/*` ([below](#the-agent-api)). They can read everything, and comment, post and edit as Axiom. They can never delete.
-- **Statuses:** Open, Under review, Planned, In progress, Completed, Rejected and Duplicate (with a link to the original). Planned, In progress and Completed make the roadmap's columns. Completed, Rejected and Duplicate lock a request: no more votes or replies, except from Axiom, and it sinks below the open ones.
+- **The maintainer** signs in at `/admin`, which nothing links to, with the `ADMIN_PASSWORD` secret. They then post, comment and vote as **Axiom**, edit any post (Edit, beside its title), set its status, delete posts and comments, and drag cards on the roadmap (dnd kit: mouse, pen or touch). Alt and the arrow keys move a focused card too.
+- **Agents** (yours) use the agent API with the `AGENT_TOKEN` secret: an MCP server at `/mcp` and JSON at `/api/agent/*` ([below](#the-agent-api)). They can read everything, and comment, post, edit and delete posts as Axiom.
+- **Statuses:** Open, Under review, Planned, In progress, Completed, Rejected and Duplicate (with a link to the original). Planned, In progress and Completed make the roadmap's columns. Completed, Rejected and Duplicate lock a post: no more votes, replies or edits by its author, except from Axiom, and it sinks below the open ones.
 
 ## Layout
 
@@ -14,11 +17,11 @@ The feedback board at **feedback.useaxiom.app**: feature requests (votes, commen
 |---|---|
 | `worker/index.ts` | The board's API under `/api/*`: posts (with the Turnstile check), votes, comments, files, sign-in. Everything else is static files. |
 | `worker/agent.ts` | The agent API: `/mcp` (MCP over Streamable HTTP, stateless) and the same tools as JSON under `/api/agent/`. |
-| `worker/writes.ts` | Every change to a post or comment (make, comment, retitle, status, duplicate, place), with its checks, for the site and agents alike. |
+| `worker/writes.ts` | Every change to a post or comment (make, comment, edit, tag, status, duplicate, place, delete), with its checks and the post's history, for the site and agents alike. |
 | `worker/common.ts` | What both share: the bindings (`Env`), errors, and reading posts. |
 | `worker/auth.ts` | The admin cookie: an expiry signed with HMAC under `ADMIN_PASSWORD`, so changing the password signs every session out. |
 | `shared/` | What the Worker and the page both use: statuses and limits (`types.ts`), names (`names.ts`), and sorting, filtering, similar titles and roadmap order (`rank.ts`). |
-| `src/` | The page: `board.tsx` (requests and the suggestion form), `turnstile.tsx`, `post.tsx` (one request and its discussion), `roadmap.tsx`, `admin.tsx`, and the shared pieces in `ui.tsx`. |
+| `src/` | The page: `board.tsx` (the posts and the form to post), `turnstile.tsx`, `post.tsx` (one post, its discussion and history), `editor.tsx` (the Markdown editor, Tiptap) and `prose.tsx` (Markdown shown), both loaded only when needed, `roadmap.tsx`, `admin.tsx`, and the shared pieces in `ui.tsx`. |
 | `migrations/` | D1's schema. Add a new numbered file for each change, and never edit one that has already been applied. |
 | `wrangler.jsonc` | The Worker: assets, D1 (`DB`), R2 (`FILES`) and the rate limits. It holds no account IDs, secrets or domain, so it's in git (the root `.gitignore` allows this one file). |
 
@@ -113,7 +116,7 @@ On the same page, the Worker's own `axiom-feedback.<you>.workers.dev` address is
 
 1. Open https://feedback.useaxiom.app. The board loads, empty.
 2. Start a post. "Verifying…" appears above Post, then disappears, and posting works.
-3. Open `/admin` and sign in. You see "Signed in as Axiom", and Edit title beside your post. Mark it Planned and find it on the Roadmap, then delete it.
+3. Open `/admin` and sign in. You see "Signed in as Axiom", and Edit beside your post. Mark it Planned and find it on the Roadmap, then delete it.
 4. Agent API: `curl -H "Authorization: Bearer <AGENT_TOKEN>" https://feedback.useaxiom.app/api/agent/board` returns the board as JSON.
 
 If something fails, `axiom-feedback` → **Observability → Logs** shows the Worker's errors, and **Deployments** shows each build's log.
@@ -137,16 +140,17 @@ For your own AI agents and scripts: everything on the board to read, and Axiom's
 
 | Tool | Gives |
 |---|---|
-| `board_overview` | Totals, posts per status, the roadmap's columns with their items in order, the most-voted open requests, the newest posts and comments. |
-| `list_posts` | Posts with full descriptions. Filter by `status`, search with `query` (titles, descriptions and comments), `sort` (trending, top, discussed, recent), and page with `limit`/`offset`. |
-| `get_post` | One request in full: description, attachments with URLs, votes, status, the post it duplicates, and every comment with its replies. |
+| `board_overview` | Totals, posts per status, the roadmap's columns with their items in order, the most-voted open posts, the newest posts and comments. |
+| `list_posts` | Posts with full descriptions. Filter by `status` and `tag`, search with `query` (titles, descriptions and comments), `sort` (trending, top, discussed, recent), and page with `limit`/`offset`. |
+| `get_post` | One post in full: description, tag, attachments with URLs, votes, status, the post it duplicates, every comment with its replies, and its history. |
 | `get_roadmap` | Planned, In progress and Completed, each item with its position, description and counts. |
 | `export_board` | All of the above at once. |
-| `add_comment` | Comments on a request as Axiom (`postId`, `body`), or replies to a comment (`replyTo`). Works on locked requests. |
-| `create_post` | Makes a request as Axiom (`title`, `body`, `status`). Planned, started or completed put it straight on the roadmap. |
-| `update_post` | Changes a request: `title`, `status` (its roadmap column; completed, rejected and duplicate lock it), `duplicateOf`, and `position` in its column (1 is the top). |
+| `add_comment` | Comments on a post as Axiom (`postId`, `body`), or replies to a comment (`replyTo`). Works on locked posts. |
+| `create_post` | Makes a post as Axiom (`title`, `tag`, `body`, `status`), with Axiom's vote. Planned, started or completed put it straight on the roadmap. |
+| `update_post` | Changes a post: `title`, `body`, `tag`, `status` (its roadmap column; completed, rejected and duplicate lock it), `duplicateOf`, and `position` in its column (1 is the top). |
+| `delete_post` | Deletes a post (`id`) for good, with its comments, votes, history and attachments. |
 
-The three writes are public at once, signed Axiom, through the same checks as the site's forms. Nothing in the agent API deletes; that stays on the site.
+The writes are public at once, signed Axiom (in the post's history too), through the same checks as the site's forms.
 
 Connect it:
 
@@ -174,8 +178,9 @@ claude.ai's web connectors only take servers that sign in with OAuth, so they ca
 | `GET /api/agent/board` | `export_board` |
 | `GET /api/agent/roadmap` | `get_roadmap` |
 | `GET /api/agent/posts/:id` | `get_post` |
-| `POST /api/agent/posts` `{"title", "body", "status"}` | `create_post` |
-| `PATCH /api/agent/posts/:id` `{"title", "status", "duplicateOf", "position"}` | `update_post` |
+| `POST /api/agent/posts` `{"title", "tag", "body", "status"}` | `create_post` |
+| `PATCH /api/agent/posts/:id` `{"title", "body", "tag", "status", "duplicateOf", "position"}` | `update_post` |
+| `DELETE /api/agent/posts/:id` | `delete_post` |
 | `POST /api/agent/posts/:id/comments` `{"body", "replyTo"}` | `add_comment` |
 
 For example: `curl -X PATCH -H "Authorization: Bearer <AGENT_TOKEN>" -H "Content-Type: application/json" -d '{"status":"planned","position":1}' https://feedback.useaxiom.app/api/agent/posts/12`
@@ -187,6 +192,7 @@ To revoke access, put a new `AGENT_TOKEN`. The old one stops working at once.
 - Titles must be 4 to 120 characters, descriptions up to 6,000 and comments up to 3,000. A post or comment can carry up to 4 files of 8 MB each, and only these types: images (PNG, JPEG, GIF, WebP), PDF, text, `.py`, `.tns` and `.axiom`. SVG and HTML are never accepted.
 - Files are served with `nosniff` and a sandboxing CSP. Only images display in the page, and anything else downloads.
 - Each address can make 60 writes and 5 sign-in attempts (or wrong agent tokens) a minute. The write limit is generous because a whole class often shares one address.
-- Text is shown as plain text, never as HTML or markdown, so a post can't inject anything into the page.
+- Descriptions and comments are drawn as Markdown (Streamdown, sanitized). Raw HTML in them shows as text, never as HTML; links open behind Streamdown's "open external link?" check; and pictures show only from the board's own attachments (`/api/files/`), so a post can't load a tracking pixel from elsewhere.
+- Deleting a post deletes it for good: its row, its comments, votes, history and file rows (foreign keys with `ON DELETE CASCADE`, which D1 enforces), and its files in R2. Post numbers come from SQLite's `AUTOINCREMENT`, so a deleted post's number is never handed to a new one, and an old link to it says it was removed rather than opening someone else's post.
 - Turnstile's script loads only once someone starts a post. The page sends the referrer as its origin only (`strict-origin`), which the widget needs to know the site.
 - Clearing a browser's data gives it a new name, and lets it vote again. With no accounts, nothing can prevent that.

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/** The pieces every view of the board shares: status badges, names, times, votes and attachments. */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+/** The pieces every view of the board shares: status and tag badges, names, times, votes, Markdown, and attachments. */
+import { Suspense, lazy, useEffect, useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from "react";
 import { motion } from "motion/react";
 import {
   BadgeCheck,
+  Bug,
   CalendarClock,
   ChevronUp,
   CircleCheck,
@@ -13,46 +14,91 @@ import {
   Eye,
   FileText,
   Hammer,
+  Lightbulb,
+  MessageCircleQuestion,
   Paperclip,
   X,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "@/components/motion/button/base";
+import { DigitSwap } from "@/components/motion/digit-swap";
 import { toast } from "@/features/cas/toast";
 import { cn } from "@/lib/utils";
-import { FILE_TYPES, LIMITS, STATUS_LABEL, fileType, isImage, isLocked, type Author, type FileInfo, type PostSummary, type Status } from "../shared/types";
+import { FILE_TYPES, LIMITS, STATUS_LABEL, TAGS, TAG_LABEL, fileType, isImage, isLocked, type Author, type FileInfo, type PostSummary, type Status, type Tag } from "../shared/types";
 import { api, fileUrl, myName } from "./api";
 
 export const ICON_URL = "/icon.svg";
 
-/** A surface on the page: the privacy page's card. */
-export const CARD = "rounded-xl border border-white/10 bg-white/[0.03]";
+/**
+ * A surface: Axiom's card colour on its hairline, 8px corners (DESIGN.md: adjacent neutral surfaces and
+ * one-pixel borders before any shadow). A list is one surface with hairlines between its rows, not a card per row.
+ */
+export const CARD = "rounded-lg border border-border bg-card";
+
+/** Buttons are 6px rectangles here; beUI's default pill is kept for the calculator's own page. */
+export const SQUARE = "rounded-md";
 
 export const FIELD =
-  "w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5 text-[15px] leading-relaxed text-neutral-100 placeholder:text-neutral-400 transition-colors hover:border-white/20 focus-visible:border-transparent focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50";
+  "w-full rounded-md border border-border bg-background px-3 py-2 text-[14px] leading-relaxed text-neutral-100 placeholder:text-neutral-400 transition-colors hover:border-white/20 focus-visible:border-transparent focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50";
 
 /** Section labels: small caps, as on the privacy page. */
 export const LABEL = "text-[13px] font-semibold tracking-[0.08em] text-neutral-400 uppercase";
 
+/** Each status's icon and its colour. Only the icon is tinted: the label says the status, so colour is never the only cue. */
 export const STATUS_STYLE: Record<Status, { icon: LucideIcon; className: string }> = {
-  open: { icon: CircleDot, className: "bg-white/[0.06] text-neutral-300" },
-  review: { icon: Eye, className: "bg-cyan-500/10 text-cyan-300" },
-  planned: { icon: CalendarClock, className: "bg-sky-500/10 text-sky-300" },
-  started: { icon: Hammer, className: "bg-amber-500/10 text-amber-300" },
-  completed: { icon: CircleCheck, className: "bg-emerald-500/10 text-emerald-300" },
-  rejected: { icon: CircleX, className: "bg-rose-500/10 text-rose-300" },
-  duplicate: { icon: Copy, className: "bg-white/[0.06] text-neutral-400" },
+  open: { icon: CircleDot, className: "text-neutral-400" },
+  review: { icon: Eye, className: "text-cyan-300" },
+  planned: { icon: CalendarClock, className: "text-sky-300" },
+  started: { icon: Hammer, className: "text-amber-300" },
+  completed: { icon: CircleCheck, className: "text-emerald-300" },
+  rejected: { icon: CircleX, className: "text-rose-300" },
+  duplicate: { icon: Copy, className: "text-neutral-400" },
 };
 
+/** A compact status pill: hairline, tinted icon, neutral label. */
 export function StatusBadge({ status, className }: { status: Status; className?: string }) {
   const { icon: Icon, className: tone } = STATUS_STYLE[status];
   return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full py-0.5 pr-2.5 pl-2 text-[12px] font-medium", tone, className)}>
-      <Icon size={13} aria-hidden />
+    <span className={cn("inline-flex h-5 items-center gap-1 rounded-full border border-border pr-2 pl-1.5 text-[12px] font-medium whitespace-nowrap text-neutral-200", className)}>
+      <Icon size={12} aria-hidden className={tone} />
       {STATUS_LABEL[status]}
     </span>
   );
 }
+
+export const TAG_ICON: Record<Tag, LucideIcon> = { bug: Bug, feature: Lightbulb, question: MessageCircleQuestion };
+
+/** A post's kind, as quiet text in its byline: the status is the one pill. */
+export function TagBadge({ tag }: { tag: Tag }) {
+  const Icon = TAG_ICON[tag];
+  return (
+    <span className="inline-flex items-center gap-1 text-[12px] font-medium whitespace-nowrap text-neutral-300">
+      <Icon size={12} aria-hidden className="text-neutral-400" />
+      {TAG_LABEL[tag]}
+    </span>
+  );
+}
+
+/** The quiet dot between the parts of a byline, as in Axiom's command palette. */
+export const Dot = () => <span aria-hidden className="inline-block size-[3px] shrink-0 rounded-full bg-current opacity-50" />;
+
+// Markdown and the editor are big, so they load the first time they're needed; until then the text shows plain.
+const LazyProse = lazy(() => import("./prose"));
+const LazyEditor = lazy(() => import("./editor"));
+const PROSE = "text-[14px] leading-[1.65] break-words text-neutral-300";
+
+/** A post's description or a comment, as Markdown. */
+export const Prose = ({ text, className }: { text: string; className?: string }) => (
+  <Suspense fallback={<p className={cn(PROSE, "whitespace-pre-wrap", className)}>{text}</p>}>
+    <LazyProse text={text} className={cn(PROSE, className)} />
+  </Suspense>
+);
+
+export const MarkdownEditor = (props: ComponentProps<typeof LazyEditor>) => (
+  <Suspense fallback={<div aria-hidden className="rounded-md border border-border bg-background" style={{ height: `calc(${props.rows ?? 4} * 1.65em * 0.875 + 3.25rem)` }} />}>
+    <LazyEditor {...props} />
+  </Suspense>
+);
 
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const STEPS: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -126,9 +172,12 @@ export function useVote(post: PostSummary, onChange: (p: PostSummary) => void) {
   return { toggle, locked, busy };
 }
 
-/** The list's vote button: an arrow over the count, filled once you've voted. */
+/** The list's vote button: an arrow over the count, which rolls when it changes; the accent once you've voted. */
 export function VoteChip({ post, onChange }: { post: PostSummary; onChange: (p: PostSummary) => void }) {
   const { toggle, locked } = useVote(post, onChange);
+  const before = useRef(post.votes);
+  const direction = post.votes >= before.current ? "up" : "down";
+  before.current = post.votes;
   return (
     <motion.button
       type="button"
@@ -139,13 +188,13 @@ export function VoteChip({ post, onChange }: { post: PostSummary; onChange: (p: 
       whileTap={locked ? undefined : { scale: 0.94 }}
       transition={{ type: "spring", mass: 0.8, stiffness: 320, damping: 28 }}
       className={cn(
-        "flex h-14 w-12 shrink-0 flex-col items-center justify-center rounded-lg border text-[15px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed",
-        post.voted ? "border-focus/50 bg-focus/15 text-focus" : "border-white/10 bg-white/[0.03] text-neutral-200 hover:border-white/25 hover:bg-white/[0.06]",
-        locked && "border-white/5 bg-transparent text-neutral-400 hover:border-white/5 hover:bg-transparent",
+        "flex h-12 w-10 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border text-[13px] font-semibold tabular-nums transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed",
+        post.voted ? "border-focus/40 bg-focus/10 text-focus" : "border-border bg-background text-neutral-200 hover:border-white/20 hover:bg-muted",
+        locked && "border-transparent bg-transparent text-neutral-500 hover:border-transparent hover:bg-transparent",
       )}
     >
-      <ChevronUp size={18} aria-hidden strokeWidth={2.5} />
-      {post.votes}
+      <ChevronUp size={16} aria-hidden strokeWidth={2.5} />
+      <DigitSwap value={post.votes} direction={direction} />
     </motion.button>
   );
 }
@@ -162,8 +211,8 @@ export function Attachments({ files }: { files: FileInfo[] }) {
       {images.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {images.map((f) => (
-            <a key={f.key} href={fileUrl(f.key)} target="_blank" rel="noreferrer" className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
-              <img src={fileUrl(f.key)} alt={f.name} loading="lazy" className="h-28 max-w-56 rounded-lg border border-white/10 object-cover transition-opacity hover:opacity-90" />
+            <a key={f.key} href={fileUrl(f.key)} target="_blank" rel="noreferrer" className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">
+              <img src={fileUrl(f.key)} alt={f.name} loading="lazy" className="h-28 max-w-56 rounded-md border border-border object-cover transition-opacity hover:opacity-90" />
             </a>
           ))}
         </div>
@@ -175,7 +224,7 @@ export function Attachments({ files }: { files: FileInfo[] }) {
               <a
                 href={fileUrl(f.key)}
                 download={f.name}
-                className="inline-flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[13px] text-neutral-200 transition-colors hover:border-white/25 focus-visible:outline-2 focus-visible:outline-focus"
+                className="inline-flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2.5 text-[13px] text-neutral-200 transition-colors hover:border-white/20 hover:bg-muted focus-visible:outline-2 focus-visible:outline-focus active:opacity-80"
               >
                 <FileText size={14} aria-hidden className="text-neutral-400" />
                 {f.name}
@@ -193,20 +242,69 @@ const ACCEPT = Object.keys(FILE_TYPES)
   .map((e) => `.${e}`)
   .join(",");
 
-/** Choosing attachments for a post or comment: checked here first, so a refusal comes before the upload. */
+/** `files` with those in `list` added, checked here first so a refusal comes before the upload (each refusal is a toast). */
+export function addFiles(files: File[], list: FileList | null): File[] {
+  const ok: File[] = [];
+  for (const f of list ?? []) {
+    if (!fileType(f.name)) toast.error(`${f.name} can't be attached. Images, PDF, text, .py, .tns and .axiom files can.`);
+    else if (f.size > LIMITS.fileBytes) toast.error(`${f.name} is over ${LIMITS.fileBytes / 1024 / 1024} MB.`);
+    else ok.push(f);
+  }
+  const next = [...files, ...ok];
+  if (next.length > LIMITS.files) toast.error(`Attach at most ${LIMITS.files} files.`);
+  return next.slice(0, LIMITS.files);
+}
+
+/** Files dragged over a form: "Drop your files here" across it, as Axiom says across its whole window. */
+export function DropZone({ onFiles, disabled, className, children }: { onFiles: (list: FileList) => void; disabled?: boolean; className?: string; children: ReactNode }) {
+  const [over, setOver] = useState(false);
+  const depth = useRef(0);
+  const files = (e: DragEvent) => !disabled && e.dataTransfer.types.includes("Files");
+  // Capture, so the text box under the pointer (TipTap) never takes the files itself.
+  return (
+    <div
+      className={cn("relative", className)}
+      onDragEnterCapture={(e) => {
+        if (!files(e)) return;
+        depth.current += 1;
+        setOver(true);
+      }}
+      onDragLeaveCapture={(e) => {
+        if (!files(e)) return;
+        depth.current = Math.max(0, depth.current - 1);
+        if (!depth.current) setOver(false);
+      }}
+      onDragOverCapture={(e) => {
+        if (!files(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+      }}
+      onDropCapture={(e) => {
+        if (!files(e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        depth.current = 0;
+        setOver(false);
+        onFiles(e.dataTransfer.files);
+      }}
+    >
+      {children}
+      {over && (
+        <div className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-lg border border-dashed border-focus/60 bg-background/90">
+          <div className="text-center">
+            <p className="text-[15px] font-medium text-neutral-100">Drop your files here</p>
+            <p className="mt-1 text-[13px] text-neutral-400">Images, PDF, text, .py, .tns or .axiom, up to {LIMITS.files}</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Choosing attachments for a post or comment. */
 export function FilePicker({ files, onChange, disabled }: { files: File[]; onChange: (f: File[]) => void; disabled?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
-  const add = (list: FileList | null) => {
-    const ok: File[] = [];
-    for (const f of list ?? []) {
-      if (!fileType(f.name)) toast.error(`${f.name} can't be attached. Images, PDF, text, .py, .tns and .axiom files can.`);
-      else if (f.size > LIMITS.fileBytes) toast.error(`${f.name} is over ${LIMITS.fileBytes / 1024 / 1024} MB.`);
-      else ok.push(f);
-    }
-    const next = [...files, ...ok];
-    if (next.length > LIMITS.files) toast.error(`Attach at most ${LIMITS.files} files.`);
-    onChange(next.slice(0, LIMITS.files));
-  };
+  const add = (list: FileList | null) => onChange(addFiles(files, list));
   return (
     <div className="flex flex-wrap items-center gap-2">
       <input
@@ -220,18 +318,18 @@ export function FilePicker({ files, onChange, disabled }: { files: File[]; onCha
           e.target.value = "";
         }}
       />
-      <Button type="button" variant="ghost" size="sm" onClick={() => input.current?.click()} disabled={disabled || files.length >= LIMITS.files} className="-ml-2">
+      <Button type="button" variant="ghost" size="sm" onClick={() => input.current?.click()} disabled={disabled || files.length >= LIMITS.files} className={cn(SQUARE, "-ml-2")}>
         <Paperclip size={14} aria-hidden />
         Attach files
       </Button>
       {files.map((f, i) => (
-        <span key={`${f.name}-${i}`} className="inline-flex max-w-full items-center gap-1 rounded-full border border-white/10 py-0.5 pr-1 pl-2.5 text-[12px] text-neutral-300">
+        <span key={`${f.name}-${i}`} className="inline-flex h-7 max-w-full items-center gap-1 rounded-md border border-border bg-background pr-0.5 pl-2.5 text-[12px] text-neutral-300">
           <span className="truncate">{f.name}</span>
           <button
             type="button"
             aria-label={`Remove ${f.name}`}
             onClick={() => onChange(files.filter((_, j) => j !== i))}
-            className="grid size-6 place-items-center rounded-full text-neutral-400 transition-colors hover:bg-white/10 hover:text-neutral-100 focus-visible:outline-2 focus-visible:outline-focus"
+            className="grid size-6 place-items-center rounded-[4px] text-neutral-400 transition-colors hover:bg-white/10 hover:text-neutral-100 focus-visible:outline-2 focus-visible:outline-focus"
           >
             <X size={12} aria-hidden />
           </button>
@@ -262,11 +360,34 @@ export function PostingAs({ name, admin }: { name: string; admin: boolean }) {
 export function Empty({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {
   return (
     <div className={cn(CARD, "flex flex-col items-center px-6 py-12 text-center")}>
-      <span aria-hidden className="grid size-10 place-items-center rounded-lg bg-white/[0.06] text-neutral-400">
-        <Icon size={18} />
-      </span>
-      <p className="mt-3 text-[15px] font-medium text-neutral-100">{title}</p>
-      {children && <p className="mt-1 max-w-prose text-[14px] text-neutral-400">{children}</p>}
+      <Icon size={20} aria-hidden className="text-neutral-500" />
+      <p className="mt-3 text-[14px] font-medium text-neutral-100">{title}</p>
+      {children && <p className="mt-1 max-w-prose text-[13px] text-neutral-400">{children}</p>}
     </div>
+  );
+}
+
+/**
+ * Bug report, Feature request or General enquiry: one must be picked. A segmented control made of real radio
+ * buttons, so the arrow keys move between them and a form can require one.
+ */
+export function TagPicker({ value, onChange }: { value: Tag | null; onChange: (t: Tag) => void }) {
+  return (
+    <fieldset className="inline-flex max-w-full flex-wrap gap-0.5 justify-self-start rounded-md border border-border bg-background p-0.5">
+      <legend className="sr-only">Kind of post</legend>
+      {TAGS.map((t) => {
+        const Icon = TAG_ICON[t];
+        return (
+          <label
+            key={t}
+            className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[4px] px-2.5 text-[13px] font-medium text-neutral-400 transition-colors select-none hover:text-neutral-100 has-checked:bg-muted has-checked:text-neutral-50 has-focus-visible:outline-2 has-focus-visible:outline-focus active:opacity-80"
+          >
+            <input type="radio" name="tag" value={t} checked={value === t} onChange={() => onChange(t)} required className="sr-only" />
+            <Icon size={14} aria-hidden />
+            {TAG_LABEL[t]}
+          </label>
+        );
+      })}
+    </fieldset>
   );
 }
