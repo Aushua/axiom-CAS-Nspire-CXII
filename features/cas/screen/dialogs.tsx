@@ -23,6 +23,7 @@ import { cue } from "../sound";
 import type { EngineProgress, EngineStatus } from "../engine/client";
 import { CheckBox } from "../menus/wizard";
 import { download, screenPng } from "./capture";
+import { HOME_APPS } from "../files/home";
 
 /** A dialog's button, in place of OK. */
 export type Choice = { label: string; run: () => void };
@@ -222,6 +223,7 @@ export function EnginePill({ status, ref, hidden }: { status: EngineStatus; ref?
 }
 
 const GIAC_URL = new URL(`${import.meta.env.BASE_URL}cas/giac/1.9.0/giacwasm.js`, location.href).href;
+const ICON_URL = `${import.meta.env.BASE_URL}icon.svg`;
 const mb = (n: number) => (n / 1e6).toFixed(1);
 
 /**
@@ -229,6 +231,10 @@ const mb = (n: number) => (n / 1e6).toFixed(1);
  * shrinks into the engine pill and flies to its place in the header. An engine
  * already in the offline cache loads in a moment, so it never comes up; nor
  * does one the browser's own cache hands over at once.
+ *
+ * The Home screen's seven apps sit under the name, dim, and each lights in its
+ * own colour as the download passes its seventh: the colour is the progress, not
+ * decoration, and a reader who can't see colour has the bar and the megabytes.
  */
 export function LoadingScreen({
   status,
@@ -306,27 +312,61 @@ export function LoadingScreen({
   const fetching = progress === null || downloading;
   const loaded = progress?.loaded ?? 0;
   const total = progress?.total ?? 1;
+  const share = fetching ? loaded / total : 1;
   return (
     <div ref={scope} className="fixed inset-0 z-50 overflow-hidden border border-transparent bg-background">
-      <div data-ls="content" className="absolute inset-0 flex flex-col items-center justify-center gap-4">
-        <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
-        <div
-          role="progressbar"
-          aria-label="Downloading the maths engine"
-          aria-valuemin={0}
-          aria-valuemax={total}
-          aria-valuenow={loaded}
-          aria-valuetext={`${mb(loaded)} of ${mb(total)} MB`}
-          className="h-0.5 w-40 overflow-hidden rounded-full bg-white/10"
-        >
+      <div data-ls="content" className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
+        <img src={ICON_URL} alt="" className="size-16 rounded-2xl shadow-[0_0_0_1px_rgba(255,255,255,0.06),0_16px_48px_rgba(0,0,0,0.36)]" />
+        <h1 className="mt-5 text-[28px] font-semibold tracking-[-0.03em] text-ink">Axiom</h1>
+        <p className="mt-1 text-[14px] text-muted-foreground">A CAS calculator in your browser</p>
+
+        <ul aria-hidden className="mt-10 flex gap-2.5">
+          {HOME_APPS.map((app, i) => {
+            const lit = share >= (i + 1) / HOME_APPS.length;
+            return (
+              <li key={app.app} className="relative grid size-10 place-items-center overflow-hidden rounded-[10px] border border-white/[0.08] bg-white/[0.03] [&_svg]:size-5">
+                {/* Unlit: the glyph in outline grey. Lit: the app's own colour fades up over it. */}
+                <span className="text-white/25">{app.glyph}</span>
+                <motion.span
+                  className="absolute inset-0 grid place-items-center text-white"
+                  style={{ background: app.colour }}
+                  initial={false}
+                  animate={{ opacity: lit ? 1 : 0, scale: lit || reduce ? 1 : 0.9 }}
+                  transition={{ duration: reduce ? 0 : 0.24, ease: EASE_OUT }}
+                >
+                  {app.glyph}
+                </motion.span>
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="mt-8 w-72 max-w-full">
           <div
-            className="h-full origin-left bg-ink transition-transform duration-150 ease-out motion-reduce:transition-none"
-            style={{ transform: `scaleX(${fetching ? loaded / total : 1})` }}
-          />
+            role="progressbar"
+            aria-label="Downloading the maths engine"
+            aria-valuemin={0}
+            aria-valuemax={total}
+            aria-valuenow={loaded}
+            aria-valuetext={`${mb(loaded)} of ${mb(total)} MB`}
+            className="h-1 overflow-hidden rounded-full bg-white/[0.08]"
+          >
+            <div
+              className="h-full origin-left rounded-full bg-focus transition-transform duration-150 ease-out motion-reduce:transition-none"
+              style={{ transform: `scaleX(${share})` }}
+            />
+          </div>
+          <div className="mt-3 flex items-baseline justify-between gap-4 text-[13px]">
+            <span className="text-neutral-300">{fetching ? "Downloading the maths engine" : <TextShimmer>Starting the engine</TextShimmer>}</span>
+            {fetching && progress && (
+              <span className="tabular-nums text-muted-foreground">
+                {mb(loaded)} / {mb(total)} MB
+              </span>
+            )}
+          </div>
         </div>
-        <span className="text-[12px] tabular-nums text-muted-foreground">
-          {fetching ? `Downloading engine${progress ? ` ${mb(loaded)} / ${mb(total)} MB` : ""}` : <TextShimmer>Starting engine</TextShimmer>}
-        </span>
+
+        <p className="mt-10 max-w-xs text-[12px] leading-relaxed text-neutral-400">Just this once. After this, Axiom starts straight from your device, even offline.</p>
       </div>
       {/* What the pill says, faded in as the screen reaches its size. */}
       <div aria-hidden data-ls="pill" className="absolute inset-0 flex items-center justify-center gap-2 whitespace-nowrap text-[12px] font-medium text-muted-foreground opacity-0">

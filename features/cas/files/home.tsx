@@ -51,6 +51,9 @@ const MORE: Icon[] = [
 ];
 const BY_APP = new Map([...ICONS, ...MORE].map((ic) => [ic.app, ic]));
 
+/** The home row's seven apps, for the first visit's loading screen. */
+export const HOME_APPS: readonly Pick<Icon, "app" | "label" | "colour" | "glyph">[] = ICONS;
+
 /** An app's icon as a small rounded square, sized by the text around it (the add-page menu). */
 export function AppIcon({ app }: { app: string }) {
   const ic = BY_APP.get(app);
