@@ -78,7 +78,7 @@ function when(date: string): string {
 const NOTES =
   "text-[13px] leading-relaxed text-neutral-300 [&_p]:my-0 [&_p+p]:mt-2.5 [&_ul]:my-1 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-1 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:my-1 [&_li]:marker:text-neutral-600 [&_strong]:font-semibold [&_strong]:text-neutral-100 [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-1 [&_code]:py-px [&_code]:text-[0.92em] [&_a]:text-sky-300 [&_a]:underline [&_a]:decoration-sky-300/40 [&_a]:underline-offset-2 hover:[&_a]:decoration-sky-300 [&_blockquote]:my-4 [&_blockquote]:border-l-2 [&_blockquote]:border-white/15 [&_blockquote]:pl-3 [&_blockquote]:text-neutral-400 [&_h4]:mt-4 [&_h4]:text-[12px] [&_h4]:font-semibold [&_h4]:text-neutral-200 [&_img]:rounded-xl [&_img]:border [&_img]:border-white/10 [&_hr]:my-4 [&_hr]:border-white/10";
 /** A release's welcome: the first thing read, so a step larger than the notes and kept to a readable measure. */
-const LEDE = "max-w-prose text-[15px] leading-relaxed text-neutral-300 [&_p]:my-0 [&_p+p]:mt-3 [&_strong]:font-semibold [&_strong]:text-neutral-100 [&_a]:text-sky-300 [&_a]:underline [&_a]:decoration-sky-300/40 [&_a]:underline-offset-2";
+const LEDE = "text-[15px] leading-relaxed text-neutral-300 [&_p]:my-0 [&_p+p]:mt-3 [&_strong]:font-semibold [&_strong]:text-neutral-100 [&_a]:text-sky-300 [&_a]:underline [&_a]:decoration-sky-300/40 [&_a]:underline-offset-2";
 /** A release's markdown sits on a narrow column: a table fills it evenly and its cells wrap (Streamdown's own cells never do). */
 const WIDE = `${NOTES} [&_table]:w-full [&_table]:table-fixed [&_table]:text-[12px] sm:[&_table]:text-[12px] [&_table_th]:whitespace-normal [&_table_td]:whitespace-normal [&_table_th]:px-2 [&_table_td]:px-2 [&_table_th]:[overflow-wrap:anywhere] [&_table_td]:[overflow-wrap:anywhere]`;
 
@@ -465,7 +465,7 @@ const Section = React.forwardRef<HTMLElement, SectionProps>(function Section({ t
         <>
           {cards.intro && (
             <div className="mb-4">
-              <Body md={cards.intro} className={cn(NOTES, "max-w-prose text-[14px]")} {...links} />
+              <Body md={cards.intro} className={cn(NOTES, "text-[14px]")} {...links} />
             </div>
           )}
           <ul className="grid gap-3 sm:grid-cols-2">
@@ -498,7 +498,7 @@ function FeatureCard({ card, order, beat, reduce, wide, onShow, onAddon }: { car
       {addon && <Tile a={addon} className="size-9 shrink-0 rounded-[0.65rem]" iconSize={18} />}
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         {card.title && <Body md={card.title} className={cn(NOTES, "text-[14px] font-semibold leading-snug text-neutral-100", wide && "text-[15px]")} {...links} />}
-        <Body md={card.body} className={cn(NOTES, "text-neutral-400", wide && "max-w-prose")} {...links} />
+        <Body md={card.body} className={cn(NOTES, "text-neutral-400")} {...links} />
         {card.embeds.map((e, i) => (
           <Embed key={i} type={e.type} arg={e.arg} {...(onShow ? { onShow } : {})} />
         ))}
