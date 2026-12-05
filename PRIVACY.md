@@ -6,7 +6,7 @@
 
 ## Who this notice is for
 
-Axiom is a free, open-source calculator that works the way a TI-Nspire does, in a web browser. It is published as free software under the GNU General Public License, version 3 or later. This notice explains what information Axiom handles, where that information is kept, and the only circumstances in which anything leaves your device. It covers the web app at this address, the installed app, and documents opened with either.
+Axiom is a free, open-source calculator that works the way a TI-Nspire does, in a web browser. It is published as free software under the GNU General Public License, version 3 or later. This notice explains what information Axiom handles, where that information is kept, and the only circumstances in which anything leaves your device. It covers the public copy at <https://useaxiom.app>, the installed app, and documents opened with either. Anyone may run their own copy of Axiom, since it is free software. The app behaves the same everywhere, so this notice still describes it, but whoever runs that copy is responsible for their own web host.
 
 The Axiom project operates no service that stores your work. There is no account to create, no user database, and no server that receives your documents, entries, answers or chats. The people who maintain Axiom cannot see them.
 
@@ -47,7 +47,7 @@ Your API key is kept in this browser's storage. Anyone who can use this browser 
 
 ### Add-ons you install
 
-Add-ons are optional. Each one lists the permissions it asks for and, where it uses the network, the hosts it may contact, before you install it. Only the Assistant and Packs use the network; the others work entirely on your device. An add-on cannot read another add-on's data.
+Add-ons are optional. Each one lists the permissions it asks for and, where it uses the network, the hosts it may contact, before you install it. Only the Assistant and Packs contact the network themselves; the others work on your device (Read Aloud's voices are your browser's, below). An add-on cannot read another add-on's data.
 
 ### Packs
 
@@ -55,7 +55,7 @@ Packs are scripts published in GitHub repositories by third parties. When you in
 
 ### What's new
 
-Opening **What's new** fetches the release notes from GitHub so they are current without a new build. That request goes to GitHub and carries nothing about your documents.
+**What's new** fetches the release notes from GitHub (`raw.githubusercontent.com`) so they are current without a new build. That happens when you open it, and when it opens by itself once after an update. The request carries nothing about you or your documents, and GitHub sees it as any web server would.
 
 ### Delivering the app
 
@@ -67,11 +67,13 @@ The Read Aloud add-on uses the voices your browser or operating system provides.
 
 ### A connected calculator
 
-The Handheld add-ons talk to a TI-Nspire over a USB cable using the browser's WebUSB support. Documents, screenshots and settings travel over that cable only; nothing about the connection is sent over a network.
+**Handheld** in the header and the Handheld Extended add-on talk to a TI-Nspire over a USB cable using the browser's WebUSB support. Documents, screenshots and settings travel over that cable only; nothing about the connection is sent over a network.
 
 ## Share links
 
-A share link carries a whole document inside the part of the address that follows `#`. Browsers never send that part to a server, so a link shares a document without uploading it anywhere. Anyone who receives the link can read the document, so treat it as you would the document itself.
+A share link carries a whole document inside the part of the address that follows `#`. Browsers never send that part to a server, so a link shares a document without uploading it anywhere. Anyone who receives the link can read the document, so treat it as you would the document itself. Sending a link through the share sheet, by email or as a QR code hands it to the app or person you choose, under their terms.
+
+Lessons (`#L=`) and Teacher Kit quizzes (`#Q=`) travel the same way. A student's answer code from Teacher Kit holds the name the student typed and their answers. It goes only where the student pastes or sends it, and a teacher who collects codes keeps them in their own browser. Axiom never transmits either.
 
 ## Security
 
@@ -93,7 +95,9 @@ Axiom is made for students and asks nothing about them. There is no account, no 
 
 ## Changes to this notice
 
-This notice is updated when Axiom's behaviour changes. The date at the top of this page is the date of the last change. A change that affects what leaves your device is also described in **What's new**.
+This notice is updated when Axiom's behaviour changes, and a change takes effect when it is published. A change that affects what leaves your device is also described in **What's new**, and earlier versions of this notice are kept in the project's public history on GitHub.
+
+Last changed: 5 December 2026.
 
 ## Contact
 

@@ -17,7 +17,7 @@ import { appHref } from "./route";
 import statement from "../PRIVACY.md?raw";
 
 /** The day the notice last changed, written out; PRIVACY.md says the same. */
-const UPDATED = "2 December 2026";
+const UPDATED = "5 December 2026";
 
 // The statement is long and Streamdown brings the maths renderer with it, so it
 // arrives after the summary, which is plain React.
@@ -27,7 +27,7 @@ const LazyMarkdown = React.lazy(() => import("@/components/markdown").then((m) =
 const SHORT: [LucideIcon, string, string][] = [
   [Laptop, "Your work stays on your device", "Documents, settings and chats are saved in this browser. They are never uploaded, and there is no account."],
   [WifiOff, "No tracking, no ads, no cookies", "Axiom counts nothing, profiles nobody and shows no advertising. There is no analytics code to switch off."],
-  [KeyRound, "Only the assistant uses the internet", "It is off unless you install it, and it talks only to the AI provider you pick, with your own key."],
+  [KeyRound, "Only what you choose goes online", "The assistant talks only to the AI provider you pick, with your own key, and packs download from GitHub; both are off until you turn them on. The release notes come from GitHub too, and carry nothing about you."],
   [Scale, "You decide what is kept", "Delete a document, a chat or everything at once, at any time. Nothing is held on a server we could lose."],
 ];
 

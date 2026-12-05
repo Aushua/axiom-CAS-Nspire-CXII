@@ -145,6 +145,9 @@
   calculator's new footer carries Axiom's mark, a **Privacy** link to it and a line saying
   it isn't Texas Instruments' project; the notice is the same page, so it opens offline
   like the calculator does.
+  The notice covers share links, Lessons and Teacher Kit links, and the student's name in
+  a Teacher Kit answer code, and it carries its own last-changed date. The summary no
+  longer says only the assistant goes online: packs and What's new reach GitHub too.
 - **Themes and maths faces** (`screen/themes.ts`, `math/font.ts`): nine themes — Studio,
   Graphite, Paper, Desk, Dock, Deck, Island, Rail and Split — each laying out the bar,
   keypad and screen and setting the page's colours, and four maths faces — Libertinus (the
@@ -299,6 +302,13 @@ axiom.commands.add({
   brought a chunk for every language and theme, so opening the chat or **What's new**
   fetched and cached hundreds of files. The highlighter now asks for the five languages
   a block can have, in `components/agents/agent-code.tsx`.
+- **README** rewritten around what Axiom is now: the add-ons, the handheld link, themes,
+  Share and Press-to-Test, with the live site at the top. Its pictures are real
+  screenshots made by `scripts/readme-shots.mjs`, which builds a document through the
+  assistant's tools (no model or key needed) and replaces the hand-drawn hero and the old
+  showcase; `how-it-works.svg` now shows packs, GitHub and the USB link. `package.json`'s `homepage` is
+  `https://useaxiom.app`, the one official address, instead of a GitHub Pages one that no
+  longer exists.
 - Every add-on moved under `features/cas/addons/<id>/`, beside the registry, the API and
   the kit it uses, so the rest of `features/cas/` is the handheld alone. An add-on's `id`
   is still its folder name; `scripts/precache.mjs` now finds the entries one level down

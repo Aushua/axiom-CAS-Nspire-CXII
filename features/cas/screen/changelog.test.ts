@@ -11,7 +11,7 @@ const MD = `
 
 ## [v0.4.0](https://example.com/compare/v0.3.0...v0.4.0) — 2026-12-01
 
-![The hero](assets/readme/hero.svg)
+![The hero](assets/readme/calculator.png)
 
 A lede with [a link](docs/x.md).
 
@@ -50,7 +50,7 @@ describe("the changelog", () => {
   });
 
   it("takes the first picture as the hero and reads relative files from main", () => {
-    expect(releases[0]!.hero).toEqual({ src: "https://raw.githubusercontent.com/notnooob/axiom/main/assets/readme/hero.svg", alt: "The hero" });
+    expect(releases[0]!.hero).toEqual({ src: "https://raw.githubusercontent.com/notnooob/axiom/main/assets/readme/calculator.png", alt: "The hero" });
     expect(releases[0]!.lede).toContain("(https://raw.githubusercontent.com/notnooob/axiom/main/docs/x.md)");
     expect(releases[0]!.sections[0]).toEqual({ title: "Added", body: "- One thing.\n- Another, with ![a picture](https://raw.githubusercontent.com/notnooob/axiom/main/assets/a.png)." });
     // A picture further down stays where it is.

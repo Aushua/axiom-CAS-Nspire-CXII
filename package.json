@@ -7,7 +7,7 @@
     "type": "git",
     "url": "git+https://github.com/notnooob/axiom.git"
   },
-  "homepage": "https://notnooob.github.io/axiom/",
+  "homepage": "https://useaxiom.app",
   "bugs": "https://github.com/notnooob/axiom/issues",
   "type": "module",
   "scripts": {

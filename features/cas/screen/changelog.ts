@@ -9,7 +9,7 @@
  * A release's first picture is its hero, drawn above the title; the rest is
  * ordinary markdown, split at its `### ` headings so the panel can bring each
  * one in on its own. Relative pictures and links point at the repo on main, so
- * the file can name `assets/readme/hero.svg` and mean the one that's there.
+ * the file can name `assets/readme/calculator.png` and mean the one that's there.
  *
  * A body is read in `blocks`: markdown, a task line (`- [x] …`, drawn with
  * beUI's checkbox) and an embed (`:::addon assistant`, drawn as the store's
