@@ -85,6 +85,7 @@ describe("the changelog", () => {
     expect(draft!.lede).toContain("A line that is never shown.");
     expect(draft!.url).toBeUndefined();
     expect(uncommittedOf("# A file with no draft")).toBeUndefined();
+    expect(uncommittedOf("## Uncommitted\n\n## [v1.0.0](x) — 2026-01-01\n\nNotes.")).toBeUndefined();
   });
 
   it("reads a body's task lines and embeds, and neither inside a fence", () => {
@@ -116,10 +117,11 @@ describe("the changelog", () => {
   });
 
   it("parses the file this build ships with", () => {
-    expect(bundledReleases.map((r) => r.version)).toEqual(["v0.3.0"]);
-    expect(bundledReleases[0]!.sections.length).toBeGreaterThan(1);
-    expect(bundledDraft).toMatchObject({ version: "Uncommitted", draft: true });
-    expect(bundledDraft!.hero?.src).toContain("assets/changelog/0.4.0.png");
-    expect(bundledDraft!.sections.map((s) => s.title)).toContain("Under the hood");
+    expect(bundledReleases.map((r) => r.version)).toEqual(["v0.4.0", "v0.3.0"]);
+    expect(bundledReleases[0]).toMatchObject({ date: "2026-12-05", url: "https://github.com/notnooob/axiom/compare/v0.3.0...v0.4.0" });
+    expect(bundledReleases[0]!.hero?.src).toContain("assets/changelog/0.4.0.png");
+    expect(bundledReleases[0]!.sections.map((s) => s.title)).toContain("Under the hood");
+    expect(bundledReleases[1]!.sections.length).toBeGreaterThan(1);
+    expect(bundledDraft).toBeUndefined();
   });
 });

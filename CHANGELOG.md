@@ -28,6 +28,8 @@
 
 ## Uncommitted
 
+## [v0.4.0](https://github.com/notnooob/axiom/compare/v0.3.0...v0.4.0) — 2026-12-05
+
 ![Axiom 0.4: Analyze Graph marking a maximum, a zero and a minimum; the command palette; nine themes; the Add-ons store; sharing a document as a link; endless practice; and a TI-Nspire on a cable, round the words Axiom 0.4](assets/changelog/0.4.0.png)
 
 We're excited to bring you Axiom 0.4, our biggest update yet. Axiom now talks to a real TI-Nspire over a USB cable, its menus match the handheld's in every app, a whole document fits in one link, and an add-on store lets you choose the extras you want. Here's what's new.
@@ -73,7 +75,7 @@ The new **Add-ons** store (the puzzle in the header) holds everything the handhe
 - [Presenter](#addon:presenter): the calculator full screen for a class, with keycaps, a laser pointer and a connected handheld's screen.
 - [Snapshot](#addon:snapshot): the screen as a tidy card for a slide or a chat.
 - [Read Aloud](#addon:read-aloud): hear the entry line, the history or a Notes page, with the maths read as words.
-- [Assistant](#addon:ai): the AI tutor is now an add-on. Its replies cite the calculator entries they came from (click one to see it ringed on the page), and it names the documents it makes.
+- [Assistant](#addon:ai): the AI tutor is now an add-on. Its replies cite the calculator entries they came from (click one to see it ringed on the page), it names the documents it makes, and each chat is titled by its topic.
 - **Packs:** Commands, key combinations and forms from GitHub repos (Add-ons ▸ Packs, off until you switch it on), run in a sandbox that can only reach what each pack declares.
 
 ### Make it yours
@@ -99,6 +101,8 @@ The new **Add-ons** store (the puzzle in the header) holds everything the handhe
 - History no longer clips an italic last letter, and a cell's maths shrinks to fit instead of being cut off.
 - Graph labels keep clear of each other and the axes. Three page tabs keep clear of the title, and their arrows go to the previous and next page.
 - Shift+F10 opens the Calculator's context menu.
+- Lists & Spreadsheet keeps column A and the formula row in view after you scroll back.
+- A long document title keeps both its ends in view.
 
 ### Under the hood
 

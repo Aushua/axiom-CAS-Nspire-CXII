@@ -107,7 +107,7 @@ export function parseChangelog(md: string): Release[] {
  */
 export function uncommittedOf(md: string): Release | undefined {
   const block = sections(md, 2).find(({ head }) => /^uncommitted\b/i.test(head));
-  return block ? { ...build(block.head, block.body), version: "Uncommitted", date: "N/A", draft: true } : undefined;
+  return block?.body.trim() ? { ...build(block.head, block.body), version: "Uncommitted", date: "N/A", draft: true } : undefined;
 }
 
 /** What a release's body is made of. */
