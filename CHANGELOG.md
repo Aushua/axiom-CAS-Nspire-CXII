@@ -28,18 +28,31 @@
 
 ## Uncommitted
 
-### Added
+## [v0.4.1](https://github.com/notnooob/axiom/compare/v0.4.0...v0.4.1) — 2026-12-05
 
-- **Feedback board** (`feedback/`, served at feedback.useaxiom.app): a second Cloudflare Worker, separate from the calculator's, with two tabs. **Feature requests** has posting with attachments (R2), votes shown only as "{n} people voted", comments with one level of replies, filtering by status, sorting (Trending, Most wanted, Most discussed, Recent), search, and similar titles suggested while you type one. **Roadmap** has Planned, In progress and Completed columns. There are no accounts: each browser keeps a random id, and its hash picks a two-word name that nobody can choose (`feedback/shared/names.ts`). The maintainer signs in at the unlinked `/admin` as **Axiom** to comment, edit titles, set statuses (Open, Under review, Planned, In progress, Completed, Rejected, Duplicate), delete, and drag roadmap cards (Alt+arrows from the keyboard). Completed, Rejected and Duplicate lock a request's votes and replies, and sink it below the open ones. A new post needs Cloudflare Turnstile. The widget shows "Verifying…" above Post only while it checks, then leaves the page, and the Worker confirms the token with Cloudflare before saving (`verifyHuman` in `feedback/worker/index.ts`). Without its keys, posting is refused rather than unchecked. An **agent API** behind the `AGENT_TOKEN` bearer token gives agents every post, description, comment, status and roadmap column. They can also act as Axiom: comment and reply, make posts, retitle them, and set their status, duplicate and roadmap position. It never deletes. It is an MCP server at `/mcp` (`board_overview`, `list_posts`, `get_post`, `get_roadmap`, `export_board`, `add_comment`, `create_post`, `update_post`; `feedback/worker/agent.ts`) and the same as JSON under `/api/agent/`. The site and agents change posts through the same checks (`feedback/worker/writes.ts`). Posts, comments and votes are kept in D1. The full deployment guide is in `feedback/README.md`.
-- **Feedback** in the page's footer, beside Privacy (`screen/footer.tsx`): opens feedback.useaxiom.app in a new tab, in every theme. It is hidden in Press-to-Test.
+![Axiom 0.4.1: the feedback board's requests with their votes, a reply from Axiom in a discussion, a two-word name instead of an account, the Feedback link under the calculator, and the roadmap's Planned, In progress and Completed columns, round the words Axiom 0.4.1, the feedback board](assets/changelog/0.4.1.png)
 
-### Changed
+Axiom 0.4.1 is a small update with a big ear: there's now a place to tell us what Axiom should do next. Suggest a feature, vote for the ones you want, and follow along as they're planned and built.
 
-- **Privacy notice** (`PRIVACY.md`, at `/privacy`): it now covers the feedback board. A new "The feedback board" part under "When information leaves your device" says that posts are public, that only a hash of a browser's random id is kept, how rate limiting uses IP addresses, and how to ask for a post to be removed. It also explains the Turnstile check on a new post and what Cloudflare reads for it. The cookies, rights and children sections say the same. The summary's "Leaves only when you choose" list gains "The feedback board".
+### Your say in what comes next
+
+- **The feedback board:** **Feedback**, at the foot of the page beside Privacy, opens feedback.useaxiom.app in a new tab. Sum your idea up in a few words, add a description and screenshots if you like, and the board shows similar requests as you type, so a good idea gets another vote rather than a second post.
+- **Vote and discuss:** Vote for the requests you want, and comment on and reply to them. The board shows how many people voted, never who. Filter by status, search, and sort by Trending, Most wanted, Most discussed or Recent.
+- **Hear back from Axiom:** Replies from the team are signed Axiom. Every request shows where it stands: Under review, Planned, In progress, Completed, or Rejected with the reason why.
+- **The roadmap:** The **Roadmap** tab shows what's Planned, what's In progress and what was recently Completed.
+- **No account needed:** There's nothing to sign up for. The board makes up a two-word name for you, such as "Tidy Otter", and your browser keeps it for next time. A quick check from Cloudflare runs while you post a new request, then gets out of the way.
+
+### Good to know
+
+- **Your work still stays on your device.** The calculator sends nothing to the board. The board is a website of its own, and what you post there is public, so leave out your name and school. The privacy notice now explains what the board keeps and how to have a post removed. Press-to-Test hides the Feedback link.
 
 ### Under the hood
 
-- `npm run feedback:dev`, `feedback:build` and `feedback:deploy` run the board locally (D1 and R2 simulated), build it, and deploy it through `@cloudflare/vite-plugin`. `wrangler`, `@cloudflare/vite-plugin` and `@cloudflare/workers-types` are new dev dependencies. The root `.gitignore` now allows `feedback/wrangler.jsonc`, which holds no account IDs, secrets or domain: feedback.useaxiom.app is attached in the dashboard.
+- The feedback board is `feedback/`: a second Cloudflare Worker (`axiom-feedback`), separate from the calculator's. Posts, comments and votes are in D1 and attachments in R2. Each browser's random id is hashed into its name (`feedback/shared/names.ts`), and the Worker confirms Cloudflare Turnstile's token before saving a new post, refusing posts rather than skipping the check without its keys (`verifyHuman` in `feedback/worker/index.ts`). The maintainer signs in at the unlinked `/admin` as Axiom to comment, edit titles, set statuses, delete, and drag roadmap cards (Alt+arrows from the keyboard).
+- The board's agent API, behind the `AGENT_TOKEN` bearer token, reads every post, comment, status and roadmap column, and comments, posts and edits as Axiom. It never deletes. It is an MCP server at `/mcp` (`board_overview`, `list_posts`, `get_post`, `get_roadmap`, `export_board`, `add_comment`, `create_post`, `update_post`; `feedback/worker/agent.ts`) with the same tools as JSON under `/api/agent/`. The site and agents change posts through the same checks (`feedback/worker/writes.ts`). Deployment, from the Cloudflare dashboard or the CLI, is in `feedback/README.md`.
+- The footer's Feedback link is in `screen/footer.tsx` (`tests/footer.e2e.ts`). `PRIVACY.md` gains "The feedback board" under "When information leaves your device", and `src/privacy.tsx`'s summary lists the board.
+- `npm run feedback:dev`, `feedback:build` and `feedback:deploy` run the board locally (D1 and R2 simulated), build it, and deploy it through `@cloudflare/vite-plugin`. `wrangler`, `@cloudflare/vite-plugin` and `@cloudflare/workers-types` are new dev dependencies. The root `.gitignore` allows `feedback/wrangler.jsonc`, which holds no account IDs, secrets or domain.
+- `scripts/make-release-hero.mjs` now draws 0.4.1's hero from a sample board it fills through the board's own API.
 
 ## [v0.4.0](https://github.com/notnooob/axiom/compare/v0.3.0...v0.4.0) — 2026-12-05
 
