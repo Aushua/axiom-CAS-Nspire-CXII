@@ -1,6 +1,6 @@
 # Axiom Feedback
 
-The feedback board at **feedback.useaxiom.app**: feature requests (votes, comments with replies, attachments) and a roadmap. It is a Cloudflare Worker of its own, separate from the calculator's, kept in this repo so it can share Axiom's theme and beUI components (`@/components/…`).
+The feedback board at **feedback.useaxiom.app**: feature requests (votes, comments with replies, attachments) and a roadmap. It is a Cloudflare Worker of its own, separate from the calculator's, kept in this repo so it can share Axiom's theme and beUI components (`@/components/…`). The calculator links to it from its footer (**Feedback**, beside Privacy; hidden in Press-to-Test).
 
 - **Anyone** can post a request, comment, reply, attach files and vote. There are no accounts. Each browser keeps a random id in `localStorage` (`axiom-feedback-id`), and the Worker turns its hash into a two-word name such as "Tidy Otter" (`shared/names.ts`). Nobody can pick or change a name, or post as Axiom. Votes show only as "{n} people voted".
 - **A new post needs Cloudflare Turnstile.** When someone starts a post, the widget appears above the Post button and shows "Verifying…" while it checks them. Once it passes it leaves the page, and Post becomes available. The Worker checks the token with Cloudflare before saving anything (`verifyHuman` in `worker/index.ts`). Comments, votes and Axiom's own posts don't need the check.
