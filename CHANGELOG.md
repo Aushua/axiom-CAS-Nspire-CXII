@@ -89,7 +89,7 @@ The new **Add-ons** store (the puzzle in the header) holds everything the handhe
 ### Also new
 
 - **What's new:** This window. The version next to Axiom opens it, and it opens once by itself after an update. Each release shows its features as cards with a row of sections to jump between, and its picture opens full size with zoom.
-- **Privacy:** A page at the foot of the window explains what Axiom does with your information: it keeps your work on your device, with no account and no tracking.
+- **Privacy:** A page at the foot of the window explains what Axiom does with your information. It opens on a map of where everything lives (what stays on your device, and the short list of what can ever leave it), then the full notice in numbered sections with a contents list that follows you as you read.
 - **A new loading screen:** On your first visit, Axiom's seven apps light up one by one in their own colours as the maths engine downloads, beside a progress bar. After that it starts straight from your device.
 
 ### Fixed
@@ -108,6 +108,7 @@ The new **Add-ons** store (the puzzle in the header) holds everything the handhe
 - The handheld link (`features/cas/link/`) is ported from libnspire and was checked on a real CX II. `?simcalc` puts a simulated calculator on the cable in development.
 - Packs run in QuickJS in a worker (`features/cas/addons/packs/`).
 - Code blocks load only the syntax highlighting they use.
+- `/privacy` (`src/privacy.tsx`) cuts `PRIVACY.md` at its `##` headings into numbered sections, with a sticky contents list on wide screens that marks the section in view (an IntersectionObserver), after an opening drawn in React: where everything is kept, what leaves and when, what is never collected and what you control.
 - The first visit's loading screen (`LoadingScreen` in `screen/dialogs.tsx`) lights the Home screen's app tiles (`HOME_APPS` in `files/home.tsx`) by the download's share, over a progress bar in Axiom's blue; the boot splash in `index.html` draws the same mark and name with an indeterminate bar.
 - What's new draws a section's list as cards (`cardsOf` in `features/cas/screen/changelog.ts`): an item's bold lead or add-on link is its title, and an add-on's card wears its store tile. Fixed is a compact list, Under the hood a fold, and the modal is wider and taller (`screen/changelog-panel.tsx`).
 - An end-to-end suite (`tests/*.e2e.ts`) drives the real app in Chromium.

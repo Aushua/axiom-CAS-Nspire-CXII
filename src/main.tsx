@@ -28,7 +28,7 @@ createRoot(document.getElementById("root")!).render(
     {/* Every animation follows the system's reduced-motion setting. */}
     <MotionConfig reducedMotion="user">
       <TooltipProvider>
-      <main className={privacy ? "relative mx-auto flex min-h-dvh w-full max-w-3xl flex-col items-start px-4 py-6 sm:px-6" : "relative flex min-h-dvh flex-col items-center justify-center px-3 py-5 sm:px-6"}>
+      <main className={privacy ? "relative mx-auto flex min-h-dvh w-full max-w-4xl flex-col items-start px-4 py-6 sm:px-6" : "relative flex min-h-dvh flex-col items-center justify-center px-3 py-5 sm:px-6"}>
         {privacy ? <PrivacyPage /> : <h1 className="sr-only">Axiom calculator</h1>}
         {privacy ? null : <CasApp />}
       </main>
