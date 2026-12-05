@@ -1,0 +1,20 @@
+// The feedback board's Worker: the page's files, its API (worker/index.ts), the agent API
+// (worker/agent.ts), D1 for posts, comments and votes, and R2 for attachments. No IDs are written
+// here: the database and the bucket are found by name. The secrets (ADMIN_PASSWORD,
+// TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY, AGENT_TOKEN) are set with `wrangler secret put`, and the
+// feedback.useaxiom.app domain is added in the dashboard (see README.md), so neither is in this file.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "axiom-feedback",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-11-01",
+  // The page is one HTML file: /roadmap, /posts/12 and /admin all load it. Only /api/* and /mcp run the Worker.
+  "assets": { "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/mcp"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "axiom-feedback", "migrations_dir": "./migrations" }],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "axiom-feedback-files" }],
+  "ratelimits": [
+    { "name": "WRITES", "namespace_id": "4101", "simple": { "limit": 60, "period": 60 } },
+    { "name": "LOGINS", "namespace_id": "4102", "simple": { "limit": 5, "period": 60 } }
+  ],
+  "observability": { "enabled": true }
+}

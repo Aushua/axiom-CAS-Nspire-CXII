@@ -122,6 +122,7 @@ describe("the changelog", () => {
     expect(bundledReleases[0]!.hero?.src).toContain("assets/changelog/0.4.0.png");
     expect(bundledReleases[0]!.sections.map((s) => s.title)).toContain("Under the hood");
     expect(bundledReleases[1]!.sections.length).toBeGreaterThan(1);
-    expect(bundledDraft).toBeUndefined();
+    // The next release's notes, in progress (a release empties them and moves this to the new release).
+    expect(bundledDraft).toMatchObject({ version: "Uncommitted", draft: true });
   });
 });
