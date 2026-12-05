@@ -15,7 +15,7 @@ import { LIMITS, isImage, isLocked, isStatus } from "../shared/types";
 import { handleAgent } from "./agent";
 import { adminCookie, clearCookie, isAdmin, passwordMatches } from "./auth";
 import { ADMIN, HttpError, SUMMARY, json, readPost, summary, type Env, type PostRow } from "./common";
-import { changePost, cleanText, insertComment, insertPost, statusOf, uploads, type PostChange } from "./writes";
+import { changePost, cleanTag, cleanText, dropFiles, insertComment, insertPost, removePost, statusOf, uploads, type PostChange } from "./writes";
 
 export type { Env };
 
@@ -85,7 +85,7 @@ async function listPosts(c: Ctx) {
 
 async function getPost(c: Ctx, id: number) {
   const page = await readPost(c.env.DB, id, c.me ?? "");
-  if (!page) throw new HttpError(404, "That request doesn't exist, or it was removed.");
+  if (!page) throw new HttpError(404, "That post doesn't exist, or it was removed.");
   return json(page);
 }
 
@@ -96,9 +96,10 @@ async function createPost(c: Ctx) {
   const wanted = form.get("status");
   const files = uploads(form);
   // The cheap checks first, so a typo doesn't use up Turnstile's one-time token.
-  const post = { title: form.get("title"), body: form.get("body"), author, status: c.admin && isStatus(wanted) ? wanted : ("open" as const) };
+  const post = { title: form.get("title"), body: form.get("body"), tag: form.get("tag"), author, status: c.admin && isStatus(wanted) ? wanted : ("open" as const) };
   cleanText(post.title, LIMITS.title, "the title");
   cleanText(post.body ?? "", [0, LIMITS.body], "the description");
+  cleanTag(post.tag);
   await verifyHuman(c, form);
   return json({ id: await insertPost(c.env, post, files) }, 201);
 }
@@ -123,23 +124,16 @@ async function addComment(c: Ctx, postId: number) {
   return json({ id }, 201);
 }
 
+/** Its author edits a post's title, description and tag; Axiom also moderates it (changePost says who may do what). */
 async function updatePost(c: Ctx, id: number) {
-  needAdmin(c);
-  const { title, status, dupOf, pos } = (await c.req.json().catch(() => ({}))) as PostChange;
-  await changePost(c.env, id, { title, status, dupOf, pos });
+  await slowDown(c.env.WRITES, c.ip);
+  const { title, body, tag, status, dupOf, pos } = (await c.req.json().catch(() => ({}))) as PostChange;
+  await changePost(c.env, id, needMe(c), { title, body, tag, status, dupOf, pos });
   return json({ ok: true });
 }
 
-/** Deletes the R2 objects behind the file rows a query finds; the rows go with their post or comment. */
-async function dropFiles(env: Env, sql: string, id: number) {
-  const { results } = await env.DB.prepare(sql).bind(id).all<{ key: string }>();
-  if (results.length) await env.FILES.delete(results.map((r) => r.key));
-}
-
 async function deletePost(c: Ctx, id: number) {
-  needAdmin(c);
-  await dropFiles(c.env, "SELECT key FROM files WHERE post_id = ?", id);
-  await c.env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id).run();
+  await removePost(c.env, id, needMe(c));
   return json({ ok: true });
 }
 

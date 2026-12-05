@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { ADMIN_NAME, WORDS, hashId, nameOf } from "./names";
-import { countByStatus, column, posBetween, rank, similar } from "./rank";
+import { countByStatus, column, plain, posBetween, rank, similar } from "./rank";
 import type { PostSummary } from "./types";
 
 const H = 3_600_000;
 const NOW = 1_000 * H;
 const post = (id: number, o: Partial<PostSummary> = {}): PostSummary => ({
-  id, title: `Post ${id}`, excerpt: "", name: "Calm Otter", admin: false, status: "open", statusAt: null, dupOf: null,
+  id, title: `Post ${id}`, tag: "feature", excerpt: "", mine: false, name: "Calm Otter", admin: false, status: "open", statusAt: null, dupOf: null,
   pos: 0, created: NOW - H, votes: 0, comments: 0, voted: false, ...o,
 });
 
@@ -56,5 +56,11 @@ describe("roadmap order", () => {
     expect(posBetween(undefined, -1)).toBe(-2);
     expect(posBetween(2, undefined)).toBe(3);
     expect(posBetween(undefined, undefined)).toBe(0);
+  });
+});
+
+describe("excerpts", () => {
+  it("shows Markdown as plain words", () => {
+    expect(plain("## Graphs\n\n- **Bold** and _snake_case_ with `code`\n> a [link](https://x.y) ![pic](/a.png)\n```\nskip()\n```\n1. done")).toBe("Graphs Bold and _snake_case_ with code a link pic done");
   });
 });

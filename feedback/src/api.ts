@@ -6,7 +6,7 @@
  * show it before they post. Clearing the browser's data starts a new name.
  */
 import { hashId, nameOf } from "../shared/names";
-import type { PostPage, PostSummary, Status } from "../shared/types";
+import type { PostPage, PostSummary, Status, Tag } from "../shared/types";
 
 const KEY = "axiom-feedback-id";
 
@@ -42,12 +42,13 @@ export const api = {
   me: () => call<{ admin: boolean; turnstile: string | null }>("/me"),
   posts: () => call<{ posts: PostSummary[] }>("/posts").then((r) => r.posts),
   post: (id: number) => call<PostPage>(`/posts/${id}`),
-  /** title, body, files (and status, for Axiom). */
+  /** title, body, tag, files (and status, for Axiom). */
   create: (form: FormData) => call<{ id: number }>("/posts", { method: "POST", body: form }),
   vote: (id: number) => call<{ votes: number; voted: boolean }>(`/posts/${id}/vote`, { method: "POST" }),
   /** body, files, parent. */
   comment: (id: number, form: FormData) => call<{ id: number }>(`/posts/${id}/comments`, { method: "POST", body: form }),
-  update: (id: number, change: { title?: string; status?: Status; dupOf?: number | null; pos?: number }) => call(`/posts/${id}`, send("PATCH", change)),
+  /** Its author edits title, body and tag; Axiom also sets status, dupOf and pos. */
+  update: (id: number, change: { title?: string; body?: string; tag?: Tag; status?: Status; dupOf?: number | null; pos?: number }) => call(`/posts/${id}`, send("PATCH", change)),
   remove: (id: number) => call(`/posts/${id}`, { method: "DELETE" }),
   removeComment: (id: number) => call(`/comments/${id}`, { method: "DELETE" }),
   login: (password: string) => call<{ admin: boolean }>("/admin/login", send("POST", { password })),

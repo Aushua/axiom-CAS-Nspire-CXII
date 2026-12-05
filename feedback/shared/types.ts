@@ -27,12 +27,19 @@ export const isLocked = (s: Status) => LOCKED.includes(s);
 /** The roadmap's columns, left to right. */
 export const ROADMAP: readonly Status[] = ["planned", "started", "completed"];
 
+/** What kind of post it is; every post has one, picked when it's made. */
+export const TAGS = ["bug", "feature", "question"] as const;
+export type Tag = (typeof TAGS)[number];
+export const isTag = (t: unknown): t is Tag => typeof t === "string" && (TAGS as readonly string[]).includes(t);
+export const TAG_LABEL: Record<Tag, string> = { bug: "Bug report", feature: "Feature request", question: "General enquiry" };
+
 /** Who wrote a post or comment as the API shows it: a generated name, or the maintainer as Axiom. */
 export type Author = { name: string; admin: boolean };
 
 export type PostSummary = Author & {
   id: number;
   title: string;
+  tag: Tag;
   /** The body's opening, for the list and its search. */
   excerpt: string;
   status: Status;
@@ -45,6 +52,8 @@ export type PostSummary = Author & {
   votes: number;
   comments: number;
   voted: boolean;
+  /** Whether this browser wrote it (or Axiom, signed in), so it can edit or delete it. */
+  mine: boolean;
 };
 
 export type FileInfo = { key: string; name: string; type: string; size: number; commentId: number | null };
@@ -53,7 +62,10 @@ export type Post = PostSummary & { body: string; files: FileInfo[] };
 
 export type Comment = Author & { id: number; parentId: number | null; body: string; created: number };
 
-export type PostPage = { post: Post; comments: Comment[]; dupTitle: string | null };
+/** A change to a post, shown in its discussion: the status, title or tag from `old` to `new`, or the description edited (neither kept). */
+export type PostEvent = Author & { id: number; kind: "status" | "title" | "body" | "tag"; old: string | null; new: string | null; created: number };
+
+export type PostPage = { post: Post; comments: Comment[]; events: PostEvent[]; dupTitle: string | null };
 
 export const LIMITS = {
   title: [4, 120],

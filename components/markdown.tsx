@@ -5,7 +5,7 @@
 // a citation (#axiom-cite-N) is beUI's numbered marker; every other link renders as Streamdown's own. Code blocks are beUI's CodeBlock, like the tool results.
 import * as React from "react"
 import { createMathPlugin } from "@streamdown/math"
-import { defaultComponents, Streamdown, type Components } from "streamdown"
+import { defaultComponents, Streamdown, type Components, type StreamdownProps } from "streamdown"
 import "katex/dist/katex.min.css"
 import "streamdown/styles.css"
 
@@ -29,6 +29,7 @@ export function Markdown({
   onPageLink,
   cites,
   renderLink,
+  rehypePlugins,
 }: {
   children: string
   streaming?: boolean
@@ -37,6 +38,8 @@ export function Markdown({
   cites?: MarkdownCites
   /** Draws a link the reply owns (a changelog's `#addon:lessons`); undefined hands it back to Streamdown. */
   renderLink?: (href: string, children: React.ReactNode) => React.ReactNode
+  /** For text written by strangers (the feedback board): leave out Streamdown's `raw` and raw HTML shows as text; harden limits images and links. */
+  rehypePlugins?: StreamdownProps["rehypePlugins"]
 }) {
   // The newest handler, read at click time, so the components (and the parsed reply) stay the same between renders.
   const handler = React.useRef(onPageLink)
@@ -107,6 +110,7 @@ export function Markdown({
       )}
       plugins={{ math }}
       components={components}
+      rehypePlugins={rehypePlugins}
       isAnimating={streaming}
       animated={{ animation: "fadeIn", duration: 280, easing: "cubic-bezier(0.23, 1, 0.32, 1)", sep: "word", stagger: 24 }}
       controls={false}
