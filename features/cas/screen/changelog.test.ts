@@ -160,6 +160,6 @@ describe("the changelog", () => {
     expect(bundledReleases[1]!.hero?.src).toContain("assets/changelog/v0.4.1/hero.png");
     expect(bundledReleases[2]!.hero?.src).toContain("assets/changelog/v0.4.0/hero.png");
     expect(bundledReleases[3]!.sections.length).toBeGreaterThan(1);
-    expect(bundledDraft).toBeUndefined();
+    expect(bundledDraft?.sections.map((s) => s.title)).toContain("Fixed");
   });
 });

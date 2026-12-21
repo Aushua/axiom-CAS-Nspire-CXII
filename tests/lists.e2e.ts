@@ -87,6 +87,27 @@ describe("lists & spreadsheet variables", () => {
   });
 });
 
+/** Text pasted with Ctrl+V into the calculator, as the browser delivers it from the system clipboard. */
+function pasteText(text: string) {
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  document.querySelector("[role=application]")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+}
+
+// Pasting from outside Axiom, as TI's software takes a column copied from a spreadsheet.
+describe("lists & spreadsheet paste", () => {
+  test("a column copied from a spreadsheet pastes one value a cell, down the column", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await keys(calculator, "{ArrowUp}{ArrowUp}nums{Enter}{ArrowDown}");
+
+    await browser.evaluate(pasteText, "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n");
+    await screen.getByLabel("Cell A1").filter({ hasText: "1" }).waitFor();
+    await calculatorLines(screen, calculator, [["nums", "{1,2,3,4,5,6,7}"]]);
+
+    await expect(screen.getByRole("status")).toHaveText("nums. Result: {1,2,3,4,5,6,7}");
+  });
+});
+
 /** Each spreadsheet cell's fill and text colour, found by the value it shows, read from the page. */
 function coloursOf(values: string[]) {
   const cells = [...document.querySelectorAll<HTMLElement>("[role=application] div")].filter((d) => d.style.width && d.style.height);

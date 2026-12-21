@@ -41,6 +41,12 @@
 
 ## Uncommitted
 
+### Fixed
+
+- **Lists & Spreadsheet: pasting several lines fills one cell each.** Ctrl+V with a column copied from Excel, Google Sheets, Numbers or a web page now fills the column downwards from the selected cell, and tab-separated values fill across the row, as TI's software does. Before, `onPaste` in `cas-app.tsx` ran the text through `fromPaste`, which turned the line breaks into spaces, so the whole column went into one cell. `clipboardGrid` in `lists/sheet.ts` now cuts the text into rows and cells, and the paste key carries them (`grid`). Pasting into a cell you're editing still keeps the text in that cell.
+
+:::board 7
+
 ## [v0.5.0](https://github.com/notnooob/axiom/compare/v0.4.1...v0.5.0) — 2026-12-13
 
 ![Axiom 0.5: units of measure converted in the Calculator; Math Actions in the ctrl menu; a saddle in 3D Graphing; a Graphs page traced to its maximum and a Geometry construction, both of which now save to .tns; Notes maths boxes drawn in 2D; and the compact keypad on a phone, round the words Axiom 0.5, closer to the handheld](assets/changelog/v0.5.0/hero.png)

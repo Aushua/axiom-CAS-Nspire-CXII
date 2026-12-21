@@ -228,6 +228,10 @@ export type ListsEffect = { recalc: true } | { error: string } | { dataLoss: { o
 export function listsKey(p: ListsPage, key: Key): { page: ListsPage; effect: ListsEffect } {
   const done = (page: ListsPage, effect: ListsEffect = null) => ({ page, effect });
   if (p.mode) return modeKey(p, key);
+  // Several lines (or tab-separated cells) pasted from outside fill one cell each, down and across from
+  // the selection, as TI's software does with a column copied from a spreadsheet; into an open edit
+  // they stay one piece of text.
+  if (key.k === "paste" && key.grid && !p.edit) return done(pasteCells(p, key.grid), { recalc: true });
   // A picked row or column lets go at the next key; ▼ from a picked column comes back to its name, as on the handheld.
   if (p.pick) {
     const { pick: _, ...rest } = p;
@@ -537,6 +541,20 @@ export function pasteCells(p: ListsPage, grid: string[][]): ListsPage {
   let out: ListsPage = { ...p, pick: undefined, block: undefined };
   grid.forEach((cells, r) => cells.forEach((text, c) => left + c < COLS && (out = setRaw(out, top + r, left + c, text))));
   return out;
+}
+
+/**
+ * Clipboard text as rows of cells, or null when it's a single value: a line is a row and a tab starts the
+ * next cell, as spreadsheets copy them. One trailing line break is dropped (Excel ends with one); text
+ * whose every line break is doubled (paragraphs, as a web page or a document copies a list) is a row a
+ * paragraph, so its blank lines don't become empty cells.
+ */
+export function clipboardGrid(raw: string): string[][] | null {
+  let text = raw.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  const breaks = text.match(/\n+/g) ?? [];
+  if (!text.includes("\t") && breaks.length && breaks.every((b) => b.length >= 2)) text = text.replace(/\n+/g, "\n");
+  const grid = text.split("\n").map((line) => line.split("\t").map((cell) => cell.trim()));
+  return grid.length > 1 || (grid[0]?.length ?? 0) > 1 ? grid : null;
 }
 
 // ---- Color ▸ Fill Color, Text Color

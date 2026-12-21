@@ -4,7 +4,7 @@ import { newPage, type ListsPage } from "../state/document";
 import { rowText } from "../math/editor";
 import { rowToLinear } from "../math/tree";
 import { listsContextMenu } from "./lists-menu";
-import { blockCells, cellLine, columnRefs, setCellColour, styleAt, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
+import { blockCells, cellLine, clipboardGrid, columnRefs, setCellColour, styleAt, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
 
 const page = () => newPage("lists") as ListsPage;
 const type = (p: ListsPage, s: string) => [...s].reduce((q, c) => listsKey(q, { k: "char", c }).page, p);
@@ -222,6 +222,29 @@ describe("Move Column, Resize and Fill", () => {
     const p = { ...page(), cols: [{ cells: ["7"] }], sel: { row: 2, col: 0 } };
     const pasted = pasteCells({ ...p, sel: { row: 3, col: 1 } }, copyCells(p));
     expect(pasted.cols[1]!.cells).toEqual(["", "7"]);
+  });
+
+  it("cuts clipboard text into rows and cells, and leaves a single value alone", () => {
+    expect([
+      clipboardGrid("1\r\n2\r\n3\r\n"),
+      clipboardGrid("1\t4\n2\t5"),
+      clipboardGrid("1\n\n2\n\n3"),
+      clipboardGrid("1\n\n2\n3"),
+      clipboardGrid("x^2+1"),
+      clipboardGrid("7\n"),
+    ]).toEqual([[["1"], ["2"], ["3"]], [["1", "4"], ["2", "5"]], [["1"], ["2"], ["3"]], [["1"], [""], ["2"], ["3"]], null, null]);
+  });
+
+  it("pastes lines from outside down the column, one value a cell", () => {
+    const grid = clipboardGrid("1\n2\n3")!;
+    const { page: p, effect } = listsKey({ ...page(), sel: { row: 3, col: 1 } }, { k: "paste", text: "1 2 3", grid });
+    expect([p.cols[1]!.cells, p.edit, effect]).toEqual([["", "1", "2", "3"], null, { recalc: true }]);
+  });
+
+  it("keeps lines pasted into an open edit as one piece of text", () => {
+    const editing = listsKey({ ...page(), sel: { row: 2, col: 0 } }, { k: "char", c: "5" }).page;
+    const { page: p } = listsKey(editing, { k: "paste", text: "1 2", grid: [["1"], ["2"]] });
+    expect(rowText(p.edit!)).toBe("51 2");
   });
 });
 

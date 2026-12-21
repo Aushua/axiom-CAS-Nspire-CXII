@@ -5874,11 +5874,14 @@ export function CasApp() {
 
   const onPaste = (e: ClipboardEvent) => {
     if ((e.target as HTMLElement).dataset.pyEditor !== undefined || (e.target as HTMLElement).dataset.prgEditor !== undefined || (e.target as HTMLElement).closest?.("[data-notes-editor]")) return;
-    const text = pasted(e.clipboardData.getData("text"));
+    const raw = e.clipboardData.getData("text");
+    const text = pasted(raw);
     if (!text) return;
     e.preventDefault();
+    // Lines or tabs are kept as cells for Lists & Spreadsheet; everywhere else they're one line of text.
+    const grid = sheet.clipboardGrid(raw)?.map((row) => row.map(pasted));
     if (wizard) handleKey({ k: "text", text });
-    else handleKey({ k: "paste", text });
+    else handleKey(grid ? { k: "paste", text, grid } : { k: "paste", text });
   };
 
   const pickMenu = (path: number[]) => {
