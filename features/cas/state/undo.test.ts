@@ -4,7 +4,7 @@ import { typeChar } from "../math/editor";
 import { listsKey, pasteCells, setCellColour, startFill, startResize } from "../lists/sheet";
 import type { Key } from "../keys";
 import { newPage, type CalculatorPage, type CasDocument, type DataStatsPage, type GeometryPage, type ListsPage, type Page } from "./document";
-import { carrySheet, recordDrag, recordStep, undoStep, type Settle, type StepContext, type UndoStacks } from "./undo";
+import { carrySheet, joinSteps, recordDrag, recordStep, undoStep, type Settle, type StepContext, type UndoStacks } from "./undo";
 
 const doc = (p: Page): CasDocument => ({ title: "t", active: 0, pages: [p] });
 const calc = () => newPage("calculator") as CalculatorPage;
@@ -178,6 +178,21 @@ describe("undo on a plot", () => {
     expect(w.undo().x).toBeUndefined();
     w.redo();
     expect(w.redo()).toMatchObject({ x: "xs", plot: "histogram" });
+  });
+  it("changes joined as one step are undone together, and the one before them isn't", () => {
+    const w = worked(plot());
+    w.set({ ...w.page, x: "xs" });
+    const top = w.all.get(w.page.id)!.past.at(-1);
+    w.set({ ...w.page, y: "ys", plot: "scatter" });
+    w.set({ ...w.page, plot: "xyline" });
+    w.set({ ...w.page, diagnostics: true });
+    joinSteps(w.all, w.page.id, top);
+    expect(w.past()).toBe(2);
+    expect(w.undo()).toMatchObject({ x: "xs", plot: "dot" });
+    expect(w.page.y).toBeUndefined();
+    expect(w.redo()).toMatchObject({ y: "ys", plot: "xyline", diagnostics: true });
+    w.undo();
+    expect(w.undo().x).toBeUndefined();
   });
   it("one drag of the movable line is one step, and the next drag another", () => {
     const w = worked(plot({ x: "xs", movable: { m: 0, b: 0, vx: 1 } }));

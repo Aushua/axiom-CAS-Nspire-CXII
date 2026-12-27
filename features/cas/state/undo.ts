@@ -254,6 +254,14 @@ export function recordDrag(all: Map<number, UndoStacks>, id: number, from: ListI
   push(stacks, { drag: { from, to } });
 }
 
+/** A Data & Statistics page's steps since `top` was its last made one: what a tool of the assistant's set up in one call is undone in one. */
+export function joinSteps(all: Map<number, UndoStacks>, id: number, top: UndoSnap | undefined): void {
+  const past = all.get(id)?.past;
+  if (!past) return;
+  const first = top ? past.lastIndexOf(top) + 1 : 0;
+  if (past.slice(first).every((s) => s.plot)) past.splice(first + 1);
+}
+
 /** The free point that moved, if that is the only change between two constructions. */
 export function movedPoint(a: GeoObj[], b: GeoObj[]): string | null {
   if (a.length !== b.length) return null;

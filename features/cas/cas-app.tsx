@@ -180,7 +180,7 @@ import { baseName as handheldName } from "./link/handheld";
 import { docDefaults, isPhone, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
 import { KeypadChoice } from "./screen/keypad-choice";
 import { PythonPrompt, pythonOn } from "./python/enable";
-import { carrySheet, recordDrag, recordStep, sameCells, undoStep, type ListItem, type Settle, type UndoStacks } from "./state/undo";
+import { carrySheet, joinSteps, recordDrag, recordStep, sameCells, undoStep, type ListItem, type Settle, type UndoStacks } from "./state/undo";
 import {
   bumpIds,
   editsContent,
@@ -7036,6 +7036,15 @@ export function CasApp() {
       setLists(() => next);
       void recalcLists(next);
       return null;
+    },
+    asOneStep: async (work) => {
+      const id = page?.id ?? -1;
+      const top = undo.current.get(id)?.past.at(-1);
+      try {
+        await work();
+      } finally {
+        joinSteps(undo.current, id, top);
+      }
     },
     setPython: (source) => setPython((p) => ({ ...p, source })),
     setGeometry: (fn) => setGeo(fn),

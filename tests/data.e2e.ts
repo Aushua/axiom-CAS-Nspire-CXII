@@ -40,6 +40,14 @@ function dragPoint([from, to]: number[]) {
   return new Promise<void>((done) => setTimeout(() => (send("pointerup", at(to!), 0), done()), 100));
 }
 
+type Tools = Record<string, { execute(args: object): Promise<unknown> }>;
+/** A stand-in for the browser's WebMCP, which the Assistant offers its tools to as it's installed. */
+function takeTools() {
+  const tools: Tools = {};
+  Object.assign(window, { tools });
+  Object.assign(document, { modelContext: { registerTool: (t: { name: string } & Tools[string]) => void (tools[t.name] = t) } });
+}
+
 /** A line worked out on the Calculator page, waited for until its result is read out. */
 async function expectList(screen: Screen, calculator: ReturnType<Screen["getByRole"]>, line: string, result: RegExp) {
   for (const k of line) await calculator.press(k);
@@ -151,5 +159,30 @@ describe("data & statistics", () => {
     await expectList(screen, calculator, "xs+0", /\{1,2,4,12\}/);
 
     await expect(screen.getByRole("status")).toHaveText("xs+0. Result: {1,2,4,12}");
+  });
+
+  test("Ctrl+Z takes back a whole plot the Assistant set up at once", async ({ app, screen, browser }) => {
+    await app.open("/");
+    await screen.getByRole("button", "New Calculator document").waitFor();
+    await browser.evaluate(takeTools);
+    await screen.getByRole("button", "Browse add-ons").first().tap();
+    const store = screen.getByRole("dialog", "Add-ons");
+    await store.getByRole("button", "Install Assistant").first().tap();
+    await store.getByRole("button", "Open Assistant").first().waitFor();
+    await store.getByRole("button", "Close modal").tap();
+    await screen.getByRole("button", "New Calculator document").tap();
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const line of ["xs:={1,2,4}", "ys:={2,3,9}"]) for (const k of [...line, "Enter"]) await calculator.press(k);
+    await calculator.press("Control+i");
+    await screen.getByRole("menuitem", /Add Data & Statistics$/).tap();
+    await screen.getByRole("status").filter({ hasText: "Data & Statistics" }).waitFor();
+    await browser.evaluate(async () => {
+      await (window as unknown as { tools: Tools }).tools.configure_data_stats!.execute({ x: "xs", y: "ys", plot: "xyline", regression: "LinRegMx", diagnostics: true });
+    });
+    await screen.getByRole("img", /ys/i).first().waitFor();
+
+    await calculator.press("Control+z");
+
+    await expect(screen.getByRole("button", "Add x variable")).toHaveCount(1);
   });
 });

@@ -72,6 +72,8 @@ export type AgentHost = {
   go(to: "home" | "browse" | "scratchCalc" | "scratchGraph" | "current"): Promise<void>;
   graphEntry(n?: number): number;
   setListColumn(col: number, change: { name?: string; formula?: string; values?: string[] }): string | null;
+  /** Changes to a Data & Statistics page's setup, made one after another, which Ctrl+Z takes back together. */
+  asOneStep(work: () => Promise<void>): Promise<void>;
   setPython(source: string): void;
   /** Add paragraphs to the active Notes page ([[expr]] is a maths box, worked out); replace starts it afresh. */
   writeNotes(paragraphs: string[], replace: boolean): Promise<string | null>;
@@ -852,21 +854,23 @@ export const TOOLS: AgentTool[] = [
     run: async (a, h) => {
       await need(h, "datastats");
       const app = (id: string) => h.pick({ kind: "app", id });
-      if (a.x) app(`dsVar:x:${String(a.x).toLowerCase()}`);
-      await tick();
-      if (a.y) app(`dsVar:y:${String(a.y).toLowerCase()}`);
-      else if (a.summary) app(`dsSum:${String(a.summary).toLowerCase()}`);
-      await tick();
-      if (a.plot) app(`dsPlot:${String(a.plot)}`);
-      await tick();
-      const p = active(h) as Extract<Page, { kind: "datastats" }>;
-      if (a.regression !== undefined) {
-        const want = a.regression === "none" ? undefined : String(a.regression);
-        if (p.regression !== want) app(`dsReg:${want ?? p.regression}`);
+      await h.asOneStep(async () => {
+        if (a.x) app(`dsVar:x:${String(a.x).toLowerCase()}`);
         await tick();
-      }
-      if (a.diagnostics !== undefined) h.wizardDone(`ds:settings:${p.digits ?? "Auto"}:${a.diagnostics ? "Yes" : "No"}`);
-      await settle(h);
+        if (a.y) app(`dsVar:y:${String(a.y).toLowerCase()}`);
+        else if (a.summary) app(`dsSum:${String(a.summary).toLowerCase()}`);
+        await tick();
+        if (a.plot) app(`dsPlot:${String(a.plot)}`);
+        await tick();
+        const p = active(h) as Extract<Page, { kind: "datastats" }>;
+        if (a.regression !== undefined) {
+          const want = a.regression === "none" ? undefined : String(a.regression);
+          if (p.regression !== want) app(`dsReg:${want ?? p.regression}`);
+          await tick();
+        }
+        if (a.diagnostics !== undefined) h.wizardDone(`ds:settings:${p.digits ?? "Auto"}:${a.diagnostics ? "Yes" : "No"}`);
+        await settle(h);
+      });
       const s = h.snapshot();
       return pageContent(s.doc, s.doc.active, s.geoValues, s.settings);
     },
