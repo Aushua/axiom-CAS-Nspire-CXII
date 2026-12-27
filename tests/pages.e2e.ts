@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { Screen } from "e2e";
+import { DEFAULT_SETTINGS } from "../features/cas/engine/evaluate";
+import { shareFragment } from "../features/cas/files/share";
+import { newPage, type GraphsPage } from "../features/cas/state/document";
 import { openCalculator, openGraphs } from "./helpers";
 
 /** menu ▸ Graph Entry/Edit ▸ Sequence ▸ Sequence: the next sequence's entry line. */
@@ -171,6 +174,20 @@ describe("pages", () => {
 
     await expect(screen.getByRole("alertdialog", "Error")).toContainText("Invalid n range");
   });
+
+  for (const [saved, extra, shown] of [
+    ["mid-trace", { tool: { kind: "trace", fn: 1, x: 0.9 } }, /0\.9 , -1\.73/],
+    ["mid-trace with its table open", { tool: { kind: "trace", fn: 1, x: 0.9 }, table: true }, "-1.66667"],
+    ["tracing a parametric curve", { tool: { kind: "trace", fn: 1, x: 0.9, curve: { kind: "par", n: 1, at: 1 } }, parametrics: [{ n: 1, x: "3*cos(t)", y: "3*sin(t)", xRow: [], yRow: [], tmin: 0, tmax: 6, tstep: 0.1 }] }, /1\.621 , 2\.524/],
+  ] as [string, Partial<GraphsPage>, string | RegExp][])
+    test(`a Graphs page saved ${saved} opens with its curve and the values there`, async ({ app, screen }) => {
+      const graphs = { ...(newPage("graphs") as GraphsPage), editing: null, functions: [{ n: 1, text: "x^2/3-2", row: [] }], ...extra };
+      await app.open(`/${shareFragment({ doc: { title: "traced", pages: [graphs], active: 0 }, settings: DEFAULT_SETTINGS, definitions: [] })}`);
+
+      await expect(screen.getByText(shown)).toBeVisible();
+      // A curve's label is placed on its samples: it shows only once the curve is drawn.
+      await expect(screen.getByText(/^f1\(x\)=/)).toBeVisible();
+    });
 
   test("Graph Trace stops at a zero and says so", async ({ app, screen }) => {
     await openGraphs(app, screen);

@@ -217,6 +217,21 @@ export function GraphsApp({
    * and no curve on the page ever drew.
    */
   const crashed = useRef(new Set<string>());
+  /**
+   * giac for a trace or a bound, once the page's curves are in the engine: a document can open with a tool in use,
+   * and Trace's search on a curve not there yet stopped the engine, so the definitions still going in were lost and
+   * no curve drew. A command that stops it all the same isn't asked twice, as for the curves themselves.
+   */
+  const ask: Giac | null =
+    giac && ready
+      ? async (cmd) => {
+          const key = `${fnKey}:${cmd}`;
+          if (crashed.current.has(key)) return "undef";
+          const raw = await giac(cmd);
+          if (/^Error:/.test(raw.trim()) && !/Interrupted/.test(raw)) crashed.current.add(key);
+          return raw;
+        }
+      : null;
   useEffect(() => {
     if (!giac || !ready) return;
     let cancelled = false;
@@ -454,26 +469,27 @@ export function GraphsApp({
   const curvePt: [number, number] | null =
     curve?.kind === "rel" ? (relPath && Number.isFinite(curve.at) ? pointAlong(relPath, curve.at) : null) : curve?.kind === "par" ? parPt : null;
   useEffect(() => {
-    if (!giac || curve?.kind !== "par" || !Number.isFinite(curve.at)) return;
+    if (!ask || curve?.kind !== "par" || !Number.isFinite(curve.at)) return;
     let cancelled = false;
     void (async () => {
       const [gx, gy] = parNames(page.id, curve.n, curve.polar);
-      const [x, y] = parseNumbers(await giac(`evalf([${gx}(${curve.at}),${gy}(${curve.at})])`));
+      const [x, y] = parseNumbers(await ask(`evalf([${gx}(${curve.at}),${gy}(${curve.at})])`));
       if (!cancelled) setParPt(Number.isFinite(x) && Number.isFinite(y) ? [x!, y!] : null);
     })();
     return () => {
       cancelled = true;
     };
-  }, [giac, curve, page.id, parKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- giac and ready stand for ask
+  }, [giac, ready, curve, page.id, parKey]);
   useEffect(() => {
-    if (!giac || !tool || curve) return;
+    if (!ask || !tool || curve) return;
     let cancelled = false;
     void (async () => {
-      const y = await valueAt(giac, fnName(page.id, tool.fn), tool.x);
-      const s = tool.kind === "dydx" ? await slopeAt(giac, fnName(page.id, tool.fn), tool.x) : NaN;
+      const y = await valueAt(ask, fnName(page.id, tool.fn), tool.x);
+      const s = tool.kind === "dydx" ? await slopeAt(ask, fnName(page.id, tool.fn), tool.x) : NaN;
       const all: { n: number; y: number }[] = [];
       if (tool.kind === "trace" && tool.all)
-        for (const f of page.functions) if (!f.hidden && f.text.trim()) all.push({ n: f.n, y: await valueAt(giac, fnName(page.id, f.n), tool.x) });
+        for (const f of page.functions) if (!f.hidden && f.text.trim()) all.push({ n: f.n, y: await valueAt(ask, fnName(page.id, f.n), tool.x) });
       if (!cancelled) {
         setToolY(y);
         setSlope(s);
@@ -483,20 +499,22 @@ export function GraphsApp({
     return () => {
       cancelled = true;
     };
-  }, [giac, tool, curve, page.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- giac and ready stand for ask
+  }, [giac, ready, tool, curve, page.id]);
 
   // Graph Trace's stops on the traced function, found again when the curves or the window change.
   const traceFn = tool?.kind === "trace" && !tool.all && !curve ? tool.fn : null;
   useEffect(() => {
-    if (!giac || traceFn === null || !onTraceStops) return;
+    if (!ask || traceFn === null || !onTraceStops) return;
     let cancelled = false;
-    void traceStops(giac, fnName(page.id, traceFn), w).then((stops) => {
+    void traceStops(ask, fnName(page.id, traceFn), w).then((stops) => {
       if (!cancelled) onTraceStops(traceFn, stops);
     });
     return () => {
       cancelled = true;
     };
-  }, [giac, traceFn, samples, w, page.id, onTraceStops]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- giac and ready stand for ask
+  }, [giac, ready, traceFn, samples, w, page.id, onTraceStops]);
 
   // Mouse: drag the background to pan, wheel to zoom about the pointer. With a
   // tool running, the trace point or bound follows the pointer and a click
