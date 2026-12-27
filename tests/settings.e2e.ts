@@ -150,3 +150,21 @@ describe("settings", () => {
     await expect(settings.getByRole("radio", "QWERTY")).toBeChecked();
   });
 });
+
+// The first visit on a phone (screen/keypad-choice.tsx), which `?welcome` opens anywhere.
+describe("the keypad asked about on a first visit", () => {
+  test("each choice is one button with none inside it, and Enter takes the default letters", async ({ app, screen, browser }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await app.open("/?welcome");
+    const chooser = screen.getByRole("dialog", "Choose your keypad");
+    await chooser.getByRole("button", /^Compact Smaller keys/).waitFor();
+    const nested = await browser.evaluate(() => document.querySelectorAll("button button").length);
+
+    await chooser.getByRole("button", /^Compact Smaller keys/).tap();
+    await chooser.getByRole("button", /^ABC Default/).press("Enter");
+
+    await expect(chooser).toHaveCount(0);
+    expect(nested).toBe(0);
+    expect(await browser.evaluate(() => JSON.parse(localStorage.getItem("axiom.setup")!))).toMatchObject({ keypadStyle: "Compact", keypad: "ABC" });
+  });
+});
