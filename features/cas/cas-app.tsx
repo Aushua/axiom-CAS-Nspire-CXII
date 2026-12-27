@@ -7555,24 +7555,31 @@ export function CasApp() {
             {layout === "rail" && <ChromeButton name="Menu" icon={MenuIcon} onClick={() => setDrawer(true)} aria-expanded={drawer} />}
             {who(true)}
             {/* Moves aside with the calculator when a panel docks, on the same spring. */}
-            <motion.div layout="position" layoutDependency={layoutKey} transition={LAYOUT_SPRING} className="ml-auto flex items-center gap-1">
+            <motion.div layout="position" layoutDependency={layoutKey} transition={LAYOUT_SPRING} className="ml-auto flex min-w-0 items-center gap-1">
               {PTT && <PttPill test={PTT} />}
               {(layout === "studio" || layout === "split") && icons({ size: narrow ? 24 : 26 })}
               {layout === "graphite" && !narrow && share({ side: "bottom" })}
               {layout === "paper" && (
                 <>
                   {share({ side: "bottom", iconOnly: narrow })}
-                  {!narrow && profilesEl({ label: "full" })}
-                  {!narrow && <SettingsButton label onClick={() => setSettingsOpen(true)} />}
+                  {profilesEl({ label: narrow ? "icon" : "full" })}
+                  <SettingsButton label={!narrow} onClick={() => setSettingsOpen(true)} />
                   {more({ label: !narrow })}
                 </>
               )}
               {(layout === "studio" || layout === "split" || layout === "deck") && (
                 <>
                   <span aria-hidden className="mx-1 h-5 w-px bg-white/[0.1] max-lg:hidden" />
-                  <span className="max-lg:hidden">{profilesEl({})}</span>
+                  {profilesEl({})}
                   <SettingsButton onClick={() => setSettingsOpen(true)} />
                   {more({})}
+                </>
+              )}
+              {/* Below their bar's or dock's width, the header holds what those did; ⋯ is with Share, under the screen. */}
+              {narrow && (layout === "graphite" || layout === "dock") && (
+                <>
+                  {profilesEl({})}
+                  <SettingsButton onClick={() => setSettingsOpen(true)} />
                 </>
               )}
             </motion.div>
@@ -7605,7 +7612,7 @@ export function CasApp() {
         {/* Desk: every action in one labelled toolbar, before the work. */}
         {layout === "desk" && narrow && <div className="mb-2 overflow-x-auto">{deskToolbar}</div>}
         {/* Paper on a phone: the add-ons as folder tabs over the screen. */}
-        {layout === "paper" && narrow && !PTT && <PaperTabs addons={addons} isOpen={addonOpen} onToggle={toggleAddon} row />}
+        {layout === "paper" && narrow && !PTT && <PaperTabs addons={addons} isOpen={addonOpen} onToggle={toggleAddon} onBrowse={() => setAddonsOpen(true)} row />}
         </>
       {layout === "split" && narrow && (
         <div ref={phoneTabs} className="mb-2">
@@ -8193,7 +8200,8 @@ export function CasApp() {
       {/* Paper: the add-ons' index tabs on the device's right edge, and the page an add-on pulls out from behind it. */}
       {layout === "paper" && !narrow && (
         <>
-          <div ref={setSlotEl} className="pointer-events-none absolute top-5 bottom-5 left-full -z-10 -ml-4 w-[340px]" />
+          {/* Put away, the page waits behind the device rather than past the window's edge, where it would scroll sideways. */}
+          <motion.div ref={setSlotEl} initial={false} animate={{ x: slotShown ? 0 : -324 }} transition={LAYOUT_SPRING} className="pointer-events-none absolute top-5 bottom-5 left-full -z-10 -ml-4 w-[340px]" />
           {!PTT && (
             <motion.div animate={{ x: slotShown ? 324 : 0 }} transition={LAYOUT_SPRING} className="absolute top-12 left-full -z-20">
               <PaperTabs addons={addons} isOpen={addonOpen} onToggle={toggleAddon} onBrowse={() => setAddonsOpen(true)} />
