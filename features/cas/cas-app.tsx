@@ -1035,8 +1035,8 @@ export function CasApp() {
   const dataInfo = useRef<DataInfo>(NO_INFO);
   /** A Lists formula waiting on Conflict Detected: the key that was entering it, and the letters asked about. */
   const listsConflict = useRef<{ key: Key; formula: string; names: string[] } | null>(null);
-  /** Cells taken by Cut or Copy on a Lists page, rows of cells as typed, for Paste. */
-  const listsClip = useRef<string[][] | null>(null);
+  /** Cells taken by Cut or Copy on a Lists page, rows of cells as typed, for Paste, and the text they put on the system clipboard. */
+  const listsClip = useRef<{ cells: string[][]; text: string } | null>(null);
   /** The Notes editor's commands, for the keypad, its menu and the assistant. */
   const notesApi = useRef<NotesApi | null>(null);
   /** A Notes maths box worked out with the problem's variables; what it defines is defined for the problem. */
@@ -3657,7 +3657,6 @@ export function CasApp() {
           right: Math.max(p.sel.col, p.block.col),
         },
         row: p.sel.row,
-        clip: listsClip.current !== null,
         colMode: p.colModes?.[p.sel.col],
         colFormula: Boolean(col?.formula),
         // A cell's Link To: the problem's variables (names ending _ are the engine's own).
@@ -3666,6 +3665,28 @@ export function CasApp() {
     },
     [doc, listNames, defined],
   );
+
+  /**
+   * Paste from a menu on a spreadsheet's cells: whatever the system clipboard
+   * holds, a column copied from Excel as well as cells copied here. A browser
+   * that won't let it be read (permission refused, no clipboard in it) leaves
+   * the cells last copied here, or else says how to paste.
+   */
+  const pasteCells = useCallback(async () => {
+    const id = latestDoc.current.pages[latestDoc.current.active]?.id;
+    const raw = navigator.clipboard?.readText ? await navigator.clipboard.readText().catch(() => null) : null;
+    const grid = sheet.cellsToPaste(raw, listsClip.current, pasted);
+    if (!grid) return setError(raw === null ? "Error: The browser didn't allow reading the clipboard. Use Ctrl+V." : "Error: There's nothing to paste. Copy something first.");
+    // The browser may have asked first: the page as it is now, if it's still the one to paste on.
+    const d = latestDoc.current;
+    const p = d.pages[d.active];
+    if (p?.id !== id || p?.kind !== "lists" || p.edit || p.table) return;
+    // One value from outside onto a column's name or formula is typed there, as Ctrl+V types it.
+    if (grid !== listsClip.current?.cells && grid.length === 1 && grid[0]!.length === 1 && p.sel.row < 2 && !p.pick) return setLists((q) => sheet.listsKey(q, { k: "paste", text: grid[0]![0]! }).page);
+    const next = sheet.pasteCells(p, grid);
+    setLists(() => next);
+    void recalcLists(next);
+  }, [setLists, recalcLists]);
 
   /**
    * ctrl menu ▸ Math Actions: the command takes the place of the expression it
@@ -3760,6 +3781,8 @@ export function CasApp() {
       else if (action.id === "editUndo" || action.id === "editRedo") stepUndo(action.id === "editUndo");
       else if (action.id === "editCopy") editOps.current.copy();
       else if (action.id === "editCut") editOps.current.cut();
+      // Into a spreadsheet's cells it is their own Paste, several lines filling one cell each; into a cell being edited, text.
+      else if (action.id === "listsPaste" || (action.id === "editPaste" && page?.kind === "lists" && !page.edit && !page.table)) void pasteCells();
       else if (action.id === "editPaste")
         void navigator.clipboard
           ?.readText()
@@ -4062,18 +4085,14 @@ export function CasApp() {
         else if (action.id === "listsFill") setLists(sheet.startFill);
         else if (action.id === "listsCopy" || action.id === "listsCut") {
           const grid = sheet.copyCells(page);
-          listsClip.current = grid;
-          void navigator.clipboard?.writeText(grid.map((r) => r.join("\t")).join("\n")).catch(() => undefined);
+          const text = sheet.gridText(grid);
+          listsClip.current = { cells: grid, text };
+          void navigator.clipboard?.writeText(text).catch(() => undefined);
           if (action.id === "listsCut") {
             const next = sheet.clearCells(page);
             setLists(() => next);
             void recalcLists(next);
           }
-        } else if (action.id === "listsPaste") {
-          if (!listsClip.current) return;
-          const next = sheet.pasteCells(page, listsClip.current);
-          setLists(() => next);
-          void recalcLists(next);
         } else if (action.id.startsWith("listsColour:")) {
           const [, kind, colour = ""] = action.id.split(":");
           setLists((p) => sheet.setCellColour(p, kind === "text" ? "text" : "fill", colour));
@@ -5662,14 +5681,13 @@ export function CasApp() {
           edit = { cut: sel, copy: sel, paste: typing && clip, color: colorFrom(ctx) };
         } else if (page?.kind === "lists" && !page.table) {
           // Cut and Copy are the spreadsheet's own and always there, even on an empty cell, name or formula
-          // (unlike its ctrl menu); so is Paste once cells have been taken. Color only on the cells.
+          // (unlike its ctrl menu); so is Paste (listsContextMenu says why). Color only on the cells.
           const ctx = listsContextMenu(page, listsInfo(page));
           const cells = page.pick !== undefined || page.sel.row >= 2;
-          const paste = named(ctx, "Paste");
           edit = {
             cut: menuApp("Cut", "listsCut"),
             copy: menuApp("Copy", "listsCopy"),
-            paste: listsClip.current && paste ? paste : clipUsed.current,
+            paste: named(ctx, "Paste") ?? true,
             color: cells ? colorFrom(ctx) : undefined,
           };
         } else if (page?.kind === "notes") {

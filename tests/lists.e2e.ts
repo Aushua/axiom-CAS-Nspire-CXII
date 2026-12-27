@@ -108,6 +108,65 @@ describe("lists & spreadsheet paste", () => {
   });
 });
 
+/** The system clipboard as the page reads it: this text, or (null) a browser that refuses. */
+function clipboardHolds(text: string | null) {
+  const readText = () => (text === null ? Promise.reject(new DOMException("denied", "NotAllowedError")) : Promise.resolve(text));
+  Object.defineProperty(navigator.clipboard, "readText", { value: readText, configurable: true });
+  Object.defineProperty(navigator.clipboard, "writeText", { value: () => Promise.resolve(), configurable: true });
+}
+
+// The menus' Paste reads the computer's clipboard too, a value a cell as Ctrl+V does.
+describe("lists & spreadsheet paste from a menu", () => {
+  test("ctrl menu ▸ Paste fills cells with a block copied from a spreadsheet, nothing copied in Axiom", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await keys(calculator, "{ArrowUp}{ArrowUp}xs{Enter}{ArrowUp}{ArrowRight}ys{Enter}{ArrowDown}{ArrowLeft}");
+    await browser.evaluate(clipboardHolds, "1\t10\r\n2\t20\r\n3\t30\r\n");
+
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Paste$/).tap();
+    await screen.getByLabel("Cell A1").filter({ hasText: "1" }).waitFor();
+    await calculatorLines(screen, calculator, [["sum(xs)+ys", "{16,26,36}"]]);
+
+    await expect(screen.getByRole("status")).toHaveText("sum(xs)+ys. Result: {16,26,36}");
+  });
+
+  test("doc ▸ Edit ▸ Paste uses the cells last copied in Axiom when the browser refuses its clipboard", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await keys(calculator, "{ArrowUp}{ArrowUp}xs{Enter}{ArrowDown}8{Enter}9{Enter}{ArrowUp}{ArrowUp}{Shift+ArrowDown}");
+    await browser.evaluate(clipboardHolds, null);
+    await keys(calculator, "{Control+c}{ArrowDown}{ArrowDown}");
+
+    await screen.getByRole("group", "Keypad").getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /Edit$/).tap();
+    await screen.getByRole("menuitem", /Paste \(Ctrl\+V\)$/).tap();
+    await screen.getByLabel("Cell A3").filter({ hasText: "8" }).waitFor();
+    await calculatorLines(screen, calculator, [["xs", "{8,9,8,9}"]]);
+
+    await expect(screen.getByRole("status")).toHaveText("xs. Result: {8,9,8,9}");
+  });
+
+  test("Paste with nothing copied and the clipboard refused says to use Ctrl+V", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await browser.evaluate(clipboardHolds, null);
+
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Paste$/).tap();
+
+    await expect(screen.getByRole("status")).toContainText("didn't allow reading the clipboard. Use Ctrl+V.");
+  });
+
+  test("Paste while a cell is being edited goes into that cell, however many lines it holds", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await browser.evaluate(clipboardHolds, "1\r\n2\r\n");
+    await keys(calculator, "9+");
+
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Paste$/).tap();
+
+    await expect(screen.getByLabel("Cell A1")).toContainText(/9\s*\+\s*1\s*2/);
+  });
+});
+
 // Undo puts the sheet back and the problem's lists with it (checked on a real CX II CAS).
 describe("lists & spreadsheet undo", () => {
   test("Ctrl+Z after a paste over a block gives the Calculator the old list again", async ({ app, screen, browser }) => {

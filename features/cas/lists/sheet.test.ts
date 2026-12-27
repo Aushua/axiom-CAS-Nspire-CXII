@@ -4,7 +4,7 @@ import { newPage, type ListsPage } from "../state/document";
 import { rowText } from "../math/editor";
 import { rowToLinear } from "../math/tree";
 import { listsContextMenu } from "./lists-menu";
-import { blockCells, cellLine, clipboardGrid, columnRefs, setCellColour, styleAt, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
+import { blockCells, cellLine, cellsToPaste, clipboardGrid, gridText, columnRefs, setCellColour, styleAt, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
 
 const page = () => newPage("lists") as ListsPage;
 const type = (p: ListsPage, s: string) => [...s].reduce((q, c) => listsKey(q, { k: "char", c }).page, p);
@@ -224,6 +224,16 @@ describe("Move Column, Resize and Fill", () => {
     expect(pasted.cols[1]!.cells).toEqual(["", "7"]);
   });
 
+  it("a menu's Paste takes the clipboard's cells, and falls back to the ones copied here", () => {
+    const cells = [["=a1*2", ""], ['"red"', "1/2"]];
+    const copied = { cells, text: gridText(cells) };
+    const read = (t: string) => `<${t}>`;
+    expect(cellsToPaste("1\r\n2\r\n", copied, read)).toEqual([["<1>"], ["<2>"]]);
+    expect(cellsToPaste("7\n", copied, read)).toEqual([["<7\n>"]]);
+    // Still what was copied here (Windows gives its line breaks back as \r\n), nothing there, or no reading it.
+    for (const raw of [copied.text.replace("\n", "\r\n"), "", " \n", null]) expect(cellsToPaste(raw, copied, read)).toBe(cells);
+    expect([cellsToPaste(null, null, read), cellsToPaste("", null, read)]).toEqual([null, null]);
+  });
   it("cuts clipboard text into rows and cells, and leaves a single value alone", () => {
     expect([
       clipboardGrid("1\r\n2\r\n3\r\n"),

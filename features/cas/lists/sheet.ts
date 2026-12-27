@@ -557,6 +557,21 @@ export function clipboardGrid(raw: string): string[][] | null {
   return grid.length > 1 || (grid[0]?.length ?? 0) > 1 ? grid : null;
 }
 
+/** Cells as the system clipboard takes them: a line a row, tabs between its cells. */
+export const gridText = (cells: string[][]) => cells.map((r) => r.join("\t")).join("\n");
+
+/**
+ * What a menu's Paste puts in the cells: the system clipboard's text (`raw`),
+ * each cell read by `read` as Ctrl+V reads it, a single value being one cell.
+ * The cells last copied here are used as they were taken when the clipboard
+ * still holds them, is empty, or can't be read (null). Null with neither.
+ */
+export function cellsToPaste(raw: string | null, copied: { cells: string[][]; text: string } | null, read: (text: string) => string): string[][] | null {
+  const text = raw?.replace(/\r\n?/g, "\n") ?? "";
+  if (!text.trim() || text === copied?.text) return copied?.cells ?? null;
+  return clipboardGrid(text)?.map((row) => row.map(read)) ?? [[read(text)]];
+}
+
 // ---- Color ▸ Fill Color, Text Color
 
 const cellKey = (row: number, col: number) => `${col}:${row}`;
