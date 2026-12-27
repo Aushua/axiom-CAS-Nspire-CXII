@@ -151,7 +151,9 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
           setAdding("idle");
           return;
         }
-        auto[item.id] = await sameAnswer(h.evaluate, given.v, item.a);
+        const right = await sameAnswer(h.evaluate, given.v, item.a);
+        // One the engine can't mark (it stores something, say) is the teacher's to read, not wrong.
+        if (right !== null) auto[item.id] = right;
       }
     }
     const next = [...students, { code, report, auto, manual: {} }];
@@ -355,7 +357,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
           </>
         ) : (
           <>
-            <p className="text-sm text-muted-foreground">Paste the code a student sends. Choices and maths answers are marked here; anything typed as prose, and all working, is yours to mark.</p>
+            <p className="text-sm text-muted-foreground">Paste the code a student sends. Choices and maths answers are marked here. Working, prose, and an answer the engine can't compare are yours to mark.</p>
             <Input aria-label="Student's code" placeholder="A1.…" value={paste} onChange={setPaste} spellCheck={false} className="font-mono text-xs" />
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="primary" size="md" className="rounded-full" disabled={!paste.trim() || !items.length || adding === "loading"} onClick={() => void addStudent()}>

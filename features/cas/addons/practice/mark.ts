@@ -8,7 +8,7 @@
  */
 import { bin, call, mapAst, num, sym, type Ast } from "../../math/ast";
 import { print } from "../../math/print";
-import { read, readMatrix, sameAntiderivative, sameExpression, sameMatrix, sameValues, splitValues, variables, type Evaluate } from "../kit/check";
+import { read, readMatrix, sameAntiderivative, sameExpression, sameMatrix, sameValues, splitValues, variables, type Evaluate, type Verdict } from "../kit/check";
 import { gcd, type Question } from "./questions";
 
 const TRIG = new Set(["sin", "cos", "tan", "csc", "sec", "cot"]);
@@ -215,7 +215,7 @@ export function pinAngles(a: Ast, unit: "rad" | "deg"): Ast {
 }
 
 /** Whether the answer is right. */
-async function right(ev: Evaluate, q: Question, answer: string): Promise<boolean> {
+async function right(ev: Evaluate, q: Question, answer: string): Promise<Verdict> {
   const pin = (text: string) => {
     const a = readPart(plain(text));
     return a ? print(pinAngles(a, q.unit ?? "rad")) : text;
