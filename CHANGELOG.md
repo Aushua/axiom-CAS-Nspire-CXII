@@ -41,11 +41,63 @@
 
 ## Uncommitted
 
+### Added
+
+- **Undo and redo on Lists & Spreadsheet and Data & Statistics pages** (Ctrl+Z, Ctrl+Y, doc ▸ Edit). A cell, a paste, a Fill, a Sort, a name, a formula, a row or column, a colour or a width goes back in one step, and the problem's lists go back with it, so the Calculator and plots see the old values again. On a plot, each change to its setup is a step, and so is one drag of a point (its value returns to the list), the movable line or a text. While you're typing in a cell, Ctrl+Z takes back the typing. Before, undo did nothing on these pages.
+
+:::board 8
+
+- **Automatic backup to a folder** (Settings ▸ Backup, Chrome and Edge on a computer): pick a folder and Axiom keeps a copy of every saved document and the Scratchpad there, in the same folders, a few seconds after each save. It never deletes anything in the folder or replaces a file it didn't write, and deleted or renamed documents keep their old copies. Drop the files, or a zip of the folder, onto Axiom to restore them. If the browser needs permission again, or the folder is missing or full, Settings says so and one notice offers the fix. Also in the command palette as "Back up to a folder".
+
+:::board 11
+
+- **A reminder to back up**, at most every two weeks, when there's work that isn't in a backup and no backup folder is set. Turn it off in Settings ▸ Backup.
+- **The rest of a Graphs page goes to `.tns`:** doc ▸ File ▸ Download .tns and Save now write sequences (u1 …), differential equations (d1 …), custom sequence plots, what's drawn on the graph (in graph units, still following its parents), and 3D Graphing's z= and parametric surfaces with their look, ranges, box, axes and view. Opening a `.tns` reads them all back. They used to be left out.
+
+:::board 10
+
+- **Geometry pages keep more in a `.tns`:** Coordinates and Equations, sliders, Measurement Transfer, points on arcs, conics and loci, directed angles and Set Conditions are written as the handheld's own objects and read back, so they follow what they're built on there. Before, coordinates and sliders were left out, and the rest was written where it stood or without its condition.
+- **[Practice](#addon:practice): five more topics.** Trigonometry, Logarithms, Probability, Statistics and Matrices join the first five. Answers are marked the same in any Angle Mode and whatever is stored in your variables, and matrices are typed as `[1,2;3,4]`.
+
+:::board 12
+
+- **Practice: Review.** A question you get wrong, or whose answer you look up, waits in Review until you answer it right without looking. The button shows how many are waiting, and they stay in this browser (the `practiceReview` pref, at most 50).
+
+### Changed
+
+- **Paste in the spreadsheet's menus reads your computer's clipboard** (ctrl menu ▸ Paste, doc ▸ Edit ▸ Paste). A column or block copied from Excel fills one cell per value, as Ctrl+V does. If the browser refuses, it pastes the cells last copied in Axiom, or tells you to use Ctrl+V. It's no longer greyed before something is copied.
+
+:::board 9
+
+- **Practice's topics are a dropdown** beside Review, in place of the row of tabs, and your streak and totals sit under the question. It says what to change when an answer isn't in the form asked for, and takes only an answer, not a command such as `solve(`.
+- **Geometry: Directed Angle reads 0° to 360° anticlockwise,** as the handheld does (315°, not −45°), and its arc is drawn past 180°.
+- **3D Graphing's eye distance** (Range/Zoom ▸ Range Settings) now changes the size of the picture, and Shrink and Magnify Box change it, as on the handheld.
+
 ### Fixed
 
 - **Lists & Spreadsheet: pasting several lines fills one cell each.** Ctrl+V with a column copied from Excel, Google Sheets, Numbers or a web page now fills the column downwards from the selected cell, and tab-separated values fill across the row, as TI's software does. Before, `onPaste` in `cas-app.tsx` ran the text through `fromPaste`, which turned the line breaks into spaces, so the whole column went into one cell. `clipboardGrid` in `lists/sheet.ts` now cuts the text into rows and cells, and the paste key carries them (`grid`). Pasting into a cell you're editing still keeps the text in that cell.
 
 :::board 7
+
+- **Custom sequence plots** (Graph Entry/Edit ▸ Sequence ▸ Custom) draw dots from n=1 to 99 whatever their sequences' own ranges, not joined, as the handheld does.
+- **Geometry: a stored measurement has its variable as soon as a document opens,** so conditions, Calculate results and other pages that use it are right. Before, reading the page's variables kept the engine busy without end (`cas-app.tsx`).
+- **Geometry: a point put on a hyperbola's second branch stays on it.**
+- **`.tns`: a point on a perpendicular, parallel, bisector or tangent stays where it was on the handheld,** and a stored measurement takes its variable with it.
+- **Back Up Everything** keeps both documents when two would have the same name in the zip, and says when it's done.
+- **Add-on panels:** fraction bars and root signs show (they were black on black), Escape closes an open dropdown rather than the panel, and on a phone a dropdown no longer opens where it can't be reached.
+- **Practice:** typing `x:=5` as an answer no longer changes your x.
+
+### Good to know
+
+- **Some things still can't go to `.tns`,** because the handheld can't hold them, and Axiom names them when you save: a recursive sequence starting before n=0, a differential equation that doesn't start at the first one's x₀, a second Graphs page's different equations (the handheld keeps one system per problem), and coordinates on a figure with angles unless Document Settings ▸ Angle is Degree. A 3D graph with a condition is in the file, but the handheld can't draw it.
+- **The folder backup** needs a browser that can write to a folder you pick. Elsewhere, Settings ▸ Backup downloads the zip.
+
+### Under the hood
+
+- Undo: `state/undo.ts` records a sheet's and a plot's steps, and `settleUndo` in `cas-app.tsx` brings the engine's variables back in step. Spreadsheet recalculation and variable-following (`recalcLists`, `followLists`) share one queue, and an out-of-date run no longer writes over newer cells.
+- Backup: `files/backup-plan.ts`, `files/backup-folder.ts`, `files/backup.ts` and `screen/backup-settings.tsx`; Back Up Everything shares the first. PRIVACY.md and /privacy cover the folder.
+- `.tns`: `tns/geographer-write.ts` writes sequences, custom plots and the problem's system of differential equations, `tns/graph3d.ts` writes and reads 3D Graphing, and `tns/geometry-write.ts` a Geometry page and what's drawn on a graph; `tns/geographer.ts` reads them.
+- Practice: marking is in `practice/mark.ts`, and `AXIOM_BENCH=1 npx vitest run features/cas/addons/practice/mark` checks it on the real engine.
 
 ## [v0.5.0](https://github.com/notnooob/axiom/compare/v0.4.1...v0.5.0) — 2026-12-13
 

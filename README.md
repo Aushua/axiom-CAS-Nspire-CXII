@@ -19,7 +19,7 @@ Axiom is a computer algebra system (CAS) for students who use a TI-Nspire CX II 
 - **Nothing to sign up for, nothing sent away.** There's no account, no analytics and no server holding your work. Documents stay in your browser. The only optional connections are the ones you turn on yourself ([how it works](#how-it-works)).
 - **It works offline, installs as an app and fits a phone.** After the first visit, the whole calculator runs with no connection (Python too, once you turn it on). Installed, it opens `.tns` and `.py` files from your computer. On a phone, a compact keypad fits under the screen.
 
-**Use something else when:** you're sitting an exam (Axiom isn't an approved device, so use your handheld), you need Lua programs (they don't run), or a `.tns` you save here must carry 3D graphs, sequences or differential equations (they can't be written yet).
+**Use something else when:** you're sitting an exam (Axiom isn't an approved device, so use your handheld), or you need Lua programs (they don't run).
 
 ## What's in it
 
@@ -98,7 +98,7 @@ Axiom is a static site. Each entry goes from the page (React and TypeScript) to 
 
 ## Limits
 
-- **Some things can't be written to `.tns` yet:** sequences, differential equations, 3D graphs and custom plots on Graphs pages, and coordinates and sliders on Geometry pages. Saving names anything it leaves out.
+- **A few things can't be written to `.tns`,** because the handheld can't hold them: a recursive sequence starting before n=0, for example, or a second Graphs page's different differential equations. Saving names anything it leaves out.
 - Graphs and Geometry objects that the importer can't follow are left out of an imported page, and you're told how many.
 - Lua programs (most handheld games) don't run. They keep their page and data.
 - Ndless programs can be stored and downloaded, but never run (they're ARM code for the handheld).
