@@ -82,7 +82,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       "--color-bg": "#efe9dd",
       "--color-ink": "#241f19",
       "--color-foreground": "#241f19",
-      "--color-muted-foreground": "#6f6455",
+      "--color-muted-foreground": "#665b4d",
       "--color-border": "#d8cdb9",
       "--color-card": "#fffdf8",
       "--color-muted": "#efe8da",

@@ -344,7 +344,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                       <Switch checked={Boolean(quiz.lock)} onCheckedChange={(v) => (cue("toggle", { direction: v ? "forward" : "back" }), setQuiz({ ...quiz, lock: v }))} ariaLabel="Lock the calculator" />
                     </div>
                     <div className="grid gap-1.5">
-                      <code className="max-h-16 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[12px] leading-relaxed break-all text-muted-foreground">{url}</code>
+                      <code className="max-h-16 overflow-y-auto rounded-lg bg-background/60 p-2 font-mono text-[12px] leading-relaxed break-all text-muted-foreground">{url}</code>
                       <div className="flex flex-wrap items-center gap-2">
                         <CopyButton value={() => url} showLabel disabled={!items.length} labels={{ copy: "Copy quiz link" }} onCopy={() => cue("success", { emphasis: "subtle" })} />
                         <span className="text-[12px] text-muted-foreground">Students need Teacher Kit: opening the link offers it.</span>
@@ -503,11 +503,11 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
 /** The lines a student sent: a calculator entry, or a page's content under its label. */
 function WorkLines({ work }: { work: Work[] }) {
   return (
-    <div className="grid max-h-40 gap-1 overflow-y-auto rounded-lg bg-black/25 p-2 font-mono text-[12px] leading-relaxed text-neutral-300">
+    <div className="grid max-h-40 gap-1 overflow-y-auto rounded-lg bg-background/60 p-2 font-mono text-[12px] leading-relaxed text-foreground/85">
       {work.map((w, k) =>
         w.p ? (
           <div key={k} className="border-t border-white/[0.06] pt-1 first:border-0 first:pt-0">
-            <p className="text-[12px] tracking-[0.06em] text-neutral-500 uppercase">{w.i}</p>
+            <p className="text-[12px] tracking-[0.06em] text-muted-foreground uppercase">{w.i}</p>
             <pre className="whitespace-pre-wrap">{w.o}</pre>
           </div>
         ) : (

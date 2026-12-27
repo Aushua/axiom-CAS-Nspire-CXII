@@ -284,10 +284,13 @@ function SlotPanel({
           onKeyDown={(e) => {
             if (escapes(e)) onEscape(e);
           }}
+          data-tone={slot.tone}
           style={slot.tone === "light" ? LIGHT : undefined}
           className={cn(
             "pointer-events-auto absolute inset-0 flex min-h-0 flex-col overflow-hidden border font-sans text-foreground",
             slot.tone === "light" ? "border-border bg-background shadow-[0_24px_60px_-30px_rgba(70,52,24,0.5)]" : "dark border-white/[0.08] bg-[#141414]",
+            // Paper's page starts under the device's edge (cas-app.tsx): what's on it starts clear of that.
+            !sheet && slot.tone === "light" && "pl-4",
             sheet ? "rounded-t-3xl border-b-0 shadow-[0_-16px_48px_rgba(0,0,0,0.5)]" : "rounded-2xl",
           )}
         >
@@ -304,7 +307,7 @@ function SlotPanel({
   );
 }
 
-/** A light slot's palette (Paper's cream and ink), as the variables the panel's components are drawn from. */
+/** A light slot's palette (Paper's cream and ink), as the variables the panel's components are drawn from; its coloured text is in src/index.css, [data-tone="light"]. */
 export const LIGHT = {
   "--background": "#fbf7ee",
   "--foreground": "#241f19",
@@ -317,10 +320,13 @@ export const LIGHT = {
   "--secondary": "#efe8da",
   "--secondary-foreground": "#241f19",
   "--muted": "#efe8da",
-  "--muted-foreground": "#6f6455",
+  "--muted-foreground": "#665b4d",
   "--accent": "#efe8da",
   "--accent-foreground": "#241f19",
+  "--destructive": "#a03327",
   "--border": "#d8cdb9",
+  "--border-strong": "#bfb199",
+  "--sidebar": "#efe8da",
   "--input": "#d8cdb9",
   "--ring": "#9d622b",
 } as CSSProperties;

@@ -305,7 +305,7 @@ function Diagnostics({ link }: { link: HandheldLink }) {
         <summary className="cursor-pointer text-[12px] text-muted-foreground hover:text-foreground">
           {s.events.length ? `The last ${s.events.length} things that happened` : "Nothing has gone wrong"}
         </summary>
-        <ul className="mt-1 max-h-40 overflow-y-auto rounded-lg bg-black/30 p-1.5 font-mono text-[12px] leading-relaxed">
+        <ul className="mt-1 max-h-40 overflow-y-auto rounded-lg bg-muted/60 p-1.5 font-mono text-[12px] leading-relaxed">
           {s.events.length ? (
             s.events
               .slice()
