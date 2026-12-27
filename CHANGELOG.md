@@ -95,6 +95,8 @@
 - **Drawings on a Graphs page are in the graph's own units,** as on the handheld. They follow both axes, so when the x and y scales differ a circle is drawn as an ellipse, and points, labels and clicks land where the curves do. Lengths read in u and areas in u², not cm, and angles in the page's Graphing Angle, gradians too. A stored measurement keeps its variable up to date, and rotating by a measured angle turns in the angle the page measures in, on Geometry pages too.
 - **Working with drawings on a graph:** dragging the background and the wheel work with something drawn, right-click or ctrl then menu on a drawing opens its own menu, a polygon can be picked by its side, and drawings follow the page's Display Digits. Parabolas are drawn smoothly.
 - **A Graphs page with its own Graphing Angle** is drawn, traced and analysed in it, 3D graphs included. Its split-screen table stays in the document's angle, as on the handheld.
+- **A function with ° or ∠ in it** gives the right values wherever it's used: on a graph, in its table and in the Calculator, also after the angle setting changes. A table that's open follows a change of the document's angle straight away.
+- **Display Digits on Fix** (or Auto in a document on Fix): a graph's traces, points and Analyze Graph results show that many decimal places, and a number too small for them goes to scientific form, on Geometry pages too. Float on its own shows 6 digits.
 - **Graphs ▸ View ▸ Plane Geometry** measures in cm and the Geometry Angle, and with nothing graphed goes into a `.tns` unstretched.
 - **A graph that uses your own variable is right whatever the variable is called.** In a differential equation, one named `k`, `m`, `x0` or `k1` was read as the solver's own, and the curve was wrong. Sequences, polar curves, `LU`, `countIf` and `seqGen` had the same fault.
 - **A sequence can use another sequence,** as in u2(n)=u1(n−1)+u2(n−1), in any order. It used to draw nothing.
@@ -119,7 +121,7 @@
 ### Good to know
 
 - **Some things still can't go to `.tns`,** and Axiom names them when you save. The handheld can't hold a recursive sequence starting before n=0 (or a custom plot of one), a differential equation that doesn't start at the first one's x₀ or is past the eighth, a second Graphs page's different equations, or coordinates on a Geometry figure with angles unless its Graphing Angle and Geometry Angle are the same. It has one set of Graphs & Geometry Settings for a whole document, so pages that differ are named. Analyze Conics' results aren't written yet, nor are pictures behind graphs on a page you've changed. A 3D graph with a condition is in the file, but the handheld can't draw it.
-- **Circle arcs in a window that isn't square** are drawn past or short of their ends on the handheld. Downloading a `.tns` says so; Zoom – Square puts it right.
+- **Circle arcs in a window that isn't square** are drawn past or short of their ends on the handheld, and a parabola with a slanting directrix is drawn turned. Downloading a `.tns` says so; Zoom – Square there puts it right.
 - **The folder backup** needs a browser that can write to a folder you pick. Elsewhere, Settings ▸ Backup downloads the zip.
 
 ### Under the hood

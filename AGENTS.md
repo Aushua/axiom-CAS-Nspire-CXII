@@ -176,7 +176,7 @@ An entry goes through these steps:
 4. `engine/format.ts` turns Giac's output back into an AST.
 5. `engine/canonical.ts` rewrites it into the handheld's normal form, and `decimal.ts` applies the handheld's 14-digit decimal arithmetic.
 
-Every name in a Giac program Axiom writes (locals, parameters, dummies) has a capital in it: Giac's functions see their caller's names, and nothing typed can have a capital. `graphs/names.test.ts` checks the graph ones.
+Every name in a Giac program Axiom writes (locals, parameters, dummies) has a capital in it: Giac's functions see their caller's names, and nothing typed can have a capital. `graphs/names.test.ts` checks the graph ones. A function's ° and ∠ are stored as `acos(-1)` (`HALF_TURN` in `translate.ts`), which Giac reads as π, 180 or 200, so they follow the angle the function is called in: never write an angle factor into a definition.
 
 `engine/evaluate.ts` (~4,900 lines) runs those steps for one entry, including special cases like Define and `|` (with). The statistics commands are in `engine/eval-stats.ts` and the finance ones (and CopyVar) in `engine/eval-finance.ts`. `domain()` is `engine/eval-domain.ts` (Giac's answer, or a periodic one worked out there) written the handheld's way by `engine/domain.ts` (pure, tested). `engine/stats.ts` and `engine/finance.ts` work in plain numbers (regressions, quartiles, TVM, amortisation). `engine/warnings.ts` holds the ⚠ messages. Units (`1_ft`, `▶_m`, the Unit System) are `engine/units.ts`: translate.ts writes a unit as its SI value times `axunit_` symbols, and `showUnits` writes an answer's symbols back in the system's units.
 
@@ -191,7 +191,7 @@ Each app has a pure key or click model plus a view, so the logic can be tested w
 | App | Folder | Model (pure) | View | Notes |
 |---|---|---|---|---|
 | Calculator | `calculator/` | `calc-keys.ts` | `calculator-app.tsx`, `history.tsx` | Enter returns an effect, which `cas-app.tsx` runs. |
-| Graphs | `graphs/` | `graph-keys.ts`, `model.ts` | `graphs-app.tsx`, `sliders.tsx` | `analyze.ts` covers plot samples and Analyze Graph. Functions are `f1(x)…` in the engine. A page's own Graphing Angle applies to its plot, trace, Analyze Graph and 3D (`giacIn` in `engine/client.ts`, `pageSettings` in `cas-app.tsx`); its split-screen table stays in the document's angle (`tableGiac`), as on the handheld. |
+| Graphs | `graphs/` | `graph-keys.ts`, `model.ts` | `graphs-app.tsx`, `sliders.tsx` | `analyze.ts` covers plot samples and Analyze Graph. Functions are `f1(x)…` in the engine. A page's own Graphing Angle applies to its plot, trace, Analyze Graph and 3D (`giacIn` in `engine/client.ts`); its split-screen table stays in the document's angle (`tableGiac`), as on the handheld. Numbers on the page are written by `pageNumber` (`graphs/model.ts`). |
 | Lists & Spreadsheet | `lists/` | `sheet.ts` | `lists-app.tsx` | A named column becomes a list variable for the problem. |
 | Data & Statistics | `data/` | `plot.ts`, `keys.ts` | `data-app.tsx` | Draws plots from the problem's lists. |
 | Notes | `notes/` | `model.ts` | `notes-app.tsx` | A contenteditable page with maths boxes evaluated in the problem. |
