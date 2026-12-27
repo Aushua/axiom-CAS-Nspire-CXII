@@ -187,6 +187,7 @@ const short = (v: unknown) => (typeof v === "string" && v.length > 4000 ? `${v.s
 const num = (v: number) => Number(v.toFixed(4));
 
 const ANGLE_WORDS = { rad: "radians", deg: "degrees", grad: "gradians" };
+const ANGLE_MODES = { rad: "radian", deg: "degree", grad: "gradian" };
 
 /** settings: the document's, which a figure's angles and digits are in where its page's own are Auto. */
 export function pageContent(doc: CasDocument, i: number, values: Record<string, number> = {}, settings: Settings = DEFAULT_SETTINGS): Record<string, unknown> {
@@ -298,7 +299,7 @@ export function stateOf(s: AgentSnapshot) {
           }
         : null,
     settings: {
-      angle: s.settings.angle === "rad" ? "radian" : "degree",
+      angle: ANGLE_MODES[s.settings.angle],
       displayDigits: s.settings.digits === 12 ? "Float" : `Float${s.settings.digits}`,
       calculationMode: s.settings.mode,
       complexFormat: s.settings.complex,
@@ -327,7 +328,7 @@ export function describeScreen(s: AgentSnapshot): string {
     const d = s.doc;
     const p = d.pages[d.active]!;
     out.push(
-      `Page ${pageLabel(d, d.active)} ${KIND_NAMES[p.kind]} of "${s.scratch ? "Scratchpad" : d.title}"${!s.scratch && s.dirty ? " (unsaved changes)" : ""}, in ${s.settings.angle === "rad" ? "radian" : "degree"} mode. Pages: ${d.pages.map((_, i) => pageLabel(d, i)).join(", ")}.`,
+      `Page ${pageLabel(d, d.active)} ${KIND_NAMES[p.kind]} of "${s.scratch ? "Scratchpad" : d.title}"${!s.scratch && s.dirty ? " (unsaved changes)" : ""}, in ${ANGLE_MODES[s.settings.angle]} mode. Pages: ${d.pages.map((_, i) => pageLabel(d, i)).join(", ")}.`,
     );
     switch (p.kind) {
       case "calculator": {

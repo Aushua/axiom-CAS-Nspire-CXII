@@ -47,7 +47,8 @@ describe("pageContent", () => {
   it("gives a graph's to its Display Digits, and look_at_screen's words list it", () => {
     const graph = { ...newPage("graphs"), gsettings: { digits: "Fix 2", graphAngle: "Gradian" }, geo: { objects: [...corner], tool: null, sel: null } } as unknown as Page;
     expect(shown(graph, "construction", "rad")).toEqual(["5.00 u", "100.00 grad", "lengths in u, angles in gradians"]);
-    const said = describeScreen({ view: "doc", doc: { title: "t", pages: [graph], active: 0 }, settings: { angle: "rad" }, geoValues: {}, highlights: [], variables: [], files: [] } as unknown as AgentSnapshot);
+    const said = describeScreen({ view: "doc", doc: { title: "t", pages: [graph], active: 0 }, settings: { angle: "grad" }, geoValues: {}, highlights: [], variables: [], files: [] } as unknown as AgentSnapshot);
+    expect(said).toContain("in gradian mode");
     expect(said).toMatch(/Drawn on the graph: .*"id":"s1","kind":"segment".*"shown":"5.00 u".*"shown":"100.00 grad"/);
   });
 
