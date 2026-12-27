@@ -432,28 +432,25 @@ const drawn = (p: GraphsPage): GeometryPage => ({ kind: "geometry", id: p.id, pr
 const isSquare = (w: GraphWindow) => Math.abs((pageSurface.w * (w.ymax - w.ymin)) / (pageSurface.h * (w.xmax - w.xmin)) - 1) < 0.01;
 
 /**
- * The circle arcs the handheld draws past their ends or short of them: any, in a window whose two scales
- * differ. It takes where they start and stop from their angles as if the circle were still round (checked on a real CX II CAS).
+ * The circle arcs the handheld draws past their ends or short of them: any, where the window's two scales
+ * differ (uneven: a graph's window, or on a Geometry page an opened file's analytic one). It takes where they start and stop from their angles as if the circle were still round (checked on a real CX II CAS).
  */
-function brokenArcs(p: GraphsPage): GeoObj[] {
-  if (isSquare(p.window)) return [];
+export function brokenArcs(p: GeometryPage, uneven: (id: string) => boolean): GeoObj[] {
   const arcs = new Set<string>();
   // An image of an arc is one too, after what it's an image of.
-  return drawn(p).objects.filter((o) => (o.kind === "arc" || (o.kind === "transform" && arcs.has(o.of))) && arcs.add(o.id));
+  return p.objects.filter((o) => uneven(o.id) && (o.kind === "arc" || (o.kind === "transform" && arcs.has(o.of))) && arcs.add(o.id));
 }
 
 /**
  * The parabolas the handheld draws turned: from a focus and a directrix that slants, in a window whose
- * two scales differ. It takes the axis square to the directrix as the screen shows it, not as the graph
+ * two scales differ (uneven). It takes the axis square to the directrix as the screen shows it, not as the graph
  * measures it (the curve's points then aren't as far from one as from the other). An upright or level
  * directrix is right in any window, and so is every other conic. Checked on a real CX II CAS.
  */
-function turnedParabolas(p: GraphsPage): GeoObj[] {
-  if (isSquare(p.window)) return [];
-  const page = drawn(p);
-  const shapes = resolve(page.objects, { vars: Object.fromEntries((p.sliders ?? []).map((s) => [s.name, s.value])) });
-  return page.objects.filter((o) => {
-    const s = o.kind === "conic" && o.type === "parabola" ? shapes.get(o.of[1]!) : undefined;
+export function turnedParabolas(p: GeometryPage, uneven: (id: string) => boolean): GeoObj[] {
+  const shapes = resolve(p.objects, { vars: Object.fromEntries((p.sliders ?? []).map((s) => [s.name, s.value])) });
+  return p.objects.filter((o) => {
+    const s = uneven(o.id) && o.kind === "conic" && o.type === "parabola" ? shapes.get(o.of[1]!) : undefined;
     return s?.t === "line" && Math.abs(s.q.x - s.p.x) > 1e-9 && Math.abs(s.q.y - s.p.y) > 1e-9;
   });
 }
@@ -461,6 +458,7 @@ function turnedParabolas(p: GraphsPage): GeoObj[] {
 /** What a Graphs page holds that the card can't carry yet, one entry per object. functions: the problem's own (engine/client.ts's definedFunctions), which a 3D graph may call. */
 export function graphsUnwritten(p: GraphsPage, functions?: ReadonlyMap<string, { body: string }>): UnwrittenKind[] {
   const n = (k: UnwrittenKind, count: number): UnwrittenKind[] => Array<UnwrittenKind>(count).fill(k);
+  const uneven = () => !isSquare(p.window);
   return [
     ...n("de", (p.des?.length ?? 0) - sameStart(p).length),
     ...n("deMany", sameStart(p).length - systemEquations(p).length),
@@ -469,8 +467,8 @@ export function graphsUnwritten(p: GraphsPage, functions?: ReadonlyMap<string, {
     ...n("customPlot", (p.customPlots ?? []).filter((c) => !plotted(p, c)).length),
     // What's drawn on it is written as a Geometry page's is, so it leaves out the same.
     ...geometryUnwritten(drawn(p), 1),
-    ...n("parabola", turnedParabolas(p).length),
-    ...n("arc", brokenArcs(p).length),
+    ...n("parabola", turnedParabolas(drawn(p), uneven).length),
+    ...n("arc", brokenArcs(drawn(p), uneven).length),
     ...unwritten3d(p, functions),
     // What Analyze Graph found and left marked, where the card has no such thing (marks.ts).
     ...n("mark", marksUnwritten(p)),

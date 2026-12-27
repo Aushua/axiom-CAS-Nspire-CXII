@@ -41,7 +41,7 @@ import { freeNames, type AngleUnit } from "../geometry/numeric";
 import type { GraphWindow } from "../graphs/model";
 import type { GeometryPage } from "../state/document";
 import { LAYOUTS, type PageGroup } from "../state/layout";
-import { ggColour, ggNum, GgObjects, pageSurface, sliderXml, textWidth, toPage, type UnwrittenKind } from "./geographer-write";
+import { brokenArcs, ggColour, ggNum, GgObjects, pageSurface, sliderXml, textWidth, toPage, turnedParabolas, type UnwrittenKind } from "./geographer-write";
 import { toTiChars, toTiText } from "./ti-text";
 
 /** Where Axiom's origin sits on the handheld's page (cm): its middle, near where a new page looks. */
@@ -108,12 +108,16 @@ const textW = textWidth;
  * A page's objects the card can't carry as they are, one entry per object:
  * coordinates of a part with angles in it (coordsLeftOut) are left out; a point on a locus's
  * image is written where it stands, and an image the handheld can't draw as it is (lociOfImages); and a hidden object loses its Show When, as the handheld
- * would show it whenever that held.
+ * would show it whenever that held. In an analytic window whose two scales differ it draws arcs and parabolas wrong, as on a graph.
  */
 export function geometryUnwritten(page: GeometryPage, graph = Math.PI / 180, geo = 1): UnwrittenKind[] {
-  const { p, shapes } = asWritten(page, graph, geo);
+  const { p, shapes, window } = asWritten(page, graph, geo);
+  const uneven = (id: string) => {
+    const k = window.get(id);
+    return Boolean(page.analytic) && k !== undefined && Math.abs(k.y / k.x - 1) >= 0.01;
+  };
   const noCoords = coordsLeftOut(page, graph === geo);
-  const out: UnwrittenKind[] = [];
+  const out: UnwrittenKind[] = [...turnedParabolas(page, uneven).map(() => "parabola" as const), ...brokenArcs(page, uneven).map(() => "arc" as const)];
   for (const o of p.objects) {
     if (noCoords.has(o.id)) out.push("coords");
     else if (o.kind === "pointon" && !(shapes.has(o.on) ? pointOnParam(p.objects, o, shapes) !== undefined : ["line", "circle", "curve"].includes(sortOfKind(p.objects, o.on)))) out.push("pointon");

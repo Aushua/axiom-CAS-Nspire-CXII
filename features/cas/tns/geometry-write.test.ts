@@ -608,6 +608,19 @@ describe("geometryCard", () => {
       expect(g.unit).toEqual(unit);
       expect(geometryUnwritten({ ...page, objects: [...page.objects, { id: "e2", kind: "coords", of: "A" }] })).toEqual(["coords"]);
     });
+
+    it("names the arcs and turned parabolas the handheld draws wrong in it, unless its scales are the same, and none on the page", () => {
+      const shapes = (n: string, u?: { x: number; y: number }): GeoObj[] => [
+        ...([["A", -7, -3], ["B", -5, 1], ["C", -1, -2], ["D", 1, -4], ["E", 8, -2]] as const).map(([id, x, y]): GeoObj => ({ id: n + id, kind: "point", x, y, ...(u ? { unit: u } : {}) })),
+        { id: `${n}a`, kind: "arc", a: `${n}A`, b: `${n}B`, c: `${n}C` },
+        { id: `${n}l`, kind: "line", a: `${n}D`, b: `${n}E` },
+        { id: `${n}k`, kind: "conic", type: "parabola", of: [`${n}B`, `${n}l`] },
+      ];
+      const lost = (u: { x: number; y: number }, analytic = true) => geometryUnwritten(geo([...shapes("w", u), ...shapes("p")], { analytic, unit: u, window }));
+      expect(lost({ x: 1.25, y: 2.5 })).toEqual(["parabola", "arc"]);
+      expect(lost({ x: 1.25, y: 1.25 })).toEqual([]);
+      expect(lost({ x: 1.25, y: 2.5 }, false)).toEqual([]);
+    });
   });
 
   describe("Coordinates and Equations", () => {

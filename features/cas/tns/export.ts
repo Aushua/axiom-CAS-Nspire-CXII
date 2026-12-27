@@ -668,9 +668,9 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
   const images = count(["locusImage"]);
   if (images) parts.push(`${named(["locusImage"])} ${images === 1 ? "is" : "are"} in the file, but the handheld can't draw ${images === 1 ? "it" : "them"}.`);
   const turned = count(["parabola"]);
-  if (turned) parts.push(`${named(["parabola"])} ${turned === 1 ? "is" : "are"} drawn turned on the handheld, unless you use Zoom – Square first.`);
+  if (turned) parts.push(`${named(["parabola"])} ${turned === 1 ? "is" : "are"} drawn turned on the handheld, until you use Zoom – Square there.`);
   const arcs = count(["arc"]);
-  if (arcs) parts.push(`${named(["arc"])} ${arcs === 1 ? "is" : "are"} drawn past or short of ${arcs === 1 ? "its" : "their"} ends on the handheld, unless you use Zoom – Square first.`);
+  if (arcs) parts.push(`${named(["arc"])} ${arcs === 1 ? "is" : "are"} drawn past or short of ${arcs === 1 ? "its" : "their"} ends on the handheld, until you use Zoom – Square there.`);
   if (count(["deAxes"]))
     parts.push("The differential equations were drawn on axes of their own, one of them an equation that isn't in the file, so on the handheld they're drawn against x, with no direction field.");
   const cond = count(["cond"]);
