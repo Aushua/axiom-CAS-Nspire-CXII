@@ -59,8 +59,9 @@ const parColour = (page: GraphsPage, c: { n: number; polar?: boolean; colour?: s
   ownColour(c.colour ?? page.parametrics?.find((q) => q.n === c.n && !q.polar === !c.polar)?.colour) ??
   curveColour(page.functions.length + (page.relations?.length ?? 0) + (c.polar ? (page.parametrics ?? []).filter((q) => !q.polar).length : 0) + c.n);
 /** Diff Eq solution curves, after the parametric curves'. */
-/** Sequences, after the Diff Eqs'. */
+/** Sequences, after the Diff Eqs', unless one has its own. */
 const seqColour = (page: GraphsPage, n: number) =>
+  ownColour(page.sequences?.find((s) => s.n === n)?.colour) ??
   curveColour(page.functions.length + (page.relations?.length ?? 0) + (page.parametrics?.length ?? 0) + (page.des?.length ?? 0) + n);
 
 const deColour = (page: GraphsPage, n: number) =>
@@ -847,14 +848,14 @@ export function GraphsApp({
       }
       g.restore();
     }
-    // Sequences: a dot per term; a Custom plot's dots joined, as the handheld draws them.
+    // Sequences: a dot per term, joined where the handheld's file joined them; a Custom plot's dots joined, as the handheld draws them.
     const ww = page.window;
     const X = (x: number) => ((x - ww.xmin) / (ww.xmax - ww.xmin)) * size.w;
     const Y = (y: number) => ((ww.ymax - y) / (ww.ymax - ww.ymin)) * size.h;
     for (const s of seqPts) {
       g.fillStyle = g.strokeStyle = s.custom ? curveColour(s.n + 4) : seqColour(page, s.n);
       const r = Math.max(2, size.w * 0.005);
-      if (s.custom) {
+      if (s.custom || page.sequences?.find((q) => q.n === s.n)?.joined) {
         g.lineWidth = Math.max(1, size.w * 0.003);
         g.beginPath();
         s.pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)).forEach(([x, y], k) => (k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))));

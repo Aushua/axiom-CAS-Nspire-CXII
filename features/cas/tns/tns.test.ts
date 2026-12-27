@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { buildTns } from "./encode";
 import { addLoss, droppedMessage, exportTns, leftOut, problemCurveNames, type ExportLoss } from "./export";
 import { DEFAULT_SETTINGS } from "../engine/evaluate";
-import { newPage, type CasDocument } from "../state/document";
+import { newPage, type CasDocument, type GraphsPage, type Page } from "../state/document";
 import { classify, decodeTns } from "./decode";
 import { decryptMethod13, encryptMethod13 } from "./method13";
 import { decodeTixc, encodeTixc } from "./tixc";
@@ -109,12 +109,23 @@ describe("export", () => {
     expect(p1).toContain("pp0=&quot;6&quot;&gt;Disp n&lt;/leaf&gt;");
   });
 
+  it("writes an opened file's sequences as sequences again, each variable once", () => {
+    const g = newPage("graphs", 1);
+    if (g.kind !== "graphs") throw new Error("unreachable");
+    const page: GraphsPage = { ...g, xml: "<card/>", sequences: [{ n: 1, rhs: "u1(n-1)+1", row: [], init: "1", initValues: [1], depth: 1, nmin: 1, nmax: 10, nstep: 1 }] };
+    const terms = (n: string, v: string) => `<e t="1" f="256" c="0"><n>${n}</n><v>${v}</v></e>`;
+    const doc: CasDocument = { title: "t", active: 0, pages: [page], pendingSym: { "1": ["Define u1(n)=u1(n-1)+1"] }, tnsProblems: { "1": { sym: terms("u1.initialterms", "{1}") + terms("stat.results", "{2}") } } };
+    const p1 = decodeTns(exportTns(doc, DEFAULT_SETTINGS).bytes).xml.get("Problem1.xml")!;
+    expect(p1).toContain('<e t="6" f="524288" c="255"><n>u1</n><p>n</p><v>u1(n-1)+1</v><x>1,−1,0,u1(n-1)+1</x></e>');
+    expect([...p1.matchAll(/<n>([^<]*)<\/n>/g)].map((m) => m[1])).toEqual(["u1", "u1.initialterms", "stat.results"]);
+  });
+
   it("tells the student what on a Graphs or Geometry page it couldn't write", () => {
     const graphs = newPage("graphs", 1);
     const geo = newPage("geometry", 1);
     if (graphs.kind !== "graphs" || geo.kind !== "geometry") throw new Error("unreachable");
     graphs.des = [{ n: 1, y: 1, rhs: "y", row: [] }];
-    graphs.sequences = [{ n: 1, rhs: "u1(n-1)+1", row: [], init: "1", initValues: [1], depth: 1, nmin: 1, nmax: 10, nstep: 1 }, { n: 2, rhs: "2", row: [], init: "1", initValues: [1], depth: 1, nmin: 1, nmax: 10, nstep: 1 }];
+    graphs.sequences = [{ n: 1, rhs: "u1(n-1)+1", row: [], init: "1", initValues: [1], depth: 1, nmin: -1, nmax: 10, nstep: 1 }, { n: 2, rhs: "2", row: [], init: "1", initValues: [1], depth: 1, nmin: -1, nmax: 10, nstep: 1 }];
     geo.objects = [
       { id: "A", kind: "point", x: 0, y: 0 },
       { id: "B", kind: "point", x: 2, y: 0 },
@@ -128,7 +139,7 @@ describe("export", () => {
     expect(r.unwritten).toEqual({ de: 1, sequence: 2, transfer: 1 });
     expect(leftOut(r)).toBe(3);
     expect(droppedMessage(r)).toBe(
-      "A differential equation and 2 sequences can't be written to .tns yet, so they're left out. " +
+      "A differential equation and 2 recursive sequences starting before n=0 can't be written to .tns yet, so they're left out. " +
         "A measurement transfer is written where it stands: on the handheld it doesn't move with what it's built on. The rest is in the file.",
     );
     // Added up over several documents (Export All), and without "the rest" where nothing was written.
@@ -136,7 +147,7 @@ describe("export", () => {
     addLoss(total, r);
     addLoss(total, { dropped: 1, droppedKinds: ["Data & Statistics"], unwritten: { slider: 1 } });
     expect(droppedMessage(total, { rest: false })).toBe(
-      "1 page made here can't be written to .tns yet (Data & Statistics). A differential equation, 2 sequences and a slider on a Geometry page can't be written to .tns yet, so they're left out. " +
+      "1 page made here can't be written to .tns yet (Data & Statistics). A differential equation, 2 recursive sequences starting before n=0 and a slider on a Geometry page can't be written to .tns yet, so they're left out. " +
         "A measurement transfer is written where it stands: on the handheld it doesn't move with what it's built on.",
     );
     // Only something written as it stands: a warning, but nothing is missing from the file.
@@ -167,6 +178,14 @@ describe("export", () => {
     expect(problemCurveNames([a, page(2, [[1, "x^2-3"]])]).size).toBe(0);
     // A page kept as the file had it keeps its f1; the page made here moves, past a variable the problem already has.
     expect(problemCurveNames([page(2, [[1, "2*x"]]), page(1, [[1, "x^2-3"]], "<card/>")], new Set(["f2"])).get(2)?.functions.map((f) => f.n)).toEqual([3]);
+    // A second page's u1 is u2, in its own terms and in a Custom plot of it too.
+    const seqPage = (id: number, rhs: string, xml?: string): Page => {
+      const p = newPage("graphs", 1);
+      if (p.kind !== "graphs") throw new Error("unreachable");
+      return { ...p, id, xml, sequences: [{ n: 1, rhs, row: [], init: "5", initValues: [5], depth: 1, nmin: 1, nmax: 9, nstep: 1 }], customPlots: [{ n: 1, x: 1, y: 1 }] };
+    };
+    const second = problemCurveNames([seqPage(1, "u1(n-1)+1"), seqPage(2, "2*u1(n-1)")]).get(2);
+    expect([second?.sequences?.map((s) => [s.n, s.rhs]), second?.customPlots]).toEqual([[[2, "2*u2(n-1)"]], [{ n: 1, x: 2, y: 2 }]]);
     const p1 = decodeTns(exportTns({ title: "t", active: 0, pages: [a, b] }, DEFAULT_SETTINGS).bytes).xml.get("Problem1.xml")!;
     expect([...p1.matchAll(/<n>(f\d+)<\/n>/g)].map((m) => m[1])).toEqual(["f1", "f2", "f3"]);
     expect([...p1.matchAll(/<gg:pref>(f\d+)\(x\)<\/gg:pref>/g)].map((m) => m[1])).toEqual(["f1", "f2", "f3"]);

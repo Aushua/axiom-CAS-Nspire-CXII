@@ -114,9 +114,26 @@ export type GraphDE = { n: number; y: number; rhs: string; row: Row; x0?: number
 /**
  * A sequence (Graph Entry ▸ Sequence): u1(n) from n and its earlier terms,
  * its initial terms (as many as it looks back, comma-separated), and the n
- * range and step its points are drawn for.
+ * range and step its points are drawn for. A sequence from a handheld's file
+ * may have its own look: colour as a relation's, joined (its points
+ * connected), and dots, the handheld's number for its point style, which
+ * isn't drawn here but goes back into a file.
  */
-export type GraphSequence = { n: number; rhs: string; row: Row; init: string; initValues: number[]; depth: number; nmin: number; nmax: number; nstep: number; hidden?: boolean };
+export type GraphSequence = {
+  n: number;
+  rhs: string;
+  row: Row;
+  init: string;
+  initValues: number[];
+  depth: number;
+  nmin: number;
+  nmax: number;
+  nstep: number;
+  hidden?: boolean;
+  colour?: string;
+  joined?: boolean;
+  dots?: number;
+};
 
 /** A Custom sequence plot: one sequence's terms (x) against another's (y). */
 export type CustomPlot = { n: number; x: number; y: number; hidden?: boolean };

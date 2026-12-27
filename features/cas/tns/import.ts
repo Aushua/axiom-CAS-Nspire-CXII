@@ -31,6 +31,7 @@ import { sourceOf } from "../program/model";
 import { LAYOUTS, type PageGroup } from "../state/layout";
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
 import { typedNumberShown } from "../lists/sheet";
+import { seqDefinition } from "../graphs/sequence";
 import { readTiColour } from "./lists-colour";
 import { settingsFields, settingsFrom } from "../state/doc-settings";
 
@@ -579,6 +580,19 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       return { ...c, n, x, y, xRow: mathRow(x), yRow: mathRow(y) };
     });
   if (g.scatters.length) page.scatters = g.scatters;
+  if (g.sequences.length)
+    page.sequences = g.sequences.map((s) => {
+      // As typed, from the problem's u1, where it has one (n^2/4 where the card writes ((n^(2))/(4))).
+      const e = sym.get(`u${s.n}`);
+      const rhs = fromTiMath(e?.t === "6" && e.p === "n" && e.v.trim() ? e.v : s.rhs);
+      let depth = s.initValues.length;
+      try {
+        depth = seqDefinition(page.id, s.n, rhs, DEFAULT_SETTINGS).depth;
+      } catch {
+        // A term Axiom can't work out: the page keeps it, undrawn.
+      }
+      return { ...s, rhs, row: mathRow(rhs), init: fromTiMath(s.init), depth };
+    });
   // Sliders are widgets of their own inside the Graphs card.
   const sliders = readSliders(
     kids(w, "wdgt")
@@ -597,7 +611,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   if (g.hideEndValues) page.hideEndValues = true;
   if (g.objects.length) page.geo = { objects: g.objects };
   if (g.texts.length) page.texts = g.texts;
-  if (!g.axes && !g.functions.length && !page.functions.length) page.view = "plane";
+  if (!g.axes && !g.functions.length && !g.sequences.length && !page.functions.length) page.view = "plane";
   if (xml) page.xml = xml;
   return page;
 }

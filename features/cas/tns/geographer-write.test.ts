@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Graphs card writer, read back with the card reader: Axiom-made pages only (no TI document's content).
 import { describe, expect, it } from "vitest";
-import { newPage, type GraphsPage } from "../state/document";
+import { newPage, type GraphSequence, type GraphsPage } from "../state/document";
 import { readGeoGrapher, readSliders, type RawObj } from "./geographer";
 import { familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, tiExpression, unchain } from "./geographer-write";
 
@@ -201,6 +201,56 @@ describe("graphsCard", () => {
   });
 });
 
+const seq = (n: number, rhs: string, init: string, initValues: number[], more: Partial<GraphSequence> = {}): GraphSequence => ({ n, rhs, row: [], init, initValues, depth: initValues.length, nmin: 1, nmax: 99, nstep: 1, ...more });
+
+describe("sequences", () => {
+  const page = graphs({
+    functions: [fn(1, "x")],
+    sequences: [
+      seq(1, "0.8*u1(n-1)+2", "5", [5]),
+      seq(2, "n^2/4-3", "", [], { nmin: 0, nmax: 10, nstep: 2, hidden: true }),
+      seq(3, "u3(n-1)+u3(n-2)", "-1/2,√(2)", [-0.5, 1.4142135623731], { nmin: 3, nmax: 12, colour: "Purple", joined: true, dots: 1 }),
+      seq(4, "u4(n-1)*2", "8", [8], { hidden: true }),
+    ],
+  });
+
+  it("writes each with its initial terms, range, look and colour, and reads it back the same", () => {
+    const raw = rawObjects(graphsCard(page));
+    const g = readGeoGrapher(raw);
+    expect(g.lost).toBe(0);
+    expect(g.app).toBe("graphs");
+    expect(g.objects).toEqual([]);
+    expect(g.sequences).toEqual(page.sequences!.map(({ row: _row, depth: _depth, ...s }) => s));
+    // Parents the axes, then the expression; the initial values as mantissa and signed exponent.
+    const plots = raw.filter((o) => o.type === "graphseq");
+    expect(plots.map((o) => raw.find((e) => e.fields.id === o.fields.par?.split(" ")[1])?.fields.lbl)).toEqual(["u1", "u2", "u3", "u4"]);
+    expect([plots[2]!.fields["graphseq_e.inis"], plots[2]!.fields["graphseq_e.iniv"]]).toEqual(["-1/2\\√(2)", "−5\uF000−1,1.4142135623731\uF000+0"]);
+    // Room for the points, as the handheld counts it.
+    expect(plots.map((o) => o.fields["graphseq_e.nmpt"])).toEqual(["100", "6", "11", "100"]);
+    // A point to drag at each initial term, but none for a hidden sequence, which the handheld would show.
+    const dots = raw.filter((o) => o.fields.pton_gseq_it !== undefined);
+    expect(dots.map((o) => [o.fields["pton_gseq_it.n"], o.fields["pton_gseq_it.yit"]])).toEqual([["1", "5"], ["3", "−0.5"], ["4", "1.4142135623731"]]);
+  });
+
+  it("are the problem's variables u1(n), with how they're worked out and their initial terms", () => {
+    expect(graphsSym(page).slice(1, 5)).toEqual([
+      { t: 6, f: 0x80000, name: "u1", params: "n", value: "0.8*u1(n-1)+2", c: 0xff0000, x: "1,−1,0,0.8*u1(n-1)+2" },
+      { t: 1, f: 256, name: "u1.initialterms", value: "{5}" },
+      { t: 6, f: 0x80000, name: "u2", params: "n", value: "n^2/4-3", c: 0x008000, x: "0,0,0,n^2/4-3" },
+      { t: 1, f: 256, name: "u2.initialterms", value: "{}" },
+    ]);
+  });
+
+  it("leaves out one the handheld would draw wrong, and doesn't read one whose initial term has no value", () => {
+    const before = graphs({ sequences: [seq(1, "u1(n-1)/2", "8", [8], { nmin: -5 })] });
+    expect(rawObjects(graphsCard(before)).some((o) => o.type === "graphseq")).toBe(false);
+    expect(graphsSym(before)).toEqual([]);
+    const raw = rawObjects(graphsCard(page)).map((o) => (o.fields["graphseq_e.iniv"] === "5\uF000+0" ? { ...o, fields: { ...o.fields, "graphseq_e.iniv": "1.*undef" } } : o));
+    const g = readGeoGrapher(raw);
+    expect([g.lost, g.sequences.map((s) => s.n)]).toEqual([1, [2, 3, 4]]);
+  });
+});
+
 describe("tiExpression", () => {
   it("writes ℯ and 𝑖 as the handheld's own characters", () => {
     expect(tiExpression("ℯ^(x)-5")).toBe("^(x)-5");
@@ -277,6 +327,7 @@ describe("the card's pieces", () => {
   });
 
   it("counts what it can't write yet", () => {
-    expect(graphsUnwritten(graphs({ sequences: [{} as never], geo: { objects: [{ id: "A", kind: "point", x: 0, y: 0 }, { id: "c1", kind: "circle", centre: "A", r: 1 }] } }))).toEqual(["sequence", "drawing"]);
+    // A recursive sequence from before n=0: the handheld would start it again at 0.
+    expect(graphsUnwritten(graphs({ sequences: [seq(1, "u1(n-1)/2", "8", [8], { nmin: -5 }), seq(2, "n-1", "", [], { nmin: -5 }), seq(3, "u3(n-1)/2", "8", [8], { nmin: 0 })], geo: { objects: [{ id: "A", kind: "point", x: 0, y: 0 }, { id: "c1", kind: "circle", centre: "A", r: 1 }] } }))).toEqual(["sequence", "drawing"]);
   });
 });

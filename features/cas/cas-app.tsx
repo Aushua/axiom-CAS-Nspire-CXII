@@ -1742,7 +1742,8 @@ export function CasApp() {
         say(`Plotted u${n}(n)=${texts[0]}`);
         setGraphs((g) => {
           const rest = (g.sequences ?? []).filter((s) => s.n !== n);
-          const s = { n, rhs: texts[0]!, row: rowOf(texts[0]!), init: texts[1] ?? "", initValues: init, depth: def.depth, nmin, nmax, nstep };
+          const { hidden: _hidden, ...look } = (g.sequences ?? []).find((s) => s.n === n) ?? {};
+          const s = { ...look, n, rhs: texts[0]!, row: rowOf(texts[0]!), init: texts[1] ?? "", initValues: init, depth: def.depth, nmin, nmax, nstep };
           return { ...g, sequences: [...rest, s].sort((a, b) => a.n - b.n) };
         });
       } else if ("de" in effect) {

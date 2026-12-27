@@ -26,7 +26,8 @@
  * `toPage`.
  */
 import { windowNumber, type GraphWindow } from "../graphs/model";
-import type { GraphsPage, Slider } from "../state/document";
+import type { GraphSequence, GraphsPage, Slider } from "../state/document";
+import type { SymVar } from "./sym";
 import { TI_E, toTiChars } from "./ti-text";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -398,7 +399,7 @@ export function graphsUnwritten(p: GraphsPage): UnwrittenKind[] {
   const n = (k: UnwrittenKind, count: number): UnwrittenKind[] => Array<UnwrittenKind>(count).fill(k);
   return [
     ...n("de", p.des?.length ?? 0),
-    ...n("sequence", p.sequences?.length ?? 0),
+    ...n("sequence", (p.sequences ?? []).filter((s) => !fitsSequence(s)).length),
     ...n("customPlot", p.customPlots?.length ?? 0),
     ...n("surface", (p.surfaces?.length ?? 0) + (p.psurfaces?.length ?? 0)),
     ...n("drawing", (p.geo?.objects ?? []).filter((o) => o.kind !== "point").length),
@@ -407,11 +408,123 @@ export function graphsUnwritten(p: GraphsPage): UnwrittenKind[] {
   ];
 }
 
+/** A sequence's colour: its own, or its place after the functions, relations, parametric curves and Diff Eqs, as the page draws it. */
+const seqColour = (p: GraphsPage, s: GraphSequence) =>
+  colourOf(s.colour, p.functions.length + (p.relations?.length ?? 0) + (p.parametrics?.length ?? 0) + (p.des?.length ?? 0) + s.n);
+
+/**
+ * Whether the handheld can draw a sequence: its n starts at 0 or later, so one
+ * worked out from earlier terms before that starts again at n=0 there, with
+ * the wrong terms (checked on a real CX II CAS). One in n alone draws right.
+ */
+const fitsSequence = (s: GraphSequence) => s.nmin >= 0 || !s.initValues.length;
+
+/** A sequence's initial terms as typed, each in the handheld's characters. */
+const initialTerms = (s: GraphSequence) => s.init.split(",").map((t) => tiExpression(t.trim())).filter(Boolean);
+
+/** A number as the card's iniv: the mantissa, its E, then the exponent with its sign (−5E−1, 3E+0). */
+function initialValue(v: number): string {
+  const [m, e] = Number(v.toPrecision(14)).toExponential().split("e");
+  return `${m}${TI_E}${e}`.replace(/-/g, "−");
+}
+
+/**
+ * The page's sequences (u1 …): the expression, the plot, its label and, for
+ * each initial term, the point the handheld draws there to be dragged. Its
+ * parents are the axes and the expression; inis holds the initial terms as
+ * typed, a backslash between, iniv their values, and nmpt how many points the
+ * handheld makes room for (all as it writes them itself, checked on a real
+ * CX II CAS). The points are objects of their own, so a hidden sequence's are hidden with it.
+ */
+function sequenceObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
+  for (const s of (p.sequences ?? []).filter(fitsSequence).sort((a, b) => a.n - b.n)) {
+    const colour = seqColour(p, s);
+    const name = `u${s.n}`;
+    const text = tiExpression(s.rhs);
+    const init = initialTerms(s);
+    const shown = s.hidden ? 0 : 1;
+    const e = objs.add("expression", "r_expr", [], [
+      ["expr", text],
+      ["prms", "n"],
+      ["xtpe", 1],
+      ["acol", colour],
+      ["relv", text],
+      ["lbl", name],
+    ]);
+    const range: [string, string | number][] = [
+      ["step", s.nstep],
+      ["nmpt", Math.floor((s.nmax - s.nmin + 1) / s.nstep) + 1],
+      ["nmin", ggNum(s.nmin)],
+      ["nmax", ggNum(s.nmax)],
+      ["nini", init.length],
+      ["inis", esc(init.join("\\"))],
+      ["iniv", s.initValues.map(initialValue).join(",")],
+    ];
+    const plot = objs.add("graphseq", ["graphseq_e", range.map(([k, v]) => `<gg:${k}>${v}</gg:${k}>`).join("")], [sys, e], [
+      ["exp1", text],
+      ["pre1", name],
+      ["pvar", "n"],
+      ["alco", colour],
+      ["apst", 0],
+      ["apth", 0],
+      ["asho", shown],
+      ["adst", s.dots ?? 0],
+      ["ansy", s.dots ?? 0],
+      ["adct", s.joined ? 1 : 0],
+      ["adcw", 1],
+      ["asqm", 1],
+      ["orgs", text],
+      ["lbl", `${name}.initialterms`],
+    ]);
+    objs.add("label", ["lbl_gseq", "<gg:n>1</gg:n><gg:dx>0</gg:dx><gg:dy>0</gg:dy>"], [plot], [
+      ["chrs", chrs("1 1 3 0 0 0", `${name}(n)=${text}`)],
+      ["deta", 1],
+      ["atta", 1],
+      ["atco", colour],
+      ["afon", 0],
+      ["asho", shown],
+    ]);
+    if (s.hidden) continue;
+    s.initValues.forEach((y, i) => {
+      const x = s.nmin + i;
+      const at = toPage(p.window, { x, y });
+      const term = `<gg:n>${ggNum(x)}</gg:n><gg:xit>${ggNum(x)}</gg:xit><gg:yit>${ggNum(y)}</gg:yit><gg:dof>2</gg:dof><gg:iniv>*</gg:iniv>`;
+      objs.add("point", ["pton_gseq_it", term], [plot], [
+        ["x", ggNum(at.x)],
+        ["y", ggNum(at.y)],
+        ["acol", ggColour("#008000")],
+        ["adst", 7],
+        ["ansy", 7],
+        ["asho", shown],
+      ]);
+    });
+  }
+}
+
+/**
+ * The page's sequences as the problem's variables: u1(n), a function marked as
+ * a sequence (0x80000) with x, how it's worked out (the first n, minus how
+ * many initial terms it has, then the expression), and u1.initialterms, the list of its initial
+ * terms: so u1(5) on a Calculator page there gives the term (checked on a real
+ * CX II CAS).
+ */
+export function sequenceSym(p: GraphsPage): (SymVar & { name: string })[] {
+  return (p.sequences ?? []).filter(fitsSequence).flatMap((s) => {
+    const value = tiExpression(s.rhs);
+    const init = initialTerms(s);
+    const c = (seqColour(p, s) ^ 0x010000) >>> 0;
+    return [
+      { t: 6, f: 0x80000, name: `u${s.n}`, params: "n", value, c, x: `${ggNum(s.nmin)},${init.length ? `−${init.length}` : 0},0,${value}` },
+      { t: 1, f: 256, name: `u${s.n}.initialterms`, value: `{${init.join(",")}}` },
+    ];
+  });
+}
+
 /**
  * A Graphs page as a TI.GeoGrapher card: the window, axes and grid; the
  * functions (f1 …), relations (rel1 …), parametric (x1, y1 …) and polar (r1 …)
  * curves and scatter plots (s1 …), shown or hidden, each in its colour; free
- * points; texts; and sliders. Differential equations, sequences, 3D graphs
+ * points; texts; sequences (sequenceObjects); and sliders. Differential equations, 3D graphs
  * and constructions other than free points aren't written yet (graphsUnwritten).
  */
 export function graphsCard(p: GraphsPage): string {
@@ -543,6 +656,8 @@ export function graphsCard(p: GraphsPage): string {
     ]);
   }
 
+  sequenceObjects(objs, sys, p);
+
   for (const o of p.geo?.objects ?? []) {
     if (o.kind !== "point") continue;
     const at = toPage(w, o);
@@ -575,10 +690,10 @@ export function graphsCard(p: GraphsPage): string {
 /**
  * The page's curves and sliders as the problem's variables (TI's <sym> entries), as
  * the handheld keeps them: functions (t 6) f1(x), rel1(x,y), x1(t) and y1(t), r1(θ),
- * and each slider's variable (t 3) at its value.
+ * each slider's variable (t 3) at its value, and sequences (sequenceSym).
  */
-export function graphsSym(p: GraphsPage): { t: 3 | 6; name: string; params?: string; value: string; c?: number }[] {
-  const out: { t: 3 | 6; name: string; params?: string; value: string; c?: number }[] = [];
+export function graphsSym(p: GraphsPage): (SymVar & { name: string })[] {
+  const out: (SymVar & { name: string })[] = [];
   // Each curve's colour goes with it as plain 0xRRGGBB (the entry's c): the handheld draws a
   // function from its entry's colour, black for 0 (checked on a real CX II CAS: f1 is c 255, blue).
   const rgb = (cardColour: number) => (cardColour ^ 0x010000) >>> 0;
@@ -593,5 +708,6 @@ export function graphsSym(p: GraphsPage): { t: 3 | 6; name: string; params?: str
     else out.push({ t: 6, name: `x${c.n}`, params: "t", value: tiExpression(c.x), c: k }, { t: 6, name: `y${c.n}`, params: "t", value: tiExpression(c.y), c: k });
   }
   for (const s of p.sliders ?? []) out.push({ t: 3, name: s.name, value: ggNum(s.value) });
+  out.push(...sequenceSym(p));
   return out;
 }

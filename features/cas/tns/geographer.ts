@@ -17,7 +17,7 @@
  */
 import { meet, paramAt, resolve, nextLabel, nextId, type GeoAttrs, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { autoScale, windowInput, type GraphWindow } from "../graphs/model";
-import type { GraphFunction, RelationOp, Slider } from "../state/document";
+import type { GraphFunction, GraphSequence, RelationOp, Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
 import { textWidth } from "./geographer-write";
 
@@ -38,6 +38,8 @@ export type GeoGrapherPage = {
   relations: { n: number; text: string; op: RelationOp; hidden?: boolean; colour?: string }[];
   parametrics: { n: number; x: string; y: string; tmin: number; tmax: number; tstep: number; polar?: boolean; hidden?: boolean; colour?: string }[];
   scatters: { n: number; x: string; y: string; hidden?: boolean }[];
+  /** Sequences (u1 …): the term, the initial terms as typed and their values, and the n range and step. */
+  sequences: Omit<GraphSequence, "row" | "depth">[];
   /** A shown grid drawn as lines rather than dots. */
   gridLines: boolean;
   /** View ▸ Hide Axes End Values (the axes system's aalh 1). */
@@ -188,6 +190,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
   const relations: GeoGrapherPage["relations"] = [];
   const parametrics: GeoGrapherPage["parametrics"] = [];
   const scatters: GeoGrapherPage["scatters"] = [];
+  const sequences: GeoGrapherPage["sequences"] = [];
   const texts: GeoGrapherPage["texts"] = [];
 
   for (const o of raw) {
@@ -206,6 +209,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
     switch (o.type) {
       case "point": {
         if (ctor === "oaxes") break;
+        // A sequence's initial term, drawn as a point to drag: the sequence has it.
+        if (ctor === "pton_gseq_it") break;
         // A point where a line and a circle didn't meet when the file was saved is kept at (0, 0).
         const pos = ctor === "obj_seq" && o.fields.x === "0" && o.fields.y === "0" ? null : at(o);
         const name = pointName(o.fields.lbl);
@@ -452,6 +457,12 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
         else lose(o);
         break;
       }
+      case "graphseq": {
+        const s = readSequence(o, byId.get(par[1] ?? ""), sequences.length + 1);
+        if (s) sequences.push({ ...s, ...(shown(o) ? {} : { hidden: true }) });
+        else lose(o);
+        break;
+      }
       case "scatter_plot": {
         // Its parent pairs two expressions, the x and y lists by name (s1: xs, ys).
         const pair = byId.get(par[0] ?? "");
@@ -483,7 +494,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
         break;
       }
       default:
-        // Graphs Axiom doesn't read yet (sequences, differential equations …) are counted, so the student is told.
+        // Graphs Axiom doesn't read yet (differential equations …) are counted, so the student is told.
         if (o.type.startsWith("graph")) lose(o);
         // Axes, ticks, labels, the 3D view, expressions behind graphs, arcs marking angles: the view, not the construction.
         break;
@@ -725,6 +736,11 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
     if (k) c.colour = k;
     else delete c.colour;
   }
+  for (const s of sequences) {
+    const k = own(s.colour, nF + relations.length + parametrics.length + s.n);
+    if (k) s.colour = k;
+    else delete s.colour;
+  }
   const hideEndValues = axesSys?.fields.aalh === "1";
   if (app === "geometry") {
     // geos: the page's lengths are its cm over geos (0.5 shows a side 8 cm long on the page as
@@ -739,7 +755,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
       view = { x: view.x * k, y: view.y * k, w: view.w * k };
     }
   }
-  return { app, window, axes, grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, texts, view, lost };
+  return { app, window, axes, grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, texts, view, lost };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */
@@ -836,6 +852,39 @@ function graphAttrs(o: RawObj, n: number): GraphFunction["attrs"] | undefined {
 function curveHex(alco: string | undefined): string | undefined {
   const c = Number(alco);
   return alco && Number.isInteger(c) && c > 0 ? `#${((c ^ 0x010000) & 0xffffff).toString(16).padStart(6, "0")}` : undefined;
+}
+
+/**
+ * A sequence (u1): its expression, the initial terms as typed (inis, a
+ * backslash between) and as numbers (iniv, mantissa and signed exponent),
+ * the n range and step, and its look: adst the point style, adct 1 with the
+ * points joined (all checked on a real CX II CAS). Null when it holds no
+ * expression or range, or an initial term has no value. `next` numbers one with no name.
+ */
+function readSequence(o: RawObj, e: RawObj | undefined, next: number): GeoGrapherPage["sequences"][number] | null {
+  const rhs = minus((o.fields.orgs || o.fields.exp1 || e?.fields.expr || "").trim());
+  const g = (k: string) => o.fields[`graphseq_e.${k}`];
+  const [nmin, nmax, nstep] = [num(g("nmin")), num(g("nmax")), num(g("step"))];
+  if (!rhs || ![nmin, nmax, nstep].every(Number.isInteger) || nstep < 1) return null;
+  const init = (g("inis") ?? "").split("\\").map((t) => minus(fromTiChars(t)).trim()).filter(Boolean).join(",");
+  const initValues = (g("iniv") ?? "").split(",").filter((t) => t.trim()).map(num);
+  // An initial term with no value (a variable that isn't defined): the handheld draws nothing, and nor can Axiom.
+  if (!initValues.every(Number.isFinite)) return null;
+  const colour = curveHex(o.fields.alco);
+  const dots = Number(o.fields.adst);
+  const m = /^u(\d+)$/.exec((o.fields.pre1 ?? "").trim());
+  return {
+    n: m ? Number(m[1]) : next,
+    rhs,
+    init,
+    initValues,
+    nmin,
+    nmax,
+    nstep,
+    ...(colour ? { colour } : {}),
+    ...(o.fields.adct === "1" ? { joined: true } : {}),
+    ...(Number.isInteger(dots) && dots > 0 ? { dots } : {}),
+  };
 }
 
 /** The Transformation tools' images, by how TI says each was made (the original is always the first parent). */

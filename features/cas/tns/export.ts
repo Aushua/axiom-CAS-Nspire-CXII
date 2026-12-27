@@ -28,7 +28,7 @@ import { readDefinition, type Definition } from "../engine/program";
 import { accessFlags, blockText, definedVars, symType, toSymChars, typedLines, type SymVar } from "./sym";
 import { tiLine, tiText, tiTree } from "./program-text";
 import { notesCardFields } from "../notes/tns";
-import { graphsCard, graphsSym, graphsUnwritten, tiExpression, type UnwrittenKind } from "./geographer-write";
+import { graphsCard, graphsSym, graphsUnwritten, sequenceSym, tiExpression, type UnwrittenKind } from "./geographer-write";
 import { geometryCard, geometryRegion, geometryUnwritten } from "./geometry-write";
 import { dataGrapherCard, type DataLists } from "./datagrapher";
 import { parseValues } from "../data/plot";
@@ -393,7 +393,11 @@ function programCard(p: Extract<Page, { kind: "program" }>): string {
 
 /** One <sym> entry; a block's carriage returns written &#13; so the XML keeps them. */
 const symEntry = (name: string, v: SymVar) =>
-  `<e t="${v.t}" f="${v.f ?? 0}" c="${v.c ?? 0}"><n>${esc(name)}</n>${v.params === undefined ? "" : `<p>${esc(v.params)}</p>`}<v>${esc(v.value).replace(/\r/g, "&#13;")}</v></e>`;
+  `<e t="${v.t}" f="${v.f ?? 0}" c="${v.c ?? 0}"><n>${esc(name)}</n>${v.params === undefined ? "" : `<p>${esc(v.params)}</p>`}<v>${esc(v.value).replace(/\r/g, "&#13;")}</v>${v.x === undefined ? "" : `<x>${esc(v.x)}</x>`}</e>`;
+
+/** The file's own <sym> entries kept to go back (CasDocument.tnsProblems), without those now written afresh (a sequence's u1.initialterms). */
+const keptEntries = (kept: string, written: string) =>
+  kept.replace(/<e [^>]*><n>([^<]*)<\/n>[\s\S]*?<\/e>/g, (e, name: string) => (written.includes(`<n>${name}</n>`) ? "" : e));
 
 /**
  * An imported variable's statement (import.ts's statements: a:=…, Define f(x)=…,
@@ -447,11 +451,13 @@ function symXml(pages: Page[], pending: string[], definitions: string[] = [], at
     // and its sliders' variables; a named column of the same name wins. A page kept as the file had it
     // adds none: the file's own variables are all it had, and an expression graphed without a name
     // (y=2*x, which Axiom calls f1) is no variable on the handheld (checked on a real CX II CAS).
-    if (p.kind === "graphs" && !p.xml)
-      for (const f of graphsSym(p)) {
+    // Its sequences are always variables of the problem, and need how they're worked out beside them.
+    if (p.kind === "graphs")
+      for (const f of p.xml ? sequenceSym(p) : graphsSym(p)) {
         if (fromPages.has(f.name)) continue;
         fromPages.add(f.name);
-        vars.set(f.name, { t: f.t, ...(f.params === undefined ? {} : { params: f.params }), value: f.value, ...(f.c ? { c: f.c } : {}) });
+        const { name, ...v } = f;
+        vars.set(name, v);
       }
   }
   // Variables imported but never opened here are still TI statements: a:=… and Define f(x)=….
@@ -534,7 +540,7 @@ export type ExportLoss = Pick<ExportResult, "dropped" | "droppedKinds"> & { unwr
 /** Each object's name, one and several. */
 const UNWRITTEN_NAMES: Record<UnwrittenKind, [one: string, many: string]> = {
   de: ["a differential equation", "differential equations"],
-  sequence: ["a sequence", "sequences"],
+  sequence: ["a recursive sequence starting before n=0", "recursive sequences starting before n=0"],
   surface: ["a 3D graph", "3D graphs"],
   customPlot: ["a custom plot", "custom plots"],
   drawing: ["a shape drawn on a graph", "shapes drawn on graphs"],
@@ -640,7 +646,7 @@ export function pythonFileNames(pages: Page[]): Map<number, string> {
 /**
  * A problem's Graphs pages renamed where two would write the same curve name
  * with different curves, by page id (pages that need no change aren't in it).
- * The handheld's f1, rel1, x1 and y1, r1 are the problem's variables, one f1 a
+ * The handheld's f1, rel1, x1 and y1, r1, u1 are the problem's variables, one f1 a
  * problem: a second Graphs page's first function is f2 (checked on a real CX II
  * CAS), and a file whose two pages both graph f1 opens with two different f1s,
  * whichever page last enters it redefining the other's. A page kept as the file
@@ -655,6 +661,7 @@ export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> =
     ...g.functions.map((f) => ({ kind: "f", n: f.n, value: tiExpression(f.text, f.condition?.text) })),
     ...(g.relations ?? []).map((r) => ({ kind: "rel", n: r.n, value: r.text })),
     ...(g.parametrics ?? []).map((c) => ({ kind: c.polar ? "r" : "x", n: c.n, value: c.polar ? c.x : `${c.x};${c.y}` })),
+    ...(g.sequences ?? []).map((s) => ({ kind: "u", n: s.n, value: `${s.rhs};${s.init};${s.nmin}` })),
   ];
   /** Each name written so far, and the curve it holds. */
   const claimed = new Map<string, string>();
@@ -679,11 +686,15 @@ export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> =
     }
     if (!moved.size) continue;
     const to = (kind: string, n: number) => moved.get(kind + n) ?? n;
+    /** A sequence's terms name it, and may name others: u1(n-1) follows u1. */
+    const terms = (s: string) => s.replace(/(?<![\p{L}\p{N}_.])u(\d+)(?=\()/gu, (_, n: string) => `u${to("u", Number(n))}`);
     out.set(g.id, {
       ...g,
       functions: g.functions.map((f) => ({ ...f, n: to("f", f.n) })),
       ...(g.relations ? { relations: g.relations.map((r) => ({ ...r, n: to("rel", r.n) })) } : {}),
       ...(g.parametrics ? { parametrics: g.parametrics.map((c) => ({ ...c, n: to(c.polar ? "r" : "x", c.n) })) } : {}),
+      ...(g.sequences ? { sequences: g.sequences.map((s) => ({ ...s, n: to("u", s.n), rhs: terms(s.rhs) })) } : {}),
+      ...(g.customPlots ? { customPlots: g.customPlots.map((c) => ({ ...c, x: to("u", c.x), y: to("u", c.y) })) } : {}),
     });
   }
   return out;
@@ -779,9 +790,10 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
     }
     // What the opened file's problem held that no page writes, as it came (CasDocument.tnsProblems).
     const kept = doc.tnsProblems?.[String(n)];
+    const vars = symXml(pages, doc.pendingSym?.[String(n)] ?? [], defs, kept?.attrs, kept?.consts);
     xml.set(
       `Problem${i + 1}.xml`,
-      `${DECL}<prob xmlns="urn:TI.Problem" ver="1.0" pbname="${esc(doc.problemNames?.[String(n)] ?? "")}">${symXml(pages, doc.pendingSym?.[String(n)] ?? [], defs, kept?.attrs, kept?.consts).replace(/<\/sym>$/, `${kept?.sym ?? ""}</sym>`)}${kept?.extra ?? ""}${cards.join("")}</prob>`,
+      `${DECL}<prob xmlns="urn:TI.Problem" ver="1.0" pbname="${esc(doc.problemNames?.[String(n)] ?? "")}">${vars.replace(/<\/sym>$/, () => `${keptEntries(kept?.sym ?? "", vars)}</sym>`)}${kept?.extra ?? ""}${cards.join("")}</prob>`,
     );
   });
   // The original file's entries no page wrote (a Notes page's picture, a Python library's module), as they came.

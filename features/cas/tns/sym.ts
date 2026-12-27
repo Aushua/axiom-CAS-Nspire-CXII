@@ -67,7 +67,8 @@ export function tiValue(giac: string): string | null {
 
 /** One <sym> entry, before escaping. */
 /** c: a graphed curve's colour, 0xRRGGBB (0 for anything else). */
-export type SymVar = { t: number; f?: number; params?: string; value: string; c?: number };
+/** x: a sequence's or differential equation's second copy, as the handheld works it out (geographer-write.ts). */
+export type SymVar = { t: number; f?: number; params?: string; value: string; c?: number; x?: string };
 
 /**
  * A block's lines as they were typed, comments and indents kept (a
