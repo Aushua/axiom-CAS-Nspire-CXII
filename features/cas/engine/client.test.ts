@@ -66,6 +66,15 @@ describe("CasEngine", () => {
     expect(angle).toBe("1");
   });
 
+  it("has a new angle set before anything asked after it", async () => {
+    const e = new CasEngine({ ...DEFAULT_SETTINGS, angle: "rad" });
+    await e.giac("1");
+    void e.applySettings({ ...DEFAULT_SETTINGS, angle: "deg" });
+    await e.giacIn("deg")("f(90)");
+    const { received } = FakeWorker.all.at(-1)!;
+    expect(received.slice(0, received.indexOf("f(90)"))).toContain("angle_radian:=0");
+  });
+
   it("drops a definition that fails on replay, rather than restarting forever", async () => {
     const e = new CasEngine(DEFAULT_SETTINGS);
     await e.giac("1");
@@ -90,6 +99,7 @@ describe("definedNames", () => {
 
 describe("definedFunctions", () => {
   it("gives held parameters back as typed, in the parameters and the body", () => {
+    expect(definedFunctions(["d(x_p_):=sin(x_p_*acos(-1)/180)+x_p_^2*acos(-1)/180"]).get("d")!.body).toBe("sin(x°)+x^2*acos(-1)/180");
     const fns = definedFunctions(["f(x_p_):=x_p_^2", "g(x_p_,y_p_):=x_p_*y_p_+a"]);
     expect(fns.get("f")).toEqual({ params: ["x"], body: "x^2" });
     expect(fns.get("g")).toEqual({ params: ["x", "y"], body: "x*y+a" });

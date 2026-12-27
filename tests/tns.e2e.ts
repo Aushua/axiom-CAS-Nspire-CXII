@@ -272,6 +272,30 @@ describe("tns files", () => {
     await expect(screen.getByText("0.841471")).toBeVisible();
   });
 
+  test("x°/4 follows the angle a Graphs page and its table are in, also once the document's is changed", async ({ app, screen }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const doc: CasDocument = {
+      title: "marks",
+      active: 0,
+      pages: [{ ...graphs, editing: null, gsettings: { graphAngle: "Auto" }, functions: [{ n: 1, text: "x°/4", row: [] }] }],
+    };
+    const calculator = await openTns(app, screen, "marks", Buffer.from(exportTns(doc, { ...DEFAULT_SETTINGS, angle: "rad" }).bytes));
+    await calculator.press("Control+t");
+    const table = screen.getByRole("grid", "Function table");
+    await expect(table.getByRole("gridcell", "0.004363")).toBeVisible();
+
+    await screen.getByRole("button", "Radians. Switch to degrees").tap();
+
+    await expect(table.getByRole("gridcell", "0.25")).toBeVisible();
+    await calculator.press("Escape");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Trace$/).tap();
+    await screen.getByRole("menuitem", /Graph Trace$/).tap();
+    for (let i = 0; i < 4; i++) await calculator.press("ArrowRight");
+    await expect(screen.getByText(/0\.8 , 0\.2\b/)).toBeVisible();
+  });
+
   test("a Graphs page whose functions come as the file's variables draws them on opening, one undefined for x≤0 too", async ({ app, screen }) => {
     await openTns(app, screen, "twoproblems", twoProblemsTns());
 

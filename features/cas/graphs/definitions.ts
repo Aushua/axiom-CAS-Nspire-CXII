@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** A Graphs page's curves as engine definitions, each page with its own names (graphs/model.ts). */
 import type { Settings } from "../engine/evaluate";
-import { handheldForms, translate } from "../engine/translate";
+import { HALF_TURN, handheldForms, translate } from "../engine/translate";
 import { mapAst, parse, sym } from "../math/ast";
 import { print } from "../math/print";
 import type { GraphsPage } from "../state/document";
 import { deName, fnName, parNames, relName } from "./model";
 import { seqDefinition } from "./sequence";
 import { psurfaceNames, surfaceName } from "./graph3d";
+
+/** The settings a curve is defined in: its ° and ∠ follow the angle unit it's worked out in, the graph's or its table's (engine/translate.ts). */
+export const curveSettings = (settings: Settings) => ({ ...settings, halfTurn: HALF_TURN });
 
 /**
  * A function's text as the body of its engine definition. A condition after |
@@ -16,7 +19,7 @@ import { psurfaceNames, surfaceName } from "./graph3d";
  */
 export function fnBody(text: string, settings: Settings): string {
   const d = handheldForms({ k: "define", lhs: { k: "call", f: "f", args: [sym("x")] }, rhs: parse(text) });
-  return translate(d.k === "define" ? d.rhs : d, settings).giac;
+  return translate(d.k === "define" ? d.rhs : d, curveSettings(settings)).giac;
 }
 
 /**
@@ -24,7 +27,8 @@ export function fnBody(text: string, settings: Settings): string {
  * curves (see fnName in graphs/model.ts). Used when a curve is entered and
  * when a saved document is opened.
  */
-export function pageDefinitions(page: GraphsPage, settings: Settings): string[] {
+export function pageDefinitions(page: GraphsPage, docSettings: Settings): string[] {
+  const settings = curveSettings(docSettings);
   const t = (text: string) => translate(parse(text), settings).giac;
   const out: string[] = [];
   for (const f of page.functions) {

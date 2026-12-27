@@ -73,7 +73,7 @@ import { FunctionTable } from "./table/function-table";
 import * as fnt from "./table/fn-table";
 import type { FnTableState, TableFn } from "./table/fn-table";
 import { columnMenu, tableContextMenu } from "./table/table-menu";
-import { deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
+import { curveSettings, deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { graph3dDone, graph3dView, graph3dWizard, hasCondition, turn3d } from "./graphs/view3d";
@@ -353,9 +353,6 @@ const freshScratch = (): Saved => ({ doc: withScratchPages(newDocument()), setti
 
 const stem = (name: string) => name.replace(/\.tns$/i, "");
 
-/** The settings a Graphs page's curves are worked out in: the document's, but for its Graphing Angle. */
-const pageSettings = (p: GraphsPage, settings: Settings): Settings => ({ ...settings, angle: graphAngleOf(p, settings.angle) });
-
 /** A Graphs or Geometry page as it's drawn: with Display Digits Auto as the document's. */
 const withDigits = <P extends GraphsPage | GeometryPage>(p: P, settings: Settings): P => (p.gsettings?.digits === "Auto" ? { ...p, gsettings: { ...p.gsettings, digits: digitsOf(p, settings) } } : p);
 
@@ -368,7 +365,7 @@ const withDigits = <P extends GraphsPage | GeometryPage>(p: P, settings: Setting
 async function definePages(e: CasEngine, pages: Page[], problem: number, settings: Settings) {
   for (const pg of pages)
     if (pg.kind === "graphs" && problemOf(pg) === problem)
-      for (const d of pageDefinitions(pg, pageSettings(pg, settings))) {
+      for (const d of pageDefinitions(pg, settings)) {
         if (e.saved.includes(d)) continue;
         await e.giac(d);
         e.remember(d);
@@ -1347,7 +1344,7 @@ export function CasApp() {
           }
           for (const pg of doc.pages)
             if (pg.kind === "graphs") {
-              const own = `${fnName(pg.id, n)}(x):=${fnBody(text, pageSettings(pg, settings))}`;
+              const own = `${fnName(pg.id, n)}(x):=${fnBody(text, settings)}`;
               await e.giac(own);
               e.remember(own);
             }
@@ -1522,7 +1519,7 @@ export function CasApp() {
       const e = engine.current;
       if (!e || !effect) return;
       // The page's own copies of its curves are in its Graphing Angle; a range typed with them is in the document's, as the one offered is.
-      const inPage = pageSettings(p, settings);
+      const asCurve = curveSettings(settings);
       if ("define" in effect) {
         const { n, text } = effect.define;
         // The label shows the definition laid out afresh, as the handheld does (a*x^2 → a·x²).
@@ -1543,7 +1540,7 @@ export function CasApp() {
           setDefined(definedNames(e.saved));
         }
         // This page's own copy, so other pages' f1 never changes its curve.
-        const own = `${fnName(p.id, n)}(x):=${fnBody(text, inPage)}`;
+        const own = `${fnName(p.id, n)}(x):=${fnBody(text, settings)}`;
         await e.giac(own);
         e.remember(own);
         say(`Plotted f${n}(x)=${text}`);
@@ -1577,7 +1574,7 @@ export function CasApp() {
         const op = ast.op as RelationOp;
         let def: string;
         try {
-          def = `${relName(p.id, n)}(x,y):=(${translate(ast.a, inPage).giac})-(${translate(ast.b, inPage).giac})`;
+          def = `${relName(p.id, n)}(x,y):=(${translate(ast.a, asCurve).giac})-(${translate(ast.b, asCurve).giac})`;
         } catch {
           setError("Error: Invalid relation");
           reopen();
@@ -1625,8 +1622,8 @@ export function CasApp() {
           const [xText, yText] = xy ?? [texts[0]!, texts[1]!];
           const v = polar ? "theta" : "t";
           defs = [
-            `${parNames(p.id, n, polar)[0]}(${v}):=${translate(parse(xText), inPage).giac}`,
-            `${parNames(p.id, n, polar)[1]}(${v}):=${translate(parse(yText), inPage).giac}`,
+            `${parNames(p.id, n, polar)[0]}(${v}):=${translate(parse(xText), asCurve).giac}`,
+            `${parNames(p.id, n, polar)[1]}(${v}):=${translate(parse(yText), asCurve).giac}`,
           ];
           range = [];
           for (const t of texts.slice(polar ? 1 : 2))
@@ -1671,7 +1668,7 @@ export function CasApp() {
         let def: string;
         try {
           if (hasCondition(text, definedFunctions(e.saved))) throw new Error("no conditions in 3D");
-          def = `${surfaceName(p.id, n)}(x,y):=${translate(parse(text), inPage).giac}`;
+          def = `${surfaceName(p.id, n)}(x,y):=${translate(parse(text), asCurve).giac}`;
         } catch {
           setError("Error: Syntax");
           setGraphs((g) => ({ ...openSurface(g, n), edit: setRow(rowOf(text)) }));
@@ -1705,7 +1702,7 @@ export function CasApp() {
         try {
           const own = definedFunctions(e.saved);
           if (texts.some((t) => hasCondition(t, own))) throw new Error("no conditions in 3D");
-          defs = psurfaceNames(p.id, n).map((name, i) => `${name}(t,u):=${translate(parse(texts[i]!), inPage).giac}`);
+          defs = psurfaceNames(p.id, n).map((name, i) => `${name}(t,u):=${translate(parse(texts[i]!), asCurve).giac}`);
           for (const r of range) nums.push(Number((await e.giac(`evalf(${translate(parse(r), settings).giac})`)).trim()));
         } catch {
           return fail("Error: Syntax");
@@ -1744,7 +1741,7 @@ export function CasApp() {
         const init: number[] = [];
         const range: number[] = [];
         try {
-          def = seqDefinition(p.id, n, texts[0]!, inPage);
+          def = seqDefinition(p.id, n, texts[0]!, asCurve);
           for (const t of (texts[1] ?? "").split(",").filter((x) => x.trim())) init.push(await value(t));
           for (const t of texts.slice(2, 5)) range.push(await value(t?.trim() ? t : "1"));
         } catch (err) {
@@ -1797,7 +1794,7 @@ export function CasApp() {
         let def: string;
         const start: (number | undefined)[] = [];
         try {
-          def = deDefinition(p.id, n, y, texts[0]!, inPage);
+          def = deDefinition(p.id, n, y, texts[0]!, asCurve);
           for (const t of texts.slice(1, 3))
             start.push(t?.trim() ? Number((await e.giac(`evalf(${translate(parse(t), settings).giac})`)).trim()) : undefined);
         } catch {
@@ -1836,7 +1833,7 @@ export function CasApp() {
         const { type, fn, a, b } = effect.analyze;
         const other = effect.analyze.other ?? p.functions.find((f) => !f.hidden && f.n !== fn)?.n;
         const mark = await analyze(
-          e.giacIn(inPage.angle),
+          e.giacIn(graphAngleOf(p, settings.angle)),
           type,
           fn,
           fnName(p.id, fn),
@@ -3148,16 +3145,6 @@ export function CasApp() {
       case "gsettings": {
         const v = rest;
         const grid = v[3]?.trim();
-        // Curves with a ° or ∠ in them are defined afresh for a new Graphing Angle.
-        if (e && page?.kind === "graphs") {
-          const next = { ...page, gsettings: { ...page.gsettings, ...geoSettingsFrom(v) } };
-          const was = pageDefinitions(page, pageSettings(page, settings));
-          for (const d of pageDefinitions(next, pageSettings(next, settings))) {
-            if (was.includes(d)) continue;
-            void e.giac(d);
-            e.remember(d);
-          }
-        }
         return setGraphs((g) => ({
           ...g,
           hideEndValues: v[5]?.trim() !== "Yes",
@@ -3679,7 +3666,7 @@ export function CasApp() {
     const n = /^f(\d+)$/.exec(label)?.[1];
     const home = n ? latestDoc.current.pages.find((q): q is GraphsPage => q.kind === "graphs" && problemOf(q) === problemOf(p) && q.functions.some((f) => f.n === Number(n) && f.text.trim() !== "")) : undefined;
     try {
-      const def = home ? `${fnName(home.id, Number(n))}(x):=${fnBody(text, pageSettings(home, settings))}` : `${giacName(label)}(x):=${fnBody(text, settings)}`;
+      const def = home ? `${fnName(home.id, Number(n))}(x):=${fnBody(text, settings)}` : `${giacName(label)}(x):=${fnBody(text, settings)}`;
       const out = await e.giac(def);
       if (/error/i.test(out)) throw new Error(out);
       e.remember(def);
@@ -6053,7 +6040,7 @@ export function CasApp() {
           <GraphsApp
             page={{ ...withDigits(p, settings), editing: null, tool: null }}
             giac={engine.current?.giacIn(graphAngleOf(p, settings.angle)) ?? null}
-            tableGiac={engine.current?.giac ?? null}
+            tableGiac={engine.current?.giacIn(settings.angle) ?? null}
             ready={ready}
             onSamples={none}
             onWindow={none}
@@ -7866,7 +7853,7 @@ export function CasApp() {
                 <FunctionTable
                   state={page.table}
                   fns={tableFnsOf(page)}
-                  giac={engine.current?.giac ?? null}
+                  giac={engine.current?.giacIn(settings.angle) ?? null}
                   ready={engineReady}
                   onLine={onTableLine}
                   className="absolute inset-0"
@@ -7996,7 +7983,7 @@ export function CasApp() {
                   highlights={pageHighlights}
                   tableFns={page.table ? tableFnsOf(page) : undefined}
                   onTableLine={onTableLine}
-                  tableGiac={engine.current?.giac ?? null}
+                  tableGiac={engine.current?.giacIn(settings.angle) ?? null}
                   giac={engine.current?.giacIn(graphAngleOf(page, settings.angle)) ?? null}
                   ready={engineReady}
                   onSamples={(s) => (samples.current = s)}

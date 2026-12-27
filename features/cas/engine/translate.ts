@@ -96,9 +96,13 @@ export type Ctx = {
   complex?: "real" | "rect" | "polar";
   /** x^(2/3) as surd(x,3)², for a derivative, an antiderivative or a series (realPower). */
   rootPowers?: boolean;
+  /** In a function's body, half a turn in the angle unit it's called in (HALF_TURN), for its ° and ∠: x° is x in degrees and x·π/180 in radians, whichever it was defined in (checked on a real CX II CAS). */
+  halfTurn?: string;
 };
 
 const DEG = 'pi/180';
+/** π, 180 or 200, by the angle unit when Giac works it out. */
+export const HALF_TURN = "acos(-1)";
 
 /**
  * Names Giac reserves that a student may use as variables or functions:
@@ -831,7 +835,7 @@ export function toGiac(a: Ast, s: Ctx): string {
       if (a.op === "&")
         return `((P_,Q_)->ifte(type(P_)==DOM_STRING and type(Q_)==DOM_STRING,P_+Q_,error("Wrong kind of input")))(${t(a.a)},${t(a.b)})`;
       // r∠θ is r·ℯ^(iθ), θ in the current angle unit.
-      if (a.op === "∠") return `((${t(a.a)})*exp(i*(${t(a.b)})${s.angle === "deg" ? `*${DEG}` : s.angle === "grad" ? "*pi/200" : ""}))`;
+      if (a.op === "∠") return `((${t(a.a)})*exp(i*(${t(a.b)})${s.halfTurn ? `*pi/${s.halfTurn}` : s.angle === "deg" ? `*${DEG}` : s.angle === "grad" ? "*pi/200" : ""}))`;
       if (a.op === "^" && a.a.k === "sym" && a.a.name === "ℯ") return g("exp", t(a.b));
       if (a.op === "^") {
         const root = isHalf(a.b) ? complexRoot(a.a) : null;
@@ -938,10 +942,13 @@ function postToGiac(op: string, a: Ast, s: Ctx): string {
       return `(${x})/100`;
     // The degree, radian and gradian marks: the angle in that unit, whatever the mode.
     case "°":
+      if (s.halfTurn) return `(${x})*${s.halfTurn}/180`;
       return s.angle === "deg" ? `(${x})` : s.angle === "grad" ? `(${x})*10/9` : `(${x})*${DEG}`;
     case "ʳ":
+      if (s.halfTurn) return `(${x})*${s.halfTurn}/pi`;
       return s.angle === "deg" ? `(${x})*180/pi` : s.angle === "grad" ? `(${x})*200/pi` : `(${x})`;
     case "ᵍ":
+      if (s.halfTurn) return `(${x})*${s.halfTurn}/200`;
       return s.angle === "deg" ? `(${x})*9/10` : s.angle === "grad" ? `(${x})` : `(${x})*pi/200`;
     case "ᵀ":
       return g("transpose", x);
@@ -1699,7 +1706,7 @@ function decimalFraction(v: string): string {
  * names back and stores the result; this plain form is the fallback.
  */
 function defineGiac(lhs: Ast, rhs: Ast, s: Ctx): string {
-  return `${toGiac(lhs, s)}:=${toGiac(rhs, s)}`;
+  return `${toGiac(lhs, s)}:=${toGiac(rhs, { ...s, halfTurn: HALF_TURN })}`;
 }
 
 /** A number written with digits, π, ℯ, √ and + − × ÷ ^ (NaN for anything else). */
@@ -1822,5 +1829,7 @@ export function defineParts(input: Ast, s: Ctx): DefineParts | null {
     return sym(held);
   });
   const head: Ast = { ...lhs, args: lhs.args.map((p) => sym(`${RENAME_IN[(p as { name: string }).name] ?? (p as { name: string }).name}_p_`)) };
-  return { head: toGiac(head, s), body: toGiac(body, s), names };
+  // Held too, as the body is worked out before it's stored.
+  names.Turn_q_ = HALF_TURN;
+  return { head: toGiac(head, s), body: toGiac(body, { ...s, halfTurn: "Turn_q_" }), names };
 }

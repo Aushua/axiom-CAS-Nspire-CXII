@@ -12,7 +12,7 @@ import { rootIn, rootsIn } from "../graphs/analyze";
 import { angleBaseConversion } from "./eval-convert";
 import { inRadians, limitSides } from "./eval-limit";
 import { eigenvalues } from "./eigen";
-import { defineParts, handheldForms, heavy, lineAt, RENAME_IN, RENAME_OUT, toGiac, translate, UnsupportedError } from "./translate";
+import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, RENAME_IN, RENAME_OUT, toGiac, translate, UnsupportedError } from "./translate";
 import { inputWarning, warning, type Warning } from "./warnings";
 import { programEntry, type ProgramIO } from "./eval-program";
 import { factorCommand, vectorConversion } from "./eval-matrix";
@@ -1675,13 +1675,20 @@ function hasEqualityTest(a: Ast): boolean {
  * through other user functions. With s(x)=when(x=0,1,2), working out
  * Define t(x)=s(x)+1 decided s(x_p_) as 2 and stored t(x)=3, so t(0) was 3; and
  * working out a call of a recursive function followed the recursion with the argument
- * unknown (Define q(n)=fib(n)/2 took the engine down).
+ * unknown (Define q(n)=fib(n)/2 took the engine down). Or one with a ° or ∠ in it, whose
+ * value waits for the angle unit it's called in, unless the body has a variable of its own
+ * to work in (d(f(x),x)), which can't wait for x's value.
  */
 async function callsUnheldTest(a: Ast, giac: Giac): Promise<boolean> {
   const pair = a.k === "define" ? [a.lhs, a.rhs] : a.k === "bin" && a.op === "→" ? [a.b, a.a] : a.k === "bin" && a.op === ":=" ? [a.a, a.b] : null;
   if (!pair) return false;
   const self = pair[0]!.k === "call" ? pair[0]!.f : undefined;
   const queue = [...userCalls(pair[1]!, self)].map((n) => RENAME_IN[n] ?? n);
+  let bound = false;
+  mapAst(pair[1]!, (x) => {
+    if (x.k === "call" && x.args[1]?.k === "sym") bound = true;
+    return x;
+  });
   const seen = new Set<string>();
   // A few levels of calls are plenty; each look is one Giac call.
   while (queue.length && seen.size < 20) {
@@ -1693,7 +1700,7 @@ async function callsUnheldTest(a: Ast, giac: Giac): Promise<boolean> {
     const arrow = shown.indexOf("->");
     if (arrow < 0) continue;
     const body = shown.slice(arrow + 2);
-    if (/_r_\(/.test(body)) return true;
+    if (/_r_\(/.test(body) || (!bound && body.includes(HALF_TURN))) return true;
     if (/\?|piecewise\(/.test(body) && /(?<![<>!:=])=(?!=)|==|!=|<>/.test(body)) return true;
     for (const m of body.matchAll(/\b([A-Za-z]\w*)\(/g)) queue.push(m[1]!);
   }

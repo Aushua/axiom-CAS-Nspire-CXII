@@ -209,7 +209,8 @@ export class CasEngine {
   async applySettings(s: Settings) {
     this.settings = s;
     await this.whenReady();
-    for (const c of setupCommands(s)) await this.raw(c);
+    // All in one go: a graph or a table worked out again for the new angle asks before the first of them has answered.
+    await Promise.all(setupCommands(s).map((c) => this.raw(c)));
   }
 
   async clearAll() {
@@ -300,7 +301,8 @@ export function definedFunctions(defs: string[]): Map<string, { params: string[]
     // Parameters are stored held (f(x_p_):=x_p_^2, see defineParts): given back as typed, so Recall Definition writes f(x), not f(x_p_).
     const typed = (t: string) => t.replace(/\b([A-Za-z]\w*?)_p_\b/g, "$1");
     const params = m[2]!.split(",").map((x) => userName(typed(x.trim())));
-    out.set(userName(m[1]!), { params, body: typed(m[3]!) });
+    // So is a lone x°, as sin(x°) has it (HALF_TURN in translate.ts).
+    out.set(userName(m[1]!), { params, body: typed(m[3]!).replace(/(?<=^|[(,*+-])(\w+|\(\w+\))\*acos\(-1\)\/180(?!\d)/g, "$1°") });
   }
   return out;
 }
