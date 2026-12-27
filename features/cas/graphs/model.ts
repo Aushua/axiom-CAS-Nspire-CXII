@@ -5,6 +5,8 @@
  * engine as f1(x), f2(x) …, so a Calculator page in the same problem can use
  * them, as on the handheld.
  */
+import { fixText } from "../geometry/numeric";
+
 export type GraphWindow = {
   xmin: number;
   xmax: number;
@@ -457,8 +459,12 @@ export function placePointLabels(
   return spots.map((options, i) => ({ left: options[pick[i]!]!.left, top: options[pick[i]!]!.top }));
 }
 
-/** A page's Display Digits (Graphs ▸ Settings): Float 4 unless chosen, as the handheld's default (checked on a real CX II CAS). */
-export const pageDigits = (p: { gsettings?: { digits?: string } }) => Number(p.gsettings?.digits?.replace("Float", "")) || 4;
+/** A number in a page's Display Digits (Graphs ▸ Settings): Float 4 unless chosen, as the handheld's default, and Float alone is 6 (checked on a real CX II CAS). */
+export function pageNumber(p: { gsettings?: { digits?: string } }, v: number): string {
+  const [, kind, n] = /^(Float|Fix) ?(\d*)$/.exec(p.gsettings?.digits ?? "") ?? [];
+  if (kind === "Fix" && Number.isFinite(v)) return fixText(v, Number(n));
+  return fmt3(v, kind ? Number(n) || 6 : 4);
+}
 
 /**
  * Window Settings' "Auto" tick spacing, as the handheld picks it (checked on a

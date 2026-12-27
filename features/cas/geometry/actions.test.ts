@@ -20,6 +20,9 @@ describe("Calculate and conditions", () => {
     expect(geoFormat(30.66, "Float 3")).toBe("30.7");
     expect(geoFormat(15)).toBe("15");
     expect(geoFormat(-0.12345, "Float 2")).toBe("−0.12");
+    expect(geoFormat(8.6023252670426, "Float")).toBe("8.60233");
+    expect([8.6023252670426, 0.03, -2].map((v) => geoFormat(v, "Fix 1"))).toEqual(["8.6", "3.0E−2", "−2.0"]);
+    expect(geoFormat(8.6023252670426, "Fix 0")).toBe("9.");
   });
   it("keeps a Calculate result up to date with its measurement", () => {
     const objs: GeoObj[] = [

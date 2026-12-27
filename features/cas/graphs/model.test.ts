@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests for the Graphs model's pure helpers.
 import { describe, expect, it } from "vitest";
-import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, marksAfterEdit, placePointLabels, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
+import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, marksAfterEdit, pageNumber, placePointLabels, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
 
 describe("placePointLabels", () => {
   type Box = { left: number; top: number; w: number };
@@ -152,6 +152,18 @@ describe("Zoom – In and Out to 14 digits (checked on a real CX II CAS)", () =>
   it("ticks Zoom – Decimal every 2", () => {
     const w = zoomed("zoomDecimal", STANDARD, [], 1.5);
     expect([w.xscl, w.yscl]).toEqual([2, 2]);
+  });
+});
+
+describe("pageNumber (checked on a real CX II CAS)", () => {
+  const shown = (digits: string | undefined, ...vs: number[]) => vs.map((v) => pageNumber({ gsettings: { digits } }, v));
+  it("keeps Fix's places, going to scientific form where they'd show nothing or there are over 12 digits", () => {
+    expect(shown("Fix 1", 0.9, -1.73, 0, 1e-16, 0.045, 11111111.01, 1.11111e13)).toEqual(["0.9", "-1.7", "0.0", "0.0", "4.5E-2", "11111111.0", "1.1E+13"]);
+    expect(shown("Fix 5", 0.9, 1.11111e-5, 11111111.01)).toEqual(["0.90000", "0.00001", "11111111.0100"]);
+    expect(shown("Fix 0", 0.9, -1.73, 9e11)).toEqual(["9.E-1", "-2.", "900000000000."]);
+  });
+  it("is Float 4 unless chosen, and Float alone is 6", () => {
+    expect([shown(undefined, 8.60232526), shown("Float 3", 8.60232526), shown("Float", 8.60232526)]).toEqual([["8.602"], ["8.6"], ["8.60233"]]);
   });
 });
 

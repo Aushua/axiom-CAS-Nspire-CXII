@@ -6,6 +6,8 @@
  * (measurements, sliders) and the problem's variables the shell has read.
  * A comparison is 1 when it holds and 0 when it doesn't.
  */
+import { formatFloat } from "../engine/format";
+import { setNumberStyle } from "../engine/number-style";
 import { parse, type Ast } from "../math/ast";
 
 export type AngleUnit = "rad" | "deg" | "grad";
@@ -154,15 +156,27 @@ export function evalNumber(src: string, vars: Record<string, number>, angle: Ang
 }
 
 /**
- * A number as the Graphs & Geometry settings show it: Float n, n significant digits, with no trailing point.
+ * Fix n in Graphs & Geometry, as in the Calculator (engine/number-style.ts) but for a zero's places (0.0) and
+ * the exponent's plus (1.1E+13): 4.5E−2 with Fix 1, 9. with Fix 0. Checked on a real CX II CAS.
+ */
+export function fixText(v: number, n: number): string {
+  if (Math.abs(v) < 1e-10) return n ? (0).toFixed(n) : "0.";
+  const was = setNumberStyle({ fix: n });
+  const s = formatFloat(v);
+  setNumberStyle(was);
+  return s.replace(/E(?=\d)/, "E+");
+}
+
+/**
+ * A number as the Graphs & Geometry settings show it: Float n, n significant digits, with no trailing point (Float alone is 6; checked on a real CX II CAS).
  * Float 4 is the default, as a new page has it on the handheld (a 5 cm circle measures 31.42 cm; checked on a real CX II CAS).
  */
 export function geoFormat(v: number, digits = "Float 4"): string {
   if (!Number.isFinite(v)) return v > 0 ? "∞" : v < 0 ? "−∞" : "undef";
   const m = /(Float|Fix)\s*(\d+)?/.exec(digits);
-  const n = m?.[2] ? Number(m[2]) : m?.[1] === "Float" ? 12 : 3;
+  const n = m?.[2] ? Number(m[2]) : m?.[1] === "Float" ? 6 : 3;
   let s: string;
-  if (m?.[1] === "Fix") s = v.toFixed(Math.min(12, n));
+  if (m?.[1] === "Fix") return fixText(v, Math.min(12, n)).replace(/-/g, "−");
   else {
     const r = Number(v.toPrecision(Math.max(1, Math.min(12, n))));
     s = Math.abs(r) >= 1e12 || (r !== 0 && Math.abs(r) < 1e-6) ? r.toExponential().replace("e", "E") : String(r);

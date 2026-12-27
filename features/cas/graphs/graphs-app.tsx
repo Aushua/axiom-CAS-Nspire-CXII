@@ -32,7 +32,7 @@ import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { autoScale, deName, endNumber, fmt3, fnName, isPar, isStandardWindow, pageDigits, parNames, placePointLabels, relName, stopAt, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
+import { autoScale, deName, endNumber, fnName, isPar, isStandardWindow, pageNumber, parNames, placePointLabels, relName, stopAt, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphTarget, type Labelled } from "./targets";
 import { seqTerms, type SeqTerms } from "./sequence";
@@ -932,7 +932,7 @@ export function GraphsApp({
   });
   const measured = (k: string) => (el: HTMLElement | null) => void (el ? labelEls.current.set(k, el) : labelEls.current.delete(k));
   const axisBoxes = axisNumberBoxes(page, size.w, size.h, size.sw);
-  const pointText = (m: { x: number; y: number }) => `${fmt3(m.x, pageDigits(page))},${fmt3(m.y, pageDigits(page))}`;
+  const pointText = (m: { x: number; y: number }) => `${pageNumber(page, m.x)},${pageNumber(page, m.y)}`;
   const points = page.marks.flatMap((m, i) =>
     m.kind === "point" ? [{ i, x: px(m.x), y: py(m.y), ...(labelSize[`p${i}`] ?? { w: fs * 0.95 * (0.56 * pointText(m).length + 0.9), h: fs * 0.95 * 1.3 }) }] : [],
   );
@@ -1262,7 +1262,7 @@ export function GraphsApp({
                 fontSize: fs * 0.95,
               }}
             >
-              {fmt3(m.value, pageDigits(page))}
+              {pageNumber(page, m.value)}
             </div>
           ),
         )}
@@ -1389,11 +1389,11 @@ function ToolOverlay({
           <span className="flex items-center gap-[0.35em] font-casui">
             <b className="font-casmath">{curve.kind === "rel" ? `rel${curve.n}:` : `x${curve.n},y${curve.n}:`}</b>
             <span className="font-casmath text-[1.25em] leading-none">(</span>
-            {curvePt ? `${fmt3(curvePt[0], pageDigits(page))} , ${fmt3(curvePt[1], pageDigits(page))}` : "undef"}
+            {curvePt ? `${pageNumber(page, curvePt[0])} , ${pageNumber(page, curvePt[1])}` : "undef"}
             <span className="font-casmath text-[1.25em] leading-none">)</span>
             {curve.kind === "par" && (
               <>
-                ,<i className="font-casmath">t</i>= {fmt3(curve.at, pageDigits(page))}
+                ,<i className="font-casmath">t</i>= {pageNumber(page, curve.at)}
               </>
             )}
           </span>
@@ -1410,7 +1410,7 @@ function ToolOverlay({
         <div className="absolute bottom-[1.2cqw] right-[1.6cqw] flex flex-col items-end whitespace-nowrap" style={{ fontSize: fs }}>
           {allYs.map((p) => (
             <span key={p.n} className="font-casui" style={{ color: curveColour(p.n) }}>
-              <b className="font-casmath">f{p.n}:</b> ({fmt3(tool.x, pageDigits(page))} , {Number.isFinite(p.y) ? fmt3(p.y, pageDigits(page)) : "undef"})
+              <b className="font-casmath">f{p.n}:</b> ({pageNumber(page, tool.x)} , {Number.isFinite(p.y) ? pageNumber(page, p.y) : "undef"})
             </span>
           ))}
         </div>
@@ -1456,13 +1456,13 @@ function ToolOverlay({
       >
         {tool.kind === "dydx" ? (
           <span className="font-casmath">
-            <b>dy/dx</b>={fmt3(slope, pageDigits(page))}
+            <b>dy/dx</b>={pageNumber(page, slope)}
           </span>
         ) : (
           <span className="flex items-center gap-[0.35em] font-casui">
             <b className="font-casmath">f{tool.fn}:</b>
             <span className="font-casmath text-[1.25em] leading-none">(</span>
-            {fmt3(tool.x, pageDigits(page))} , {Number.isFinite(y) ? fmt3(y, pageDigits(page)) : "undef"}
+            {pageNumber(page, tool.x)} , {Number.isFinite(y) ? pageNumber(page, y) : "undef"}
             <span className="font-casmath text-[1.25em] leading-none">)</span>
           </span>
         )}
@@ -1711,7 +1711,7 @@ function ConicMarks({ page, px, py, fs }: { page: GraphsPage; px: (x: number) =>
         <div className="pointer-events-none absolute left-[1.2cqw] top-[10cqw] flex flex-col font-casui text-casInk" style={{ fontSize: fs * 0.95 }}>
           {values.map((m, i) => (
             <span key={i}>
-              {m.title}: {fmt3(m.value, pageDigits(page))}
+              {m.title}: {pageNumber(page, m.value)}
             </span>
           ))}
         </div>
