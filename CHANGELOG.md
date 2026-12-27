@@ -61,6 +61,10 @@
 
 :::board 12
 
+- **Analyze Graph's results go to `.tns` and come back:** zeros, minimums, maximums, inflections, intersections, integrals and bounded areas. The handheld keeps working them out as the graph changes. They used to be left out.
+- **`[1,2;3,4]` is a matrix** wherever maths is typed, the same as `[[1,2][3,4]]`. Rows of different lengths and empty entries are a Syntax error, as on the handheld.
+- **A custom sequence plot has its label,** `p1:(u1(n),u2(n))`, beside its first point in its own colour. The ctrl menu on it, or on a sequence's label, has Hide, Delete, Pin and Color.
+- **Display Digits has Auto** (Graphs & Geometry Settings), first in the list as on the handheld: the page shows as many digits as the document does.
 - **Practice: Review.** A question you get wrong, or whose answer you look up, waits in Review until you answer it right without looking. The button shows how many are waiting, and they stay in this browser (the `practiceReview` pref, at most 50).
 
 ### Changed
@@ -72,6 +76,11 @@
 - **Practice's topics are a dropdown** beside Review, in place of the row of tabs, and your streak and totals sit under the question. It says what to change when an answer isn't in the form asked for, and takes only an answer, not a command such as `solve(`.
 - **Geometry: Directed Angle reads 0° to 360° anticlockwise,** as the handheld does (315°, not −45°), and its arc is drawn past 180°.
 - **3D Graphing's eye distance** (Range/Zoom ▸ Range Settings) now changes the size of the picture, and Shrink and Magnify Box change it, as on the handheld.
+- **3D Graphing's surfaces** have the handheld's default colours and light, and Perspective View is as strong as the handheld's. Surfaces you've coloured keep their colours.
+- **A right angle is marked with an arc,** as on the handheld, instead of a square, on Geometry and Graphs pages.
+- **Automatically label points** names only the points drawn after it's turned on, as on the handheld.
+- **Geometry Angle on Auto follows the document's angle.** On a Radian page set to Auto, a stored angle is stored in radians, so a result that uses it can change.
+- **A sequence starts at n=0 or later,** as on the handheld. A document saved with an earlier start still opens and draws.
 
 ### Fixed
 
@@ -83,7 +92,24 @@
 - **Geometry: a stored measurement has its variable as soon as a document opens,** so conditions, Calculate results and other pages that use it are right. Before, reading the page's variables kept the engine busy without end (`cas-app.tsx`).
 - **Geometry: a point put on a hyperbola's second branch stays on it.**
 - **`.tns`: sliders and stored values move your graphs on the handheld.** A graph Axiom wrote was drawn once there and never followed its slider again. Every kind of graph now does, and keeps its colour.
-- **Drawings on a Graphs page:** angles show in the page's Graphing Angle (0.785 rad in a Radian document), as on the handheld, and a stored measurement keeps its variable up to date. Rotating by a measured angle turns in radians where the page measures in radians, on Geometry pages too.
+- **Drawings on a Graphs page are in the graph's own units,** as on the handheld. They follow both axes, so when the x and y scales differ a circle is drawn as an ellipse, and points, labels and clicks land where the curves do. Lengths read in u and areas in u², not cm, and angles in the page's Graphing Angle, gradians too. A stored measurement keeps its variable up to date, and rotating by a measured angle turns in the angle the page measures in, on Geometry pages too.
+- **Working with drawings on a graph:** dragging the background and the wheel work with something drawn, right-click or ctrl then menu on a drawing opens its own menu, a polygon can be picked by its side, and drawings follow the page's Display Digits. Parabolas are drawn smoothly.
+- **A Graphs page with its own Graphing Angle** is drawn, traced and analysed in it, 3D graphs included. Its split-screen table stays in the document's angle, as on the handheld.
+- **Graphs ▸ View ▸ Plane Geometry** measures in cm and the Geometry Angle, and with nothing graphed goes into a `.tns` unstretched.
+- **A graph that uses your own variable is right whatever the variable is called.** In a differential equation, one named `k`, `m`, `x0` or `k1` was read as the solver's own, and the curve was wrong. Sequences, polar curves, `LU`, `countIf` and `seqGen` had the same fault.
+- **A sequence can use another sequence,** as in u2(n)=u1(n−1)+u2(n−1), in any order. It used to draw nothing.
+- **A condition in a 3D graph** (`z1(x,y)=… | …`) is a Syntax error and stays in the entry line, and Show When is worked out once for the whole surface, as on the handheld.
+- **Geometry: several loci on one page** no longer freeze Axiom, and dragging stays smooth.
+- **Opening a `.tns`: a Geometry page's analytic window.** What's in it reads in the window's own units instead of cm, goes back out unchanged and hides with the window, and the figures behind it are greyed. Angle labels, coordinates and equations appear where they were placed, and an angle's label can be dragged.
+- **Opening a `.tns`: differential equations.** Several initial conditions give each equation its own starting value. Editing the page no longer loses the handheld's extra initial conditions, direction field, custom axes or error tolerance, and Axiom says when a file holds parts it can't show.
+- **Opening a `.tns`: a graph with its axes hidden** opens as a graph, not as a Plane Geometry page in cm.
+- **Geometry pages keep their axes, images of loci and Graphs & Geometry Settings in a `.tns`,** and a tangent to a reflected or rotated circle still follows its point there.
+- **Reopening a `.tns` Axiom made:** measurement transfers, tangents, compasses and images of loci come back as they were, without extra hidden objects. Files downloaded before this version still show them.
+- **Handheld Extended ▸ Sync sends your document as it is now and opens the copy it brings back.** Before, it sent the file you first opened, and a newer copy still opened as the old one. A document changed on both sides is never replaced, and one open in Axiom has to be closed first. Opening a document from the handheld again keeps changes you haven't sent.
+- **Teacher Kit: a student's answer can't change your calculator.** Collect marks only answers that work out a value. One that stores something, runs a command or is too big to work out is left for you to read. The same equation or inequality written back is now marked right.
+- **Settings, Profiles and Browse add-ons can be reached at every width in every theme.** Paper, Graphite and Dock had no way to Settings on a narrower window. With many add-ons installed, their icons scroll in the header instead of widening the page.
+- **Paper: add-on panels are readable.** Hints, right and wrong marks, links, errors and faded text are drawn in deep shades, and so are the keypad's small labels.
+- **The Assistant** reads lengths and angles in the page's own units and settings, `look_at_screen` lists what's drawn on a graph, and a plot it sets up is taken back with one Ctrl+Z.
 - **`.tns`: a point on a perpendicular, parallel, bisector or tangent stays where it was on the handheld,** and a stored measurement takes its variable with it.
 - **Back Up Everything** keeps both documents when two would have the same name in the zip, and says when it's done.
 - **Adding several files at once:** one that can't be read no longer keeps the rest out, whether they're dropped, uploaded or in a zip. Axiom adds the others and names the one it couldn't read.
@@ -92,14 +118,17 @@
 
 ### Good to know
 
-- **Some things still can't go to `.tns`,** and Axiom names them when you save. The handheld can't hold a recursive sequence starting before n=0 (or a custom plot of one), a differential equation that doesn't start at the first one's x₀ or is past the eighth, a second Graphs page's different equations, or coordinates on a Geometry figure with angles unless Document Settings ▸ Angle is Degree. Analyze Graph's marks aren't written yet, nor are pictures behind graphs on a page you've changed. A 3D graph with a condition is in the file, but the handheld can't draw it.
+- **Some things still can't go to `.tns`,** and Axiom names them when you save. The handheld can't hold a recursive sequence starting before n=0 (or a custom plot of one), a differential equation that doesn't start at the first one's x₀ or is past the eighth, a second Graphs page's different equations, or coordinates on a Geometry figure with angles unless its Graphing Angle and Geometry Angle are the same. It has one set of Graphs & Geometry Settings for a whole document, so pages that differ are named. Analyze Conics' results aren't written yet, nor are pictures behind graphs on a page you've changed. A 3D graph with a condition is in the file, but the handheld can't draw it.
+- **Circle arcs in a window that isn't square** are drawn past or short of their ends on the handheld. Downloading a `.tns` says so; Zoom – Square puts it right.
 - **The folder backup** needs a browser that can write to a folder you pick. Elsewhere, Settings ▸ Backup downloads the zip.
 
 ### Under the hood
 
 - Undo: `state/undo.ts` records a sheet's and a plot's steps, and `settleUndo` in `cas-app.tsx` brings the engine's variables back in step. Spreadsheet recalculation and variable-following (`recalcLists`, `followLists`) share one queue, and an out-of-date run no longer writes over newer cells.
 - Backup: `files/backup-plan.ts`, `files/backup-folder.ts`, `files/backup.ts` and `screen/backup-settings.tsx`; Back Up Everything shares the first. PRIVACY.md and /privacy cover the folder.
-- `.tns`: `tns/geographer-write.ts` writes sequences, custom plots and the problem's system of differential equations, `tns/graph3d.ts` writes and reads 3D Graphing, and `tns/geometry-write.ts` a Geometry page and what's drawn on a graph; `tns/geographer.ts` reads them.
+- `.tns`: `tns/geographer-write.ts` writes sequences, custom plots and the problem's system of differential equations, `tns/graph3d.ts` writes and reads 3D Graphing, `tns/marks.ts` what Analyze Graph marked, and `tns/geometry-write.ts` a Geometry page and what's drawn on a graph; `tns/geographer.ts` reads them. Hidden objects an export adds are in `HELPER_COLOUR`, and `withoutHelpers` folds them back.
+- Geometry: `resolve()` in `geometry/model.ts` works a locus out from only what its traced point depends on. `graphAngleOf` and `geoAngleOf` are the only places a page's angle is worked out, and `CasEngine.giacIn(angle)` runs commands in it.
+- The first-visit keypad chooser (`screen/keypad-choice.tsx`) is valid markup.
 - Practice: marking is in `practice/mark.ts`, and `AXIOM_BENCH=1 npx vitest run features/cas/addons/practice/mark` checks it on the real engine.
 
 ## [v0.5.0](https://github.com/notnooob/axiom/compare/v0.4.1...v0.5.0) — 2026-12-13
