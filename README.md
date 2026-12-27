@@ -62,7 +62,7 @@ Anything the handheld doesn't do is an add-on. **Browse add-ons** (the **+** aft
 | Add-on | What it does |
 |---|---|
 | **Assistant** | An AI tutor that works the calculator with you ([below](#the-assistant)). |
-| **Practice** | Endless derivative, antiderivative, equation, expanding and fraction questions, marked by the engine. |
+| **Practice** | Endless questions on ten topics, from derivatives to trigonometry, probability and matrices, marked by the engine. The ones you miss come back in Review. |
 | **Key Coach** | Names a command; you find it in the real Calculator menu. Cards come back by spaced repetition. |
 | **Formula Sheets** | Six reference sheets, from algebra to finance. Insert any formula into the entry line. |
 | **Lessons** | Record the keys you press, tidy them into steps, and share a link that plays them back. |

@@ -134,6 +134,24 @@ export async function sameValues(evaluate: Evaluate, answer: string, expected: s
   return true;
 }
 
+/** A matrix as it's typed, rows split by ; or each in its own brackets: [1,2;3,4] or [[1,2][3,4]]. Null for anything else. */
+export function readMatrix(text: string): Extract<Ast, { k: "mat" }> | null {
+  const t = text.trim();
+  const a = read(/^\[[^[\]]*;[^[\]]*\]$/.test(t) ? `[[${t.slice(1, -1).split(";").join("][")}]]` : t);
+  return a?.k === "mat" ? a : null;
+}
+
+/** The same matrix: the same size, and equal entry by entry (any equivalent entry passes). */
+export async function sameMatrix(evaluate: Evaluate, answer: string, expected: string): Promise<boolean> {
+  const a = readMatrix(answer);
+  const e = readMatrix(expected);
+  if (!a || !e || a.rows.length !== e.rows.length || a.rows.some((r, i) => r.length !== e.rows[i]!.length)) return false;
+  return close(
+    evaluate,
+    a.rows.flatMap((r, i) => r.map((x, j): [string, string] => [print(x), print(e.rows[i]![j]!)])),
+  );
+}
+
 /** One answer against an answer key: a list of values when the key has several, otherwise an expression. */
 export function sameAnswer(evaluate: Evaluate, answer: string, key: string): Promise<boolean> {
   const keys = splitValues(key);

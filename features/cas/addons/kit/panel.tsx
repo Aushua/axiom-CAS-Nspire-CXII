@@ -76,6 +76,9 @@ const GRIPS = [
   [1, 1, "-right-1 -bottom-1 size-4 cursor-nwse-resize"],
 ] as const;
 
+/** Escape meant for the panel: not one something inside used, nor one that closes a dropdown's open list (it hears the key after the panel would). */
+const escapes = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && !(e.target as Element).closest('[role="listbox"]');
+
 /**
  * A side panel as a window. Dragged by its <header> (not its buttons or
  * fields), resized from any edge or corner (the size and place last for the
@@ -223,7 +226,7 @@ export function FloatingPanel({
               }
               exit={{ opacity: 0, x: side.current === "left" ? -424 : 424, transition: { x: { type: "spring", duration: 0.35, bounce: 0 }, opacity: { duration: 0.3, ease: "easeOut" } } }}
               onKeyDown={(e) => {
-                if (e.key === "Escape" && !e.defaultPrevented) onEscape(e);
+                if (escapes(e)) onEscape(e);
               }}
               style={{ transformOrigin: origin }}
               className="dark flex min-h-0 flex-auto flex-col overflow-hidden rounded-3xl border border-white/[0.08] bg-[#141414]/95 font-sans text-foreground shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05),0_4px_24px_-4px_rgba(0,0,0,0.5),0_40px_80px_-32px_rgba(0,0,0,0.8)] backdrop-blur-xl [&>header]:cursor-grab [&>header]:touch-none [&>header]:select-none [&>header]:active:cursor-grabbing"
@@ -279,7 +282,7 @@ function SlotPanel({
           exit={{ ...off, transition: { default: { ...spring, duration: 0.35 }, opacity: { duration: 0.2, ease: "easeIn" } } }}
           {...(sheet ? { drag: "y" as const, dragConstraints: { top: 0, bottom: 0 }, dragElastic: { top: 0, bottom: 0.6 }, onDragEnd: end } : {})}
           onKeyDown={(e) => {
-            if (e.key === "Escape" && !e.defaultPrevented) onEscape(e);
+            if (escapes(e)) onEscape(e);
           }}
           style={slot.tone === "light" ? LIGHT : undefined}
           className={cn(
