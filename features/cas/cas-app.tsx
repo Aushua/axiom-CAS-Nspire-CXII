@@ -2542,7 +2542,7 @@ export function CasApp() {
         toast(`Saved in My Documents. ${name} on the computer wasn't changed: the browser wasn't allowed to write to it.`);
         return;
       }
-      await files.savedToDisk(path, bytes);
+      await files.savedToDisk(path, bytes, rec.modified);
       toast.success(`Saved ${name} on the computer`);
       if (warn) toast(warn);
     } catch (err) {
@@ -2589,8 +2589,7 @@ export function CasApp() {
     const id = toast.loading(`Saving ${name} on the handheld…`);
     try {
       await h.write(rec.calc, r.bytes, (done, total) => toast.loading(`Saving ${name} on the handheld… ${Math.round((done / total) * 100)}%`, { id }));
-      await files.savedToDisk(path, r.bytes);
-      await files.patch(path, { calcPending: false });
+      if (await files.savedToDisk(path, r.bytes, rec.modified)) await files.patch(path, { calcPending: false });
       toast.success(`Saved ${name} on the handheld`, { id });
       const warn = droppedMessage(r);
       if (warn) toast(warn);
@@ -6910,8 +6909,8 @@ export function CasApp() {
       return;
     }
     const there = await files.getFile(path);
-    if (there?.calcPending) toast("Opened your copy: it has changes that aren't on the handheld yet. Save to send them.");
-    else await files.put({ path, type: "file", bytes, size: bytes.length, modified: Date.now(), calc: devPath, ...(there?.disk ? { disk: there.disk } : {}) });
+    if (there && (there.calcPending || there.edited)) toast(`Opened your copy: it has changes that aren't on the handheld${there.disk === "no" ? "" : " yet. Save to send them"}.`);
+    else await files.replaceBytes(path, bytes, devPath);
     await refreshFiles();
     await openFile(path);
   };
@@ -7393,6 +7392,7 @@ export function CasApp() {
               connect: pickHandheld,
               disconnect: disconnectHandheld,
               openDoc: openFromHandheld,
+              openPaths: () => [current.current.isScratch ? null : current.current.openPath, pref<Cached | null>("current", null)?.path].filter((p) => p != null),
               copyDoc: copyFromHandheld,
               outgoing: currentOutgoing,
             },

@@ -5,6 +5,7 @@
  * zip. Pure, so all of it is tested without a cable.
  */
 import { unzipSync, zipSync } from "fflate";
+import type { FileRecord } from "../../files/store";
 import type { Entry } from "../../link/navnet";
 
 /** A size as a person reads it. */
@@ -41,7 +42,8 @@ export function crumbs(path: string): { name: string; path: string }[] {
 
 // ---------------------------------------------------------------- what to move
 
-export type LocalCopy = { path: string; calc: string; size: number; modified: number };
+/** changed: it holds changes the handheld's file doesn't have; its size is still that file's, as it was before them. refused: the student said not to save it to the handheld. */
+export type LocalCopy = { path: string; calc: string; size: number; modified: number; changed?: boolean; refused?: boolean };
 export type RemoteCopy = { path: string; size: number; date: number };
 
 /** One document as each side has it, and what would make them agree. */
@@ -53,11 +55,23 @@ export type SyncRow = {
   action: "send" | "fetch" | "same" | "both";
 };
 
+/** A document in My Documents that came from the handheld, as Sync compares it. */
+export const localCopy = (r: Pick<FileRecord, "path" | "calc" | "size" | "modified" | "edited" | "calcPending" | "disk">): LocalCopy => ({
+  path: r.path,
+  calc: r.calc!,
+  size: r.size,
+  modified: r.modified,
+  changed: Boolean(r.edited || r.calcPending),
+  refused: r.disk === "no",
+});
+
 /**
  * Match My Documents' copies (records that came from the handheld) with what's
  * on it now. The handheld dates files to the second, so a second's difference
  * is the same moment. A copy made here has no date from the handheld, so a
- * different size is the only sign it changed.
+ * different size is the only sign it changed. A copy with changes of its own is
+ * sent only while the handheld's file looks as it did before them, and is never
+ * the one replaced; one without is never sent over the handheld's.
  */
 export function planSync(local: LocalCopy[], remote: RemoteCopy[]): SyncRow[] {
   const here = new Map(local.map((l) => [l.calc, l]));
@@ -69,12 +83,12 @@ export function planSync(local: LocalCopy[], remote: RemoteCopy[]): SyncRow[] {
     const name = baseName(path);
     if (l && !r) return { path, name, local: l, action: "send" as const };
     if (!l && r) return { path, name, remote: r, action: "fetch" as const };
-    if (l!.size === r!.size && Math.abs(Math.floor(l!.modified / 1000) - r!.date) <= 1) return { path, name, local: l, remote: r, action: "same" as const };
+    const at = Math.floor(l!.modified / 1000);
+    if (!l!.changed && l!.size === r!.size && Math.abs(at - r!.date) <= 1) return { path, name, local: l, remote: r, action: "same" as const };
     // Some files carry a count where a date belongs (1 for NspireLogs.zip), so size is all there is.
     if (r!.date <= 946_684_800) return { path, name, local: l, remote: r, action: "both" as const };
-    return Math.floor(l!.modified / 1000) > r!.date
-      ? { path, name, local: l, remote: r, action: "send" as const }
-      : { path, name, local: l, remote: r, action: "fetch" as const };
+    const untouched = l!.size === r!.size && r!.date <= at + 1;
+    return { path, name, local: l, remote: r, action: l!.changed ? (untouched ? ("send" as const) : ("both" as const)) : untouched ? ("same" as const) : ("fetch" as const) };
   });
 }
 

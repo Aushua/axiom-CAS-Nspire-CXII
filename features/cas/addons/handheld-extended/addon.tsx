@@ -225,7 +225,7 @@ export default function HandheldExtended({ surface, setSurface, handheld }: Addo
             >
               {tab === "files" && <FilesTab api={api} link={link} setBusy={setBusy} />}
               {tab === "screen" && <MirrorTab link={link} busy={busy} onProject={() => setSurface("page")} />}
-              {tab === "sync" && <SyncTab link={link} setBusy={setBusy} />}
+              {tab === "sync" && <SyncTab link={link} api={handheld!} setBusy={setBusy} />}
               {tab === "tools" && <ToolsTab link={link} />}
             </motion.div>
           </AnimatePresence>

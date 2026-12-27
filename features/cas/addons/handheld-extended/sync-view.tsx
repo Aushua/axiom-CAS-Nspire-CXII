@@ -16,8 +16,9 @@ import { cn } from "@/lib/utils";
 import { cue } from "../../sound";
 import { toast } from "../../toast";
 import * as files from "../../files/store";
-import type { HandheldLink } from "../api";
-import { planSync, size, type SyncRow } from "./logic";
+import type { HandheldApi, HandheldLink } from "../api";
+import { localCopy, planSync, size, type SyncRow } from "./logic";
+import { fetchCopy, sendCopy } from "./sync";
 import { MovingBar, useMoving } from "./files-view";
 
 const HOW: Record<SyncRow["action"], { label: string; tone: string; icon: typeof Check }> = {
@@ -38,7 +39,7 @@ async function everything(link: HandheldLink, dir = "/", out: { path: string; si
   return out;
 }
 
-export function SyncTab({ link, setBusy }: { link: HandheldLink; setBusy: (b: boolean) => void }) {
+export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: HandheldApi; setBusy: (b: boolean) => void }) {
   const [rows, setRows] = useState<SyncRow[] | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -51,10 +52,10 @@ export function SyncTab({ link, setBusy }: { link: HandheldLink; setBusy: (b: bo
     setError(null);
     try {
       const [local, remote] = await Promise.all([files.all(), everything(link)]);
-      const here = local.filter((r) => r.type === "file" && r.calc).map((r) => ({ path: r.path, calc: r.calc!, size: r.size, modified: r.modified }));
+      const here = local.filter((r) => r.type === "file" && r.calc && /\.tns$/i.test(r.calc)).map(localCopy);
       const plan = planSync(here, remote);
       setRows(plan);
-      setChosen(plan.filter((r) => r.action === "send" || r.action === "fetch").map((r) => r.path));
+      setChosen(plan.filter((r) => (r.action === "send" && !r.local?.refused) || r.action === "fetch").map((r) => r.path));
       if (plan.length && plan.every((r) => r.action === "same")) cue("success", { emphasis: "subtle" });
     } catch (e) {
       setError((e as Error).message);
@@ -77,23 +78,11 @@ export function SyncTab({ link, setBusy }: { link: HandheldLink; setBusy: (b: bo
       if (stopped()) break;
       try {
         if (r.action === "send" && r.local) {
-          const bytes = (await files.getFile(r.local.path))?.bytes;
-          if (!bytes) {
-            toast.error(`${r.name} has no file to send. Open and save it first.`);
-            continue;
-          }
-          await run(`Sending ${r.name}`, (p) => link.write(r.path, bytes, p));
-          await files.patch(r.local.path, { calcPending: false });
+          const warn = await run(`Sending ${r.name}`, (p) => sendCopy(link, r, p));
+          if (warn) toast(warn);
           sent++;
         } else if (r.action === "fetch" && r.remote) {
-          const bytes = await run(`Bringing ${r.name} back`, (p) => link.read(r.path, p));
-          const rec = r.local ? await files.getFile(r.local.path) : undefined;
-          if (rec) await files.put({ ...rec, bytes, size: bytes.length, modified: Date.now(), calc: r.path, calcPending: false });
-          // Nothing here yet: it goes in My Documents/Handheld, as a document opened from the handheld would.
-          else {
-            const path = files.join(files.join(files.ROOT, "Handheld"), r.path.replace(/^\/+/, ""));
-            await files.put({ path, type: "file", bytes, size: bytes.length, modified: Date.now(), calc: r.path });
-          }
+          await run(`Bringing ${r.name} back`, (p) => fetchCopy(link, r, api.openPaths, p));
           got++;
         }
       } catch (e) {

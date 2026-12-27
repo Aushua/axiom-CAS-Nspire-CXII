@@ -1353,7 +1353,7 @@ async function hxDress(page) {
   );
 
   // My Documents' copies of three of them, as opening them from the handheld leaves them: one the same
-  // (same size, the handheld's date), one changed here since (newer, its own bytes), the rest only on the handheld.
+  // (same size, the handheld's date), one changed here since (newer, marked edited), the rest only on the handheld.
   await page.evaluate(async () => {
     const files = await import("/features/cas/files/store.ts");
     const calc = window.__fakeCalc;
@@ -1364,8 +1364,7 @@ async function hxDress(page) {
     }
     const mine = "/Maths Methods/Calculus revision.tns";
     const m = calc.files.get(mine);
-    const edited = Uint8Array.from([...m, ...m.subarray(0, 211)]);
-    await files.put({ path: at(mine), type: "file", bytes: edited, size: edited.length, modified: Date.now() - 3_600_000, calc: mine });
+    await files.put({ path: at(mine), type: "file", bytes: m, edited: true, size: m.length, modified: Date.now() - 3_600_000, calc: mine });
   });
 }
 

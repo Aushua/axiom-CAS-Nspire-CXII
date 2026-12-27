@@ -44,7 +44,7 @@ describe("sizes and speeds", () => {
 });
 
 describe("what to send and what to bring back", () => {
-  const local = (calc: string, size: number, modified: number) => ({ path: `My Documents/Handheld/${calc.slice(1)}`, calc, size, modified });
+  const local = (calc: string, size: number, modified: number, changed = false) => ({ path: `My Documents/Handheld/${calc.slice(1)}`, calc, size, modified, changed });
 
   it("sends what's only here, brings back what's only there, and leaves what matches", () => {
     const rows = planSync([local("/a.tns", 10, 1_700_000_000_000), local("/b.tns", 10, 1_700_000_000_000)], [
@@ -60,7 +60,7 @@ describe("what to send and what to bring back", () => {
 
   it("sends the newer side, and says both when the handheld's date can't be trusted", () => {
     const rows = planSync(
-      [local("/newer.tns", 10, 1_700_000_500_000), local("/older.tns", 10, 1_600_000_000_000), local("/unknown.tns", 11, 1_700_000_000_000)],
+      [local("/newer.tns", 10, 1_700_000_500_000, true), local("/older.tns", 10, 1_600_000_000_000), local("/unknown.tns", 11, 1_700_000_000_000)],
       [
         { path: "/newer.tns", size: 10, date: 1_700_000_000 },
         { path: "/older.tns", size: 10, date: 1_700_000_000 },
@@ -72,6 +72,24 @@ describe("what to send and what to bring back", () => {
       ["newer.tns", "send"],
       ["older.tns", "fetch"],
       ["unknown.tns", "both"],
+    ]);
+  });
+
+  it("never replaces a copy with changes of its own, nor sends one without", () => {
+    const rows = planSync(
+      [local("/newer there.tns", 10, 1_600_000_000_000, true), local("/other size there.tns", 10, 1_700_000_500_000, true), local("/only opened.tns", 10, 1_700_000_500_000), local("/replaced there.tns", 10, 1_700_000_500_000)],
+      [
+        { path: "/newer there.tns", size: 10, date: 1_700_000_000 },
+        { path: "/other size there.tns", size: 12, date: 1_700_000_000 },
+        { path: "/only opened.tns", size: 10, date: 1_700_000_000 },
+        { path: "/replaced there.tns", size: 12, date: 1_700_000_000 },
+      ],
+    );
+    expect(rows.map((r) => [r.name, r.action])).toEqual([
+      ["newer there.tns", "both"],
+      ["only opened.tns", "same"],
+      ["other size there.tns", "both"],
+      ["replaced there.tns", "fetch"],
     ]);
   });
 

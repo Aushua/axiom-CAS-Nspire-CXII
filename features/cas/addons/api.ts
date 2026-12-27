@@ -193,6 +193,8 @@ export type HandheldApi = {
   disconnect(): Promise<void>;
   /** Open one of its documents here; Save writes it back there. */
   openDoc(path: string, bytes: Uint8Array): Promise<void>;
+  /** The My Documents paths of the documents open here: the one on the calculator, and the one set aside while the Scratchpad is. */
+  openPaths(): string[];
   /** Keep a copy in My Documents. */
   copyDoc(path: string, bytes: Uint8Array): Promise<void>;
   /** The document open on the calculator now, as a .tns, to send; null when there's none. */

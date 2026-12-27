@@ -152,11 +152,28 @@ export async function patch(path: string, fields: Partial<Pick<FileRecord, "hand
   if (old) await set(path, { ...old, ...fields }, store);
 }
 
-/** After Save wrote `bytes` to the computer's file: they're the file again, as if just uploaded. */
-export async function savedToDisk(path: string, bytes: Uint8Array): Promise<void> {
+/**
+ * After `bytes`, written from the record as it was at `modified`, went to the computer's file (or the
+ * handheld's): they're the file again, as if just uploaded. Saved again meanwhile, the document has moved on
+ * from them and still counts as edited; resolves false then.
+ */
+export async function savedToDisk(path: string, bytes: Uint8Array, modified: number): Promise<boolean> {
   const old = await getFile(path);
-  if (old) await set(path, { ...old, bytes, edited: false, size: bytes.length }, store);
+  const same = old?.modified === modified;
+  if (old) await set(path, { ...old, bytes, edited: !same, size: bytes.length }, store);
   changed();
+  return same;
+}
+
+/**
+ * The handheld's file `calc` put at `path`, in place of an older copy of it. What was made from the older bytes
+ * (the document, its edits) goes with them, so it opens as the new file; bytes that are the same leave it be.
+ */
+export async function replaceBytes(path: string, bytes: Uint8Array, calc: string): Promise<void> {
+  const old = await getFile(path);
+  const same = old?.bytes?.length === bytes.length && old.bytes.every((b, i) => b === bytes[i]);
+  const { doc, edited: _edited, calcPending: _pending, ...kept } = old ?? {};
+  await put({ ...kept, ...(same && doc ? { doc } : {}), path, type: "file", bytes, size: bytes.length, modified: Date.now(), calc });
 }
 
 /** Cache the imported form of an uploaded document without marking it edited. */
