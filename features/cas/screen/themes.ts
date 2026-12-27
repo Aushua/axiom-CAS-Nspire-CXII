@@ -96,7 +96,7 @@ export const THEMES: Record<ThemeId, Theme> = {
       "--color-casKeyLight": "#e9e0cd",
       "--color-casKeyLightText": "#241f19",
       "--color-casKeyLip": "#cdc2ab",
-      "--color-casKeyAlt": "#8d7f66",
+      "--color-casKeyAlt": "#76694f",
       "--color-casPad": "#fbf7ee",
       "--color-casPadRim": "#ded4c1",
       "--color-casPadText": "#3a342b",
