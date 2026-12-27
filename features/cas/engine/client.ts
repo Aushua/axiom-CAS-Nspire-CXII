@@ -249,6 +249,23 @@ export function definedNames(defs: string[]): Set<string> {
   return out;
 }
 
+/** The definitions a name's value now rests on, in order: none once it's been purged, or never set. */
+export function definitionsFor(defs: string[], name: string): string[] {
+  let out: string[] = [];
+  for (const raw of defs) {
+    const d = raw.trim();
+    const purge = /^purge\((.*)\)$/.exec(d);
+    if (purge) {
+      if (purge[1]!.split(",").some((n) => userName(n.trim()) === name)) out = [];
+      continue;
+    }
+    // name:=…, name(x):=…, or one item, name[2]:=….
+    const m = /^([A-Za-z]\w*)\s*(\[[^\]]*\])?(?:\([^)]*\))?\s*:=/.exec(d);
+    if (m && userName(m[1]!) === name) out = m[2] ? [...out, d] : [d];
+  }
+  return out;
+}
+
 /** User functions and their stored bodies (Giac text), from the saved definitions: the latest of each, purged ones gone. */
 export function definedFunctions(defs: string[]): Map<string, { params: string[]; body: string }> {
   const out = new Map<string, { params: string[]; body: string }>();

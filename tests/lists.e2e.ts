@@ -108,6 +108,51 @@ describe("lists & spreadsheet paste", () => {
   });
 });
 
+// Undo puts the sheet back and the problem's lists with it (checked on a real CX II CAS).
+describe("lists & spreadsheet undo", () => {
+  test("Ctrl+Z after a paste over a block gives the Calculator the old list again", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await keys(calculator, "{ArrowUp}{ArrowUp}xs{Enter}{ArrowDown}4{Enter}6{Enter}7{Enter}{ArrowUp}{ArrowUp}{ArrowUp}{Shift+ArrowDown}{Shift+ArrowDown}");
+    await browser.evaluate(pasteText, "80\r\n90\r\n95\r\n99\r\n");
+    await calculatorLines(screen, calculator, [["xs", "{80,90,95,99}"]]);
+    await calculator.press("Control+ArrowLeft");
+
+    await calculator.press("Control+z");
+    await screen.getByLabel("Cell A1").filter({ hasText: "4" }).waitFor();
+    await calculator.press("Control+ArrowRight");
+    await keys(calculator, "xs+0{Enter}");
+
+    await expect(screen.getByRole("status")).toHaveText("xs+0. Result: {4,6,7}");
+  });
+
+  test("Ctrl+Y after undoing an entry puts the value back in the list", async ({ app, screen }) => {
+    const calculator = await openLists(app, screen);
+    await keys(calculator, "{ArrowUp}{ArrowUp}xs{Enter}{ArrowDown}4{Enter}6{Enter}{Control+z}");
+    await screen.getByLabel("Cell A2").filter({ hasNotText: "6" }).waitFor();
+    await calculator.press("Control+y");
+
+    await calculatorLines(screen, calculator, [["xs", "{4,6}"]]);
+
+    await expect(screen.getByRole("status")).toHaveText("xs. Result: {4,6}");
+  });
+
+  test("undoing a column's name takes the variable away and leaves the Calculator's own value of that name as it was", async ({ app, screen }) => {
+    const calculator = await openLists(app, screen);
+    await calculatorLines(screen, calculator, [["ys:=12", "12"]]);
+    await calculator.press("Control+ArrowLeft");
+    await keys(calculator, "3{Enter}{ArrowUp}{ArrowUp}{ArrowUp}xs{Enter}{ArrowUp}{ArrowUp}{ArrowRight}");
+    await keys(calculator, "ys{Enter}");
+    await screen.getByLabel("Cell B").filter({ hasNotText: "ys" }).waitFor();
+
+    await calculator.press("Control+z");
+    await calculator.press("Control+z");
+    await calculator.press("Control+ArrowRight");
+    await keys(calculator, "xs-ys{Enter}");
+
+    await expect(screen.getByRole("status")).toHaveText("xs-ys. Result: xs-12");
+  });
+});
+
 /** Each spreadsheet cell's fill and text colour, found by the value it shows, read from the page. */
 function coloursOf(values: string[]) {
   const cells = [...document.querySelectorAll<HTMLElement>("[role=application] div")].filter((d) => d.style.width && d.style.height);

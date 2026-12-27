@@ -175,6 +175,7 @@ export function DataStatsApp({
   toGiac,
   onAxis,
   onPage,
+  onTidy,
   onData,
   onWindow,
   onInfo,
@@ -200,6 +201,8 @@ export function DataStatsApp({
   onAxis: (axis: "x" | "y") => void;
   /** A change made on the page itself: the movable line, a text dragged, points selected. */
   onPage: (fn: (p: DataStatsPage) => DataStatsPage) => void;
+  /** A change the page makes by itself, following one the student made (else onPage). */
+  onTidy?: (fn: (p: DataStatsPage) => DataStatsPage) => void;
   /** A point dragged to new values: each list's item (from 0) and what it now holds. */
   onData?: (changes: { name: string; index: number; value: number }[]) => void;
   /** The window as drawn, for Zoom In/Out and Window Settings. */
@@ -343,12 +346,13 @@ export function DataStatsApp({
     const drop = replacedAxis(lastVars.current, now);
     if (!drop) return;
     lastVars.current = { x: drop === "x" ? undefined : now.x, y: drop === "y" ? undefined : now.y };
-    onPage((p) => ({
+    (onTidy ?? onPage)((p) => ({
       ...p,
       ...(drop === "x" ? { x: undefined, xSummary: undefined, forceX: undefined } : { y: undefined, ySummary: undefined, forceY: undefined }),
       plot: ONE_VAR.includes(p.plot) ? p.plot : "dot",
       window: undefined,
     }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onTidy changes each render
   }, [both, raw, onPage]);
   const main = lay && lay !== "bothCat" ? lay.main : null;
   const two = Boolean(lay && lay !== "bothCat" && lay.two);

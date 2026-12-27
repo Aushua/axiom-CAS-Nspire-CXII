@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The engine handle's restart and replay, against a stand-in worker (no Giac).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addDefinition, CasEngine, definedFunctions, definedNames } from "./client";
+import { addDefinition, CasEngine, definedFunctions, definedNames, definitionsFor } from "./client";
 import { DEFAULT_SETTINGS } from "./evaluate";
 
 /** A worker that answers each command with itself, and fails on any containing "bad". */
@@ -90,5 +90,14 @@ describe("addDefinition", () => {
     expect(add(["a:=5", "b:=a+1", "a:=7"])).toEqual(["a:=5", "b:=a+1", "a:=7"]);
     expect(add(["a:=5", "a:=a+1"])).toEqual(["a:=5", "a:=a+1"]);
     expect(add(["a:=5", "a:=g()"])).toEqual(["a:=5", "a:=g()"]);
+  });
+});
+
+describe("definitionsFor", () => {
+  it("gives what a name's value rests on: its last definition and the items set since, none once purged", () => {
+    const defs = ["xs:=[1,2]", "f(x):=x^2", "xs:=[3,4]", "xs[2]:=9", "xss:=1", "purge(f)"];
+    expect(definitionsFor(defs, "xs")).toEqual(["xs:=[3,4]", "xs[2]:=9"]);
+    expect(definitionsFor(defs, "f")).toEqual([]);
+    expect(definitionsFor(defs, "y")).toEqual([]);
   });
 });

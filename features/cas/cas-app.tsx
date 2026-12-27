@@ -32,7 +32,7 @@ import { textBoxKey } from "./text-box";
 import { historySaid, markSaid, menuSaid, pageSaid, toolSaid, wizardSaid } from "./a11y";
 import { calcKey, isTemplateWizard, mathActionEdit, wizardInsert, wizardLinear } from "./calculator/calc-keys";
 import { CalculatorApp } from "./calculator/calculator-app";
-import { CasEngine, definedFunctions, definedNames, type EngineProgress, type EngineStatus } from "./engine/client";
+import { CasEngine, definedFunctions, definedNames, definitionsFor, type EngineProgress, type EngineStatus } from "./engine/client";
 import { definedSources, readDefinition } from "./engine/program";
 import { fillRegion, groupIndex, groupWithNext, LAYOUTS, moveSplit, nextRegion, selectLayout, splitWith, swapApp, ungroup, unitOf, units } from "./state/layout";
 import { deletePage, deleteProblem, movePage, renameProblem } from "./state/pages";
@@ -180,7 +180,7 @@ import { baseName as handheldName } from "./link/handheld";
 import { docDefaults, isPhone, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
 import { KeypadChoice } from "./screen/keypad-choice";
 import { PythonPrompt, pythonOn } from "./python/enable";
-import { recordStep, undoStep, type UndoStacks } from "./state/undo";
+import { carrySheet, recordDrag, recordStep, sameCells, undoStep, type ListItem, type Settle, type UndoStacks } from "./state/undo";
 import {
   bumpIds,
   editsContent,
@@ -947,11 +947,30 @@ export function CasApp() {
    * Undo and redo, per page: the entry line, and history lines removed with
    * del. An evaluated line (or a function entered on a Graphs page) is a
    * wall: what it defined is already in the engine, so undo stops there.
+   * A spreadsheet's and a plot's changes undo too, the engine following
+   * (settleUndo).
    */
   const undo = useRef(new Map<number, UndoStacks>());
   /** The change being made comes from typing a character: a run of them undoes as one step. */
   const typing = useRef(false);
-  const recordUndo = useCallback((p: Page, n: Page) => recordStep(undo.current, p, n, typing.current), []);
+  /** The press of the pointer being held (0 for none): what one drag changes is one step. */
+  const press = useRef({ n: 0, held: 0 });
+  useEffect(() => {
+    const down = () => (press.current.held = ++press.current.n);
+    const up = () => (press.current.held = 0);
+    window.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, []);
+  const recordUndo = useCallback(
+    (p: Page, n: Page) => recordStep(undo.current, p, n, typing.current, { press: press.current.held, definitions: (name) => definitionsFor(engine.current?.saved ?? [], name) }),
+    [],
+  );
 
   /** Update the active page if it's of the given kind. */
   const update = useCallback(
@@ -973,15 +992,15 @@ export function CasApp() {
   );
 
   /** Ctrl+Z (back) and Ctrl+Shift+Z or Ctrl+Y (forward) on the active page. */
-  const lastStep = useRef<{ from: CasDocument; to: CasDocument } | null>(null);
+  const settleUndo = useRef<(s: Settle) => void>(() => undefined);
   const stepUndo = useCallback((back: boolean) => {
     cue("navigate", { direction: back ? "back" : "forward", emphasis: "subtle" });
+    let step: { from: CasDocument; to: CasDocument } | null = null;
     setDoc((d) => {
       // React runs this twice in development; the second run must not take a second step.
-      if (lastStep.current?.from === d) return lastStep.current.to;
-      const to = undoStep(d, back, undo.current);
-      lastStep.current = { from: d, to };
-      return to;
+      if (step?.from === d) return step.to;
+      step = { from: d, to: undoStep(d, back, undo.current, (s) => void setTimeout(() => settleUndo.current(s))) };
+      return step.to;
     });
   }, []);
   const setCalc = useCallback((fn: (p: CalculatorPage) => CalculatorPage) => update("calculator", fn), [update]);
@@ -1799,8 +1818,10 @@ export function CasApp() {
     [settings, setGraphs, say, offerSliders],
   );
 
+  /** The definition each named column or linked cell last gave the engine, by name. */
+  const sheetDefs = useRef(new Map<string, string>());
   /** Work a Lists page out again, and give the engine its named columns. */
-  const recalcLists = useCallback(
+  const recalcNow = useCallback(
     async (p: ListsPage) => {
       const e = engine.current;
       if (!e) return;
@@ -1826,11 +1847,41 @@ export function CasApp() {
         return store.rows.map(([, v]) => cell(v));
       };
       const r = await sheet.recalc(p, run, statValues);
-      for (const d of r.definitions) e.remember(d);
+      for (const d of r.definitions) {
+        e.remember(d);
+        for (const n of definedNames([d])) sheetDefs.current.set(n, d.trim());
+      }
       setDefined(definedNames(e.saved));
-      updatePage(p.id, (q) => (q.kind === "lists" ? { ...q, cols: r.page.cols } : q));
+      // Only the values, and only on the sheet they were worked out for: one changed meanwhile has its own run coming.
+      const { cols } = r.page;
+      updatePage(p.id, (q) =>
+        q.kind === "lists" && q.cols.length === cols.length && q.cols.every((c, i) => sameCells(c, cols[i]!)) ? { ...q, cols: q.cols.map((c, i) => ({ ...c, values: cols[i]!.values })) } : q,
+      );
     },
     [settings, updatePage],
+  );
+  /** Work on the problem's lists, one job at a time: two at once would leave the engine with some of each. */
+  const listsWork = useRef<Promise<unknown>>(Promise.resolve());
+  const queueLists = useCallback((job: () => Promise<void>) => {
+    const done = listsWork.current.then(job);
+    listsWork.current = done.catch(() => undefined);
+    return done;
+  }, []);
+  /** Each page's newest version waiting to be worked out; an older one still queued is passed over. */
+  const listsWaiting = useRef(new Map<number, ListsPage>());
+  const recalcLists = useCallback(
+    (p: ListsPage) => {
+      listsWaiting.current.set(p.id, p);
+      return queueLists(async () => {
+        if (listsWaiting.current.get(p.id) !== p) return;
+        listsWaiting.current.delete(p.id);
+        // A page closed, or left for another problem, before its turn has nothing to give the engine now.
+        const { pages, active } = latestDoc.current;
+        const now = pages.find((q) => q.id === p.id);
+        if (now && problemOf(now) === problemOf(pages[active])) await recalcNow(p);
+      });
+    },
+    [queueLists, recalcNow],
   );
 
   /**
@@ -1841,10 +1892,9 @@ export function CasApp() {
    * formula can't be changed from outside: its value goes back, with the
    * handheld's message (checked on a real CX II CAS). One run at a time.
    */
-  const following = useRef<Promise<void>>(Promise.resolve());
   const followLists = useCallback(
     (manual = false) =>
-      (following.current = following.current.then(async () => {
+      queueLists(async () => {
         const e = engine.current;
         if (!e) return;
         const d = latestDoc.current;
@@ -1869,53 +1919,121 @@ export function CasApp() {
         let refused = false;
         for (const q of sheets) {
           const now = latestDoc.current.pages.find((x) => x.id === q.id);
-          if (now?.kind !== "lists" || now.edit) continue;
+          // A page just changed defines its variables first; this runs again after that.
+          if (now?.kind !== "lists" || now.edit || listsWaiting.current.has(q.id)) continue;
           const r = sheet.followVariables(now, (n) => values.get(n), manual);
           if (r.refused.length) refused = true;
-          if (r.changed) updatePage(q.id, () => r.page);
-          if (r.changed || r.refused.length) await recalcLists(r.page);
+          if (r.changed) {
+            // What a variable did isn't a step of the page's undo, so it holds in what undoing would put back too.
+            carrySheet(undo.current, now, r.page);
+            updatePage(q.id, () => r.page);
+          }
+          if (r.changed || r.refused.length) await recalcNow(r.page);
         }
         if (refused) setError("Error: Cannot accept change: Invalid input.");
-      })),
-    [recalcLists, updatePage],
+      }),
+    [queueLists, recalcNow, updatePage],
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void followLists(), [defined]);
 
   /**
-   * A point dragged in Data & Statistics: the values it now has, written back
-   * where they came from, as the handheld does. A spreadsheet column's cell
-   * takes the value (not a cell or column worked out by a formula, which
-   * stays as it is); any other list has the item set in the engine.
+   * Items of the problem's lists set to values, written back where the lists
+   * come from, as the handheld does. A spreadsheet column's cell takes the
+   * value (not a cell or column worked out by a formula, which stays as it
+   * is); any other list has the item set in the engine. `expect`: only a cell
+   * still holding that is set (an undo, after the sheet was changed). `done`
+   * is told what was changed, before and after, ahead of the lists being
+   * worked out.
    */
-  const dataDragged = useCallback(
-    async (changes: { name: string; index: number; value: number }[]) => {
+  const setListItems = useCallback(
+    async (changes: ListItem[], done: (from: ListItem[], to: ListItem[]) => void, expect?: ListItem[]) => {
       const e = engine.current;
       if (!e) return;
-      const problem = problemOf(page);
+      const [from, to]: [ListItem[], ListItem[]] = [[], []];
+      const d = latestDoc.current;
+      const problem = problemOf(d.pages[d.active]);
       const sheets = new Map<number, ListsPage>();
-      for (const ch of changes) {
+      for (const [i, ch] of changes.entries()) {
         const name = ch.name.toLowerCase();
         const held =
           [...sheets.values()].find((q) => q.cols.some((c) => c.name === name)) ??
-          doc.pages.find((q): q is ListsPage => q.kind === "lists" && problemOf(q) === problem && q.cols.some((c) => c.name === name));
+          d.pages.find((q): q is ListsPage => q.kind === "lists" && problemOf(q) === problem && q.cols.some((c) => c.name === name));
         if (held) {
           const col = held.cols.findIndex((c) => c.name === name);
           const c = held.cols[col]!;
-          if (!c.formula && !(c.cells[ch.index] ?? "").startsWith("=")) sheets.set(held.id, sheet.setCellText(held, ch.index + 2, col, String(ch.value)));
+          const was = c.cells[ch.index] ?? "";
+          if (c.formula || was.startsWith("=") || (expect && was !== String(expect[i]!.value))) continue;
+          from.push({ ...ch, value: was });
+          to.push(ch);
+          sheets.set(held.id, sheet.setCellText(held, ch.index + 2, col, String(ch.value)));
           continue;
         }
-        const r = await evaluate(`${ch.name}[${ch.index + 1}]:=${ch.value}`, e.giac, { settings });
-        if (r.ok && r.definition) e.remember(r.definition);
+        const item = `${ch.name}[${ch.index + 1}]`;
+        const was = await evaluate(item, e.giac, { settings });
+        const r = await evaluate(`${item}:=${ch.value}`, e.giac, { settings });
+        if (!r.ok) continue;
+        if (r.definition) e.remember(r.definition);
+        if (was.ok) {
+          from.push({ ...ch, value: was.outputText });
+          to.push(ch);
+        }
       }
+      done(from, to);
       for (const next of sheets.values()) {
+        const was = d.pages.find((q) => q.id === next.id);
+        if (was?.kind === "lists") carrySheet(undo.current, was, next);
         updatePage(next.id, () => next);
         await recalcLists(next);
       }
       setDefined(definedNames(e.saved));
     },
-    [page, doc.pages, settings, updatePage, recalcLists],
+    [settings, updatePage, recalcLists],
   );
+  /** A point dragged in Data & Statistics changes the data: one step of that page's undo, as on the handheld (checked on a real CX II CAS). */
+  const dataDragged = useCallback(
+    (changes: ListItem[]) => {
+      const id = page?.id;
+      return setListItems(changes, (from, to) => id !== undefined && to.length && recordDrag(undo.current, id, from, to));
+    },
+    [page?.id, setListItems],
+  );
+
+  /**
+   * After an undo or redo on a Lists & Spreadsheet page, the engine brought
+   * back in step with the sheet: a name the undone step brought in goes back
+   * to what it meant before, or stops being a variable (unless something
+   * other than the sheet has set it since), then the sheet is worked out
+   * again, so its columns are the problem's lists once more. A drag's step
+   * sets the list items back.
+   */
+  settleUndo.current = (s) => {
+    if ("items" in s) return void setListItems(s.items, () => undefined, s.expect);
+    const gone = Object.entries(s.gone);
+    if (gone.length)
+      void queueLists(async () => {
+        const e = engine.current;
+        if (!e) return;
+        const { pages } = latestDoc.current;
+        const problem = problemOf(s.sheet);
+        for (const [name, was] of gone) {
+          if (definitionsFor(e.saved, name).at(-1) !== sheetDefs.current.get(name)) continue;
+          const other = pages.find((q): q is ListsPage => q.kind === "lists" && q.id !== s.sheet.id && problemOf(q) === problem && sheet.linkedNames(q).includes(name));
+          if (other) await recalcNow(other);
+          else if (was.length)
+            for (const d of was) {
+              await e.giac(d);
+              e.remember(d);
+            }
+          else {
+            const r = await evaluate(`DelVar ${name}`, e.giac, { settings });
+            if (r.ok) for (const d of definitionsOf(r)) e.remember(d);
+          }
+        }
+        setDefined(definedNames(e.saved));
+      });
+    void recalcLists(s.sheet);
+  };
 
   /** The handheld's Data Loss question before something overwrites a column. */
   const askDataLoss = (ok: () => void, cancel: () => void = () => undefined) =>
@@ -7679,6 +7797,8 @@ export function CasApp() {
                   toGiac={(text) => translate(parse(text), settings).giac}
                   onAxis={(axis) => runAction({ kind: "app", id: `dsAxis:${axis}` })}
                   onPage={setData}
+                  // The page's own tidying after a change (a list dropped for another) is part of that change, not a step to undo.
+                  onTidy={(fn) => updatePage(page.id, (p) => (p.kind === "datastats" ? { ...fn(p), xml: undefined } : p))}
                   onData={(changes) => void dataDragged(changes)}
                   onWindow={(w) => (dataWindow.current = w)}
                   onInfo={(info) => (dataInfo.current = info)}

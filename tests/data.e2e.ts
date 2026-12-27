@@ -26,6 +26,27 @@ async function addVariable(screen: Screen, axis: "X" | "Y", list: string) {
   await screen.getByRole("menuitem", new RegExp(`${list}$`)).tap();
 }
 
+/** A dot plot of -0.1…13.1's point at `from` dragged along to `to`, as the mouse does it. */
+function dragPoint([from, to]: number[]) {
+  const plot = document.querySelector<HTMLCanvasElement>("canvas[role=img]")!;
+  const box = plot.getBoundingClientRect();
+  const at = (v: number) => box.left + ((v + 0.1) / 13.2) * box.width;
+  const y = box.bottom - box.height * 0.055;
+  const send = (type: string, x: number, buttons: number) =>
+    plot.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, pointerId: 1, button: 0, buttons, bubbles: true, cancelable: true }));
+  plot.setPointerCapture = () => undefined;
+  send("pointerdown", at(from!), 1);
+  for (let i = 1; i <= 5; i++) send("pointermove", at(from! + ((to! - from!) * i) / 5), 1);
+  return new Promise<void>((done) => setTimeout(() => (send("pointerup", at(to!), 0), done()), 100));
+}
+
+/** A line worked out on the Calculator page, waited for until its result is read out. */
+async function expectList(screen: Screen, calculator: ReturnType<Screen["getByRole"]>, line: string, result: RegExp) {
+  for (const k of line) await calculator.press(k);
+  await calculator.press("Enter");
+  await screen.getByRole("status").filter({ hasText: result }).waitFor();
+}
+
 // What the handheld offers for each kind of data, and the window it fits (each checked on a real CX II CAS).
 describe("data & statistics", () => {
   test("a dot plot's Window Settings asks only for its own axis, a tenth of the range either side", async ({ app, screen }) => {
@@ -95,5 +116,40 @@ describe("data & statistics", () => {
     await expect(screen.getByRole("menuitem", /Force Categorical X$/)).toHaveCount(1);
     await expect(screen.getByRole("menuitem", /Remove X Variable$/)).toHaveCount(1);
     await expect(screen.getByRole("menuitem", /Box Plot$/)).toHaveCount(0);
+  });
+
+  test("Ctrl+Z takes back the plot type, then the variable, a change at a time", async ({ app, screen }) => {
+    const calculator = await dataPage(app, screen, ["xs:={1,2,4,7,8,8,9,12}"]);
+    await addVariable(screen, "X", "xs");
+    await screen.getByRole("img", /dot plot of xs/i).waitFor();
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Plot Type$/).tap();
+    await screen.getByRole("menuitem", /Histogram$/).tap();
+    await screen.getByRole("img", /histogram of xs/i).waitFor();
+
+    await calculator.press("Control+z");
+    await screen.getByRole("img", /dot plot of xs/i).waitFor();
+    await calculator.press("Control+z");
+
+    await expect(screen.getByRole("button", "Add x variable")).toHaveCount(1);
+    await expect(screen.getByRole("img", /caption xs/)).toHaveCount(1);
+  });
+
+  test("Ctrl+Z after dragging a point puts the list's value back", async ({ app, screen, browser }) => {
+    const calculator = await dataPage(app, screen, ["xs:={1,2,4,12}"]);
+    await addVariable(screen, "X", "xs");
+    await screen.getByRole("img", /dot plot of xs/i).waitFor();
+    // The last point, 12, a tenth of the range in from the right edge of -0.1…13.1; dragged to the middle.
+    await browser.evaluate(dragPoint, [12, 6]);
+    await calculator.press("Control+ArrowLeft");
+    await expectList(screen, calculator, "xs", /\{1,2,4,(5\.9|6\.?)\d*\}/);
+    await calculator.press("Control+ArrowRight");
+    await screen.getByRole("img", /dot plot of xs/i).waitFor();
+
+    await calculator.press("Control+z");
+    await calculator.press("Control+ArrowLeft");
+    await expectList(screen, calculator, "xs+0", /\{1,2,4,12\}/);
+
+    await expect(screen.getByRole("status")).toHaveText("xs+0. Result: {1,2,4,12}");
   });
 });
