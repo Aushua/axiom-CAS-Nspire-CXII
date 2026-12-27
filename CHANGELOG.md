@@ -52,7 +52,7 @@
 :::board 11
 
 - **A reminder to back up**, at most every two weeks, when there's work that isn't in a backup and no backup folder is set. Turn it off in Settings ▸ Backup.
-- **The rest of a Graphs page goes to `.tns`:** doc ▸ File ▸ Download .tns and Save now write sequences (u1 …), differential equations (d1 …), custom sequence plots, what's drawn on the graph (in graph units, still following its parents), and 3D Graphing's z= and parametric surfaces with their look, ranges, box, axes and view. Opening a `.tns` reads them all back. They used to be left out.
+- **The rest of a Graphs page goes to `.tns`:** doc ▸ File ▸ Download .tns and Save now write sequences (u1 …), differential equations (d1 …), custom sequence plots, what's drawn on the graph (in graph units, still following its parents: measurements, transfers, points on curves, conditions and stored values too), and 3D Graphing's z= and parametric surfaces with their look, ranges, box, axes and view. Opening a `.tns` reads them all back. They used to be left out.
 
 :::board 10
 
@@ -82,6 +82,8 @@
 - **Custom sequence plots** (Graph Entry/Edit ▸ Sequence ▸ Custom) draw dots from n=1 to 99 whatever their sequences' own ranges, not joined, as the handheld does.
 - **Geometry: a stored measurement has its variable as soon as a document opens,** so conditions, Calculate results and other pages that use it are right. Before, reading the page's variables kept the engine busy without end (`cas-app.tsx`).
 - **Geometry: a point put on a hyperbola's second branch stays on it.**
+- **`.tns`: sliders and stored values move your graphs on the handheld.** A graph Axiom wrote was drawn once there and never followed its slider again. Every kind of graph now does, and keeps its colour.
+- **Drawings on a Graphs page:** angles show in the page's Graphing Angle (0.785 rad in a Radian document), as on the handheld, and a stored measurement keeps its variable up to date. Rotating by a measured angle turns in radians where the page measures in radians, on Geometry pages too.
 - **`.tns`: a point on a perpendicular, parallel, bisector or tangent stays where it was on the handheld,** and a stored measurement takes its variable with it.
 - **Back Up Everything** keeps both documents when two would have the same name in the zip, and says when it's done.
 - **Add-on panels:** fraction bars and root signs show (they were black on black), Escape closes an open dropdown rather than the panel, and on a phone a dropdown no longer opens where it can't be reached.
@@ -89,7 +91,7 @@
 
 ### Good to know
 
-- **Some things still can't go to `.tns`,** because the handheld can't hold them, and Axiom names them when you save: a recursive sequence starting before n=0, a differential equation that doesn't start at the first one's x₀, a second Graphs page's different equations (the handheld keeps one system per problem), and coordinates on a figure with angles unless Document Settings ▸ Angle is Degree. A 3D graph with a condition is in the file, but the handheld can't draw it.
+- **Some things still can't go to `.tns`,** and Axiom names them when you save. The handheld can't hold a recursive sequence starting before n=0 (or a custom plot of one), a differential equation that doesn't start at the first one's x₀ or is past the eighth, a second Graphs page's different equations, or coordinates on a Geometry figure with angles unless Document Settings ▸ Angle is Degree. Analyze Graph's marks aren't written yet, nor are pictures behind graphs on a page you've changed. A 3D graph with a condition is in the file, but the handheld can't draw it.
 - **The folder backup** needs a browser that can write to a folder you pick. Elsewhere, Settings ▸ Backup downloads the zip.
 
 ### Under the hood
