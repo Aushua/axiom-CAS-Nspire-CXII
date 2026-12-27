@@ -86,6 +86,7 @@
 - **Drawings on a Graphs page:** angles show in the page's Graphing Angle (0.785 rad in a Radian document), as on the handheld, and a stored measurement keeps its variable up to date. Rotating by a measured angle turns in radians where the page measures in radians, on Geometry pages too.
 - **`.tns`: a point on a perpendicular, parallel, bisector or tangent stays where it was on the handheld,** and a stored measurement takes its variable with it.
 - **Back Up Everything** keeps both documents when two would have the same name in the zip, and says when it's done.
+- **Adding several files at once:** one that can't be read no longer keeps the rest out, whether they're dropped, uploaded or in a zip. Axiom adds the others and names the one it couldn't read.
 - **Add-on panels:** fraction bars and root signs show (they were black on black), Escape closes an open dropdown rather than the panel, and on a phone a dropdown no longer opens where it can't be reached.
 - **Practice:** typing `x:=5` as an answer no longer changes your x.
 

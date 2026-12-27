@@ -138,7 +138,7 @@ export function useBackup({ onShow, onDownload }: { onShow: () => void; onDownlo
 
   useEffect(
     () =>
-      startFolderBackup((problem, folder) => {
+      startFolderBackup((problem, folder, failed) => {
         if (problem === "ask")
           toast(`Folder backup is paused. The browser needs your permission again to write to “${folder}”.`, {
             ...NOTICE,
@@ -152,7 +152,7 @@ export function useBackup({ onShow, onDownload }: { onShow: () => void; onDownlo
             },
           });
         else
-          toast(`${problem === "failed" ? "Some documents weren't backed up" : "Folder backup is paused"}. ${trouble(problem, folder, []).replace(/^Paused: /, "")}`, {
+          toast(`${problem === "failed" ? "Some documents weren't backed up" : "Folder backup is paused"}. ${trouble(problem, folder, failed).replace(/^Paused: ./, (s) => s.slice(-1).toUpperCase())}`, {
             ...NOTICE,
             action: { label: "Open Settings", onClick: () => act.current.onShow() },
           });

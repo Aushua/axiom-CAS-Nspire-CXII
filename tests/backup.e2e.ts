@@ -106,6 +106,26 @@ describe("folder backup", () => {
     await expect(screen.getByRole("status")).toHaveText("Result 1: 5");
   });
 
+  test("a file that can't be read doesn't keep the others in the folder from coming back", async ({ app, screen, browser }) => {
+    await chooseFolder(app, screen, browser);
+    await saveQuiz(screen);
+    const copy = async () => (await browser.evaluate(inFolder))["Quiz (2).axiom"] ?? "";
+    await expect.poll(copy, { timeout: 20_000 }).not.toBe("");
+    const mimeType = "application/json";
+    const files = [
+      { name: "Broken.axiom", mimeType, buffer: Buffer.from("not Axiom's") },
+      { name: "Restored.axiom", mimeType, buffer: Buffer.from(await copy()) },
+    ];
+    await screen.getByRole("group", "Keypad").getByRole("button", "home").tap();
+    await screen.getByRole("application", "CAS calculator").press("2");
+    await screen.getByRole("listbox", "My Documents").waitFor();
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Upload/).setInputFiles(files);
+
+    await expect(screen.getByRole("listbox", "My Documents").getByRole("option", /^Restored/)).toBeVisible();
+    await expect(screen.getByText(/“Broken.axiom” couldn't be read/).first()).toBeVisible();
+  });
+
   test("after permission lapses, one press of the notice's button backs up again", async ({ app, screen, browser }) => {
     await chooseFolder(app, screen, browser);
     await browser.evaluate(() => (localStorage.setItem("test.lapsed", "1"), true));

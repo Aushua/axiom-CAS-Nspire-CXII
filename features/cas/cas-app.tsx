@@ -6118,11 +6118,19 @@ export function CasApp() {
       }
       const folder = view === "browse" ? targetFolder(rows, browse.sel) : files.ROOT;
       try {
-        const n = await addFiles(folder, list);
+        const { added: n, refused } = await addFiles(folder, list);
+        const [first, ...more] = refused;
+        const unread = first && `“${first}”${more.length ? ` and ${more.length} more` : ""} couldn't be read`;
+        if (unread && !n) {
+          toast.error(`Couldn't add ${more.length ? "those files" : "that file"}: ${unread}`);
+          return;
+        }
         await refreshFiles();
         setBrowse((b) => ({ ...b, open: [...new Set([...b.open, folder])] }));
         setView("browse");
-        toast.success(`Added ${n} file${n === 1 ? "" : "s"} to ${files.nameOf(folder)}`);
+        const done = `Added ${n} file${n === 1 ? "" : "s"} to ${files.nameOf(folder)}`;
+        if (unread) toast(`${done}. ${unread}.`);
+        else toast.success(done);
       } catch (err) {
         toast.error(`Couldn't add those files: ${(err as Error).message}`);
       }

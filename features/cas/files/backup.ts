@@ -76,7 +76,7 @@ const note = (id: string, fields: Partial<Folder>) => update<Folder>(FOLDER, (f)
 const allowed = async (h: Permissioned) => (await h.queryPermission?.({ mode: "readwrite" })) === "granted";
 
 let channel: BroadcastChannel | null = null;
-let notice: ((problem: Problem, folder: string) => void) | null = null;
+let notice: ((problem: Problem, folder: string, failed: string[]) => void) | null = null;
 /** What has changed since it was last written. A visit starts by checking everything. */
 const due = { docs: true, scratch: true, verify: true };
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -161,7 +161,7 @@ async function backUp(): Promise<void> {
       const unsafe = (await pending(items, copies)).length > 0;
       const tell = unsafe && noticeDue(f.told, problem, Date.now());
       await note(f.id, { problem, failed, ...(tell ? { told: { problem, at: Date.now() } } : {}) });
-      if (tell) notice?.(problem, f.handle.name);
+      if (tell) notice?.(problem, f.handle.name, failed);
     } else {
       const last = Date.now();
       await note(f.id, { problem: null, failed: [], last, told: undefined });
@@ -178,7 +178,7 @@ async function backUp(): Promise<void> {
 }
 
 /** Start keeping the folder up to date, if there is one. `tell` puts up the one quiet notice when it can't be. */
-export function startFolderBackup(tell: (problem: Problem, folder: string) => void): () => void {
+export function startFolderBackup(tell: (problem: Problem, folder: string, failed: string[]) => void): () => void {
   if (!canBackUpToFolder()) return () => undefined;
   notice = tell;
   channel = new BroadcastChannel("axiom-backup");
