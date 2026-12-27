@@ -58,13 +58,14 @@ const relColour = (page: GraphsPage, n: number) => ownColour(page.relations?.fin
 const parColour = (page: GraphsPage, c: { n: number; polar?: boolean; colour?: string }) =>
   ownColour(c.colour ?? page.parametrics?.find((q) => q.n === c.n && !q.polar === !c.polar)?.colour) ??
   curveColour(page.functions.length + (page.relations?.length ?? 0) + (c.polar ? (page.parametrics ?? []).filter((q) => !q.polar).length : 0) + c.n);
-/** Diff Eq solution curves, after the parametric curves'. */
 /** Sequences, after the Diff Eqs', unless one has its own. */
 const seqColour = (page: GraphsPage, n: number) =>
   ownColour(page.sequences?.find((s) => s.n === n)?.colour) ??
   curveColour(page.functions.length + (page.relations?.length ?? 0) + (page.parametrics?.length ?? 0) + (page.des?.length ?? 0) + n);
 
+/** Diff Eq solution curves, after the parametric curves', unless one has its own. */
 const deColour = (page: GraphsPage, n: number) =>
+  ownColour(page.des?.find((d) => d.n === n)?.colour) ??
   curveColour(page.functions.length + (page.relations?.length ?? 0) + (page.parametrics?.length ?? 0) + n);
 
 /**

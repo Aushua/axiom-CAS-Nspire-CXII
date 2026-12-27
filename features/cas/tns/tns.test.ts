@@ -120,11 +120,30 @@ describe("export", () => {
     expect([...p1.matchAll(/<n>([^<]*)<\/n>/g)].map((m) => m[1])).toEqual(["u1", "u1.initialterms", "stat.results"]);
   });
 
+  it("writes an opened file's differential equations: as they came on a kept page, afresh once it's edited, and not once they're gone", () => {
+    const g = newPage("graphs", 1);
+    if (g.kind !== "graphs") throw new Error("unreachable");
+    const page: GraphsPage = { ...g, des: [{ n: 1, y: 1, rhs: "y1/2", row: [], x0: 0, y0: 1 }] };
+    const sym = '<e t="5" f="1048576" c="0"><n>de1</n><v>"DIFEQ"</v><x>kept</x></e><e t="1" f="262400" c="0"><n>de1.x_01</n><v>{0,1}</v></e>';
+    const entries = (...pages: GraphsPage[]) => {
+      const doc: CasDocument = { title: "t", active: 0, pages, pendingSym: { "1": ["Define y1p(x,y1)=y1/2"] }, tnsProblems: { "1": { sym } } };
+      const p1 = decodeTns(exportTns(doc, DEFAULT_SETTINGS).bytes).xml.get("Problem1.xml")!;
+      return [...p1.matchAll(/<n>([^<]*)<\/n>(?:(?!<\/e>)[\s\S])*?(?:<x>([^<]*)<\/x>)?<\/e>/g)].map((m) => [m[1], m[2]?.slice(0, 4)]);
+    };
+    expect(entries({ ...page, xml: "<card/>" })).toEqual([["y1p", undefined], ["de1", "kept"], ["de1.x_01", undefined]]);
+    expect(entries({ ...page, xml: "<card/>" }, { ...page, id: g.id + 1 })).toEqual([["y1p", undefined], ["de1", "kept"], ["de1.x_01", undefined]]);
+    expect(entries(page)).toEqual([["de1", "0,1,"], ["y1p", undefined]]);
+    expect(entries({ ...page, des: [] })).toEqual([["y1p", undefined]]);
+  });
+
   it("tells the student what on a Graphs or Geometry page it couldn't write", () => {
     const graphs = newPage("graphs", 1);
     const geo = newPage("geometry", 1);
     if (graphs.kind !== "graphs" || geo.kind !== "geometry") throw new Error("unreachable");
-    graphs.des = [{ n: 1, y: 1, rhs: "y", row: [] }];
+    graphs.des = [{ n: 1, y: 1, rhs: "y", row: [] }, { n: 2, y: 2, rhs: "x", row: [], x0: 0, y0: 1 }];
+    const second = newPage("graphs", 1);
+    if (second.kind !== "graphs") throw new Error("unreachable");
+    second.des = [{ n: 1, y: 1, rhs: "x", row: [] }];
     graphs.sequences = [{ n: 1, rhs: "u1(n-1)+1", row: [], init: "1", initValues: [1], depth: 1, nmin: -1, nmax: 10, nstep: 1 }, { n: 2, rhs: "2", row: [], init: "1", initValues: [1], depth: 1, nmin: -1, nmax: 10, nstep: 1 }];
     geo.objects = [
       { id: "A", kind: "point", x: 0, y: 0 },
@@ -134,12 +153,12 @@ describe("export", () => {
       { id: "l1", kind: "line", a: "A", b: "B" },
       { id: "D", kind: "transfer", measure: "m1", onto: "l1", from: "A" },
     ];
-    const r = exportTns({ title: "t", active: 0, pages: [graphs, geo] }, DEFAULT_SETTINGS);
+    const r = exportTns({ title: "t", active: 0, pages: [graphs, geo, second] }, DEFAULT_SETTINGS);
     expect(r.dropped).toBe(0);
-    expect(r.unwritten).toEqual({ de: 1, sequence: 2, transfer: 1 });
-    expect(leftOut(r)).toBe(3);
+    expect(r.unwritten).toEqual({ de: 1, system: 1, sequence: 2, transfer: 1 });
+    expect(leftOut(r)).toBe(4);
     expect(droppedMessage(r)).toBe(
-      "A differential equation and 2 recursive sequences starting before n=0 can't be written to .tns yet, so they're left out. " +
+      "A differential equation that doesn't start at the first one's x₀, a differential equation of a second Graphs page and 2 recursive sequences starting before n=0 can't be written to .tns yet, so they're left out. " +
         "A measurement transfer is written where it stands: on the handheld it doesn't move with what it's built on. The rest is in the file.",
     );
     // Added up over several documents (Export All), and without "the rest" where nothing was written.
@@ -147,7 +166,7 @@ describe("export", () => {
     addLoss(total, r);
     addLoss(total, { dropped: 1, droppedKinds: ["Data & Statistics"], unwritten: { slider: 1 } });
     expect(droppedMessage(total, { rest: false })).toBe(
-      "1 page made here can't be written to .tns yet (Data & Statistics). A differential equation, 2 recursive sequences starting before n=0 and a slider on a Geometry page can't be written to .tns yet, so they're left out. " +
+      "1 page made here can't be written to .tns yet (Data & Statistics). A differential equation that doesn't start at the first one's x₀, a differential equation of a second Graphs page, 2 recursive sequences starting before n=0 and a slider on a Geometry page can't be written to .tns yet, so they're left out. " +
         "A measurement transfer is written where it stands: on the handheld it doesn't move with what it's built on.",
     );
     // Only something written as it stands: a warning, but nothing is missing from the file.

@@ -107,9 +107,10 @@ export type GraphParametric = {
 /**
  * A differential equation y′ = f(x, y) (Graph Entry → Diff Eq): d1 with its
  * own y (y1, or the next one the page's parametric curves leave free), a
- * slope field, and the solution through (x0, y0) when that's given.
+ * slope field, and the solution through (x0, y0) when that's given. One from
+ * a handheld's file may have a colour of its own, as a relation's.
  */
-export type GraphDE = { n: number; y: number; rhs: string; row: Row; x0?: number; y0?: number; hidden?: boolean };
+export type GraphDE = { n: number; y: number; rhs: string; row: Row; x0?: number; y0?: number; hidden?: boolean; colour?: string };
 
 /**
  * A sequence (Graph Entry ▸ Sequence): u1(n) from n and its earlier terms,

@@ -26,7 +26,7 @@
  * `toPage`.
  */
 import { windowNumber, type GraphWindow } from "../graphs/model";
-import type { GraphSequence, GraphsPage, Slider } from "../state/document";
+import { DE_DEFAULTS, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
 import type { SymVar } from "./sym";
 import { TI_E, toTiChars } from "./ti-text";
 
@@ -389,16 +389,16 @@ function sliderXml(s: Slider, index: number): string {
 /**
  * What a page holds that the card can't carry as it is, one entry per object,
  * for the student's message (export.ts's droppedMessage): left out of the file
- * (a differential equation, a slider on a Geometry page …), or written as it
+ * (a sequence, a slider on a Geometry page …), or written as it
  * stands without what makes it follow its parents (a measurement transfer).
  */
-export type UnwrittenKind = "de" | "sequence" | "surface" | "customPlot" | "drawing" | "coords" | "slider" | "transfer" | "pointon" | "dangle" | "cond" | "picture";
+export type UnwrittenKind = "de" | "system" | "sequence" | "surface" | "customPlot" | "drawing" | "coords" | "slider" | "transfer" | "pointon" | "dangle" | "cond" | "picture";
 
 /** What a Graphs page holds that the card can't carry yet, one entry per object. */
 export function graphsUnwritten(p: GraphsPage): UnwrittenKind[] {
   const n = (k: UnwrittenKind, count: number): UnwrittenKind[] => Array<UnwrittenKind>(count).fill(k);
   return [
-    ...n("de", p.des?.length ?? 0),
+    ...n("de", (p.des?.length ?? 0) - systemEquations(p).length),
     ...n("sequence", (p.sequences ?? []).filter((s) => !fitsSequence(s)).length),
     ...n("customPlot", p.customPlots?.length ?? 0),
     ...n("surface", (p.surfaces?.length ?? 0) + (p.psurfaces?.length ?? 0)),
@@ -520,11 +520,147 @@ export function sequenceSym(p: GraphsPage): (SymVar & { name: string })[] {
   });
 }
 
+/** A Diff Eq's colour: its own, or its place after the functions, relations and parametric curves, as the page draws it. */
+const deColour = (p: GraphsPage, d: GraphDE) =>
+  colourOf(d.colour, p.functions.length + (p.relations?.length ?? 0) + (p.parametrics?.length ?? 0) + d.n);
+
+/**
+ * The page's Diff Eqs that go in the handheld's system, in order. It solves a
+ * problem's equations together, so they all start at one x₀ or none has a
+ * start, and there are at most eight; with one start missing it says "Wrong
+ * number of initial conditions" (checked on a real CX II CAS). The first one
+ * shown sets the start.
+ */
+function systemEquations(p: GraphsPage): GraphDE[] {
+  const des = [...(p.des ?? [])].sort((a, b) => a.n - b.n);
+  const x0 = (des.find((d) => !d.hidden) ?? des[0])?.x0;
+  return des.filter((d) => d.x0 === x0).slice(0, 8);
+}
+
+/** y′ as the handheld keeps it. Axiom also takes a plain y for the equation's own y1; the handheld doesn't. */
+const deText = (d: GraphDE) => tiExpression(d.rhs.replace(/(?<![\p{L}\p{N}_.])y(?![\p{L}\p{N}_(.])/gu, `y${d.y}`));
+
+/** What two Graphs pages' Diff Eqs must share to be the one system the handheld keeps for a problem. */
+const systemKey = (p: GraphsPage) => JSON.stringify([systemEquations(p).map((d) => [d.y, deText(d), d.x0, d.y0]), p.deSettings ?? DE_DEFAULTS]);
+
+/**
+ * The Graphs pages whose Diff Eqs can't go in the file: the handheld has one
+ * system a problem, shown by every Graphs page with a Diff Eq (checked on a
+ * real CX II CAS), so it's the first page's, or that of a page kept as the
+ * file had it, and a page with other equations or settings goes without.
+ */
+export function otherSystems(pages: GraphsPage[]): Set<number> {
+  const withDEs = pages.filter((p) => p.des?.length);
+  const first = withDEs.find((p) => p.xml) ?? withDEs[0];
+  return new Set(withDEs.filter((p) => !p.xml && systemKey(p) !== systemKey(first!)).map((p) => p.id));
+}
+
+/**
+ * The page's Diff Eqs: the system (its eight expressions, empty where unused)
+ * and, for each equation, a family of four solution graphs, one for each
+ * initial condition the handheld has room for, each with its label and the
+ * point it starts at. Axiom has one initial condition, so the other three
+ * graphs are empty, as the handheld writes them. stat 73744 on the family has
+ * the handheld work the solution out as it opens the page: without it only the
+ * part before x₀ is drawn, and no slope field (all checked on a real CX II CAS).
+ */
+function deObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
+  const des = systemEquations(p);
+  if (!des.length) return;
+  const prms = ["x", ...des.map((d) => `y${d.y}`)].join(",");
+  const eqs = Array.from({ length: 8 }, (_, i) => {
+    const d = des[i];
+    const text = d ? deText(d) : "";
+    return objs.add("expression", "r_expr", [], [
+      ["expr", text],
+      ["prms", d ? prms : ""],
+      ["xtpe", d ? 1 : 0],
+      ["acol", ggColour("#000000")],
+      ["relv", text],
+      ["lbl", d ? `y${d.y}p` : ""],
+    ]);
+  });
+  const system = objs.add("systexpression", "r_systexpr", eqs, [["lbl", "DE1"]]);
+  des.forEach((d, i) => {
+    const family = objs.add("diffeqfoc", "rdfqfoc", [sys, system], [
+      ["asho", d.hidden ? 0 : 1],
+      ["lbl", `de1_${i + 1}`],
+      ["stat", 73744],
+    ]);
+    // The handheld's own colours for the three spare solutions.
+    [deColour(p, d), ...["#0000ff", "#ff0000", "#000000"].map(ggColour)].forEach((colour, j) => {
+      const start = j === 0 && d.x0 !== undefined && d.y0 !== undefined ? { x: d.x0, y: d.y0 } : null;
+      const graph = objs.add("graphdfq", ["obj_seq", `<gg:i>${j}</gg:i>`], [family], [
+        ["dfqn", "DE1"],
+        ["dsln", j + 1],
+        ["deq1", i + 1],
+        ["deq2", i + 2],
+        ["alco", colour],
+        ["apst", 0],
+        ["apth", 0],
+        ["asho", 1],
+        ["adst", 2],
+        ["ansy", 2],
+        ["adcn", 0],
+      ]);
+      objs.add("label", ["lbl_gdfq", "<gg:t>0</gg:t><gg:dx>0</gg:dx><gg:dy>0</gg:dy>"], [graph], [
+        ["chrs", chrs("1 1 3 0 0 0", j ? "" : `y${d.y}_1`)],
+        ["deta", 1],
+        ["atta", 1],
+        ["atco", colour],
+        ["afon", 0],
+        ["asho", 1],
+      ]);
+      const at = start ? toPage(p.window, start) : { x: 0, y: 0 };
+      const from = `<gg:n>0</gg:n><gg:xic>${ggNum(start?.x ?? 0)}</gg:xic><gg:yic>${ggNum(start?.y ?? 0)}</gg:yic><gg:iniv>*</gg:iniv>`;
+      objs.add("point", ["pton_gdfq_it", from], [graph], [
+        ["x", ggNum(at.x)],
+        ["y", ggNum(at.y)],
+        ["acol", colour],
+        ["adst", 7],
+        ["ansy", 7],
+        ["asho", start ? 1 : 0],
+      ]);
+    });
+  });
+}
+
+/**
+ * The page's Diff Eqs as the problem's variables: de1, the system, and y1p(x,y1),
+ * y1′'s own function. de1's x is how it's solved, by commas: the method (0
+ * Euler, 1 Runge-Kutta), the field (0 none, 1 slope), the axes (0 x and y),
+ * the plot's start, end and step, the field's resolution, Euler's iterations,
+ * Runge-Kutta's error tolerance, 0; how many equations and their y's; how many
+ * initial conditions and each one's x₀ and y₀s; 1, which equations are plotted
+ * (−1 with a bit cleared for each that isn't), and what's on the axes (all
+ * checked on a real CX II CAS). The solutions' own lists (de1.x_01 …) are left
+ * out: the handheld works them out again.
+ */
+export function deSym(p: GraphsPage): (SymVar & { name: string })[] {
+  const des = systemEquations(p);
+  if (!des.length) return [];
+  const s = p.deSettings ?? DE_DEFAULTS;
+  const names = des.map((d) => `y${d.y}`);
+  const start = des[0]!.x0 === undefined ? [0] : [1, ggNum(des[0]!.x0), ...des.map((d) => ggNum(d.y0!))];
+  const first = Math.max(0, des.findIndex((d) => !d.hidden));
+  const plotted = -1 - des.reduce((bits, d, i) => bits + (d.hidden ? 2 ** i : 0), 0);
+  const x = [
+    ...[s.method === "Euler" ? 0 : 1, s.field === "Slope" ? 1 : 0, 0],
+    ...[ggNum(s.start), ggNum(s.end), ggNum(s.step), s.resolution, s.iterations, 0.001, 0],
+    ...[des.length, `"${names.join(",")}"`, ...start],
+    ...[1, ggNum(plotted), 4, 1, '""', `"${names[first]}"${first + 1}`, first + 2, ""],
+  ].join(",");
+  return [
+    { t: 5, f: 0x100000, name: "de1", value: '"DIFEQ"', x },
+    ...des.map((d) => ({ t: 6, name: `y${d.y}p`, params: ["x", ...names].join(","), value: deText(d) })),
+  ];
+}
+
 /**
  * A Graphs page as a TI.GeoGrapher card: the window, axes and grid; the
  * functions (f1 …), relations (rel1 …), parametric (x1, y1 …) and polar (r1 …)
  * curves and scatter plots (s1 …), shown or hidden, each in its colour; free
- * points; texts; sequences (sequenceObjects); and sliders. Differential equations, 3D graphs
+ * points; texts; Diff Eqs (deObjects); sequences (sequenceObjects); and sliders. 3D graphs
  * and constructions other than free points aren't written yet (graphsUnwritten).
  */
 export function graphsCard(p: GraphsPage): string {
@@ -656,6 +792,7 @@ export function graphsCard(p: GraphsPage): string {
     ]);
   }
 
+  deObjects(objs, sys, p);
   sequenceObjects(objs, sys, p);
 
   for (const o of p.geo?.objects ?? []) {
@@ -690,7 +827,7 @@ export function graphsCard(p: GraphsPage): string {
 /**
  * The page's curves and sliders as the problem's variables (TI's <sym> entries), as
  * the handheld keeps them: functions (t 6) f1(x), rel1(x,y), x1(t) and y1(t), r1(θ),
- * each slider's variable (t 3) at its value, and sequences (sequenceSym).
+ * each slider's variable (t 3) at its value, Diff Eqs (deSym) and sequences (sequenceSym).
  */
 export function graphsSym(p: GraphsPage): (SymVar & { name: string })[] {
   const out: (SymVar & { name: string })[] = [];
@@ -708,6 +845,6 @@ export function graphsSym(p: GraphsPage): (SymVar & { name: string })[] {
     else out.push({ t: 6, name: `x${c.n}`, params: "t", value: tiExpression(c.x), c: k }, { t: 6, name: `y${c.n}`, params: "t", value: tiExpression(c.y), c: k });
   }
   for (const s of p.sliders ?? []) out.push({ t: 3, name: s.name, value: ggNum(s.value) });
-  out.push(...sequenceSym(p));
+  out.push(...deSym(p), ...sequenceSym(p));
   return out;
 }

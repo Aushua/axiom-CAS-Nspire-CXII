@@ -1791,7 +1791,8 @@ export function CasApp() {
         offerSliders([texts[0]!], ["x", `y${y}`], p);
         setGraphs((g) => {
           const rest = (g.des ?? []).filter((d) => d.n !== n);
-          const de = { n, y, rhs: texts[0]!, row: rowOf(texts[0]!), ...(x0 !== undefined ? { x0, y0 } : {}) };
+          const colour = (g.des ?? []).find((d) => d.n === n)?.colour;
+          const de = { n, y, rhs: texts[0]!, row: rowOf(texts[0]!), ...(x0 !== undefined ? { x0, y0 } : {}), ...(colour ? { colour } : {}) };
           return { ...g, des: [...rest, de].sort((a, b) => a.n - b.n) };
         });
       } else {

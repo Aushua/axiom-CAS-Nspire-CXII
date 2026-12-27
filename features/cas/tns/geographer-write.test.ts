@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Graphs card writer, read back with the card reader: Axiom-made pages only (no TI document's content).
 import { describe, expect, it } from "vitest";
-import { newPage, type GraphSequence, type GraphsPage } from "../state/document";
+import { newPage, type GraphDE, type GraphSequence, type GraphsPage } from "../state/document";
 import { readGeoGrapher, readSliders, type RawObj } from "./geographer";
-import { familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, tiExpression, unchain } from "./geographer-write";
+import { deSym, familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, otherSystems, tiExpression, unchain } from "./geographer-write";
 
 type Node = { name: string; kids: Node[]; text: string };
 
@@ -248,6 +248,69 @@ describe("sequences", () => {
     const raw = rawObjects(graphsCard(page)).map((o) => (o.fields["graphseq_e.iniv"] === "5\uF000+0" ? { ...o, fields: { ...o.fields, "graphseq_e.iniv": "1.*undef" } } : o));
     const g = readGeoGrapher(raw);
     expect([g.lost, g.sequences.map((s) => s.n)]).toEqual([1, [2, 3, 4]]);
+  });
+});
+
+describe("differential equations", () => {
+  const de = (n: number, rhs: string, more: Partial<GraphDE> = {}): GraphDE => ({ n, y: n, rhs, row: [], ...more });
+  const page = graphs({
+    functions: [fn(1, "x")],
+    deSettings: { method: "Runge-Kutta", iterations: 4, field: "None", start: -6, end: 8, step: 0.2, resolution: 20 },
+    des: [de(1, "0.2*y1*(5-y1)", { x0: -1, y0: 1 }), de(2, "ℯ^(x)-y3/2", { y: 3, x0: -1, y0: -2.5, hidden: true, colour: "Orange" })],
+  });
+  /** The card's objects and the system from the problem's variables, as import.ts hands them to the reader. */
+  const withSystem = (p: GraphsPage, x = deSym(p)[0]?.x ?? "") => [
+    ...rawObjects(graphsCard(p)),
+    { type: "system", fields: { x, ...Object.fromEntries(deSym(p).slice(1).map((v) => [v.name, v.value.replace(/\uF03F/g, "ℯ")])) } },
+  ];
+
+  it("writes the system with its settings, starts and colours, and reads it back the same", () => {
+    const raw = withSystem(page);
+    const g = readGeoGrapher(raw);
+    expect([g.lost, g.app, g.objects]).toEqual([0, "graphs", []]);
+    expect(g.des).toEqual(page.des!.map(({ row: _row, ...d }) => d));
+    expect(g.deSettings).toEqual(page.deSettings);
+    // The system is the page's eight expressions; each equation's solutions are worked out as the page opens (stat).
+    const system = raw.find((o) => o.fields.lbl === "DE1")!;
+    expect(system.fields.par!.split(" ").slice(0, 3).map((id) => raw.find((o) => o.fields.id === id)?.fields.lbl)).toEqual(["y1p", "y3p", ""]);
+    expect(raw.filter((o) => o.type === "diffeqfoc").map((o) => [o.fields.lbl, o.fields.asho, o.fields.stat])).toEqual([["de1_1", "1", "73744"], ["de1_2", "0", "73744"]]);
+    expect(raw.filter((o) => o.type === "graphdfq")).toHaveLength(8);
+  });
+
+  it("is the problem's variables de1 and y1p", () => {
+    expect(deSym(page)).toEqual([
+      { t: 5, f: 0x100000, name: "de1", value: '"DIFEQ"', x: '1,0,0,−6,8,0.2,20,4,0.001,0,2,"y1,y3",1,−1,1,−2.5,1,−3,4,1,"","y1"1,2,' },
+      { t: 6, name: "y1p", params: "x,y1,y3", value: "0.2*y1*(5-y1)" },
+      { t: 6, name: "y3p", params: "x,y1,y3", value: "\uF03F^(x)-y3/2" },
+    ]);
+    // No initial condition, and a plain y, which only Axiom takes for the equation's own.
+    expect(deSym(graphs({ des: [de(1, "y/x")] })).map((v) => v.x ?? v.value)).toEqual(['0,1,0,−10,10,0.1,14,1,0.001,0,1,"y1",0,1,−1,4,1,"","y1"1,2,', "y1/x"]);
+  });
+
+  it("leaves out an equation that doesn't start where the first one shown does, and a second page's other system", () => {
+    const mixed = graphs({ des: [de(1, "x", { hidden: true }), de(2, "y2", { x0: 0, y0: 1 }), de(3, "y3", { x0: 2, y0: 1 }), de(4, "-x", { x0: 0, y0: 2 })] });
+    expect(graphsUnwritten(mixed)).toEqual(["de", "de"]);
+    expect(deSym(mixed).map((v) => v.name)).toEqual(["de1", "y2p", "y4p"]);
+    const a = { ...page, id: 1 };
+    const pages = [{ ...graphs({}), id: 9 }, a, { ...a, id: 2, window: { ...a.window, xmax: 3 } }, { ...a, id: 3, deSettings: undefined }, { ...mixed, id: 4 }];
+    expect([...otherSystems(pages)]).toEqual([3, 4]);
+    // A page kept as the file had it has the file's own system, wherever it is.
+    expect([...otherSystems([...pages.slice(1), { ...mixed, id: 5, xml: "<card/>" }])]).toEqual([1, 2, 3]);
+  });
+
+  it("counts what it can't show of a handheld's system", () => {
+    const two = graphs({ des: [de(1, "y2", { x0: 0, y0: 2 }), de(2, "-y1", { x0: 0, y0: 0 })] });
+    // A direction field on y1 and y2 for axes, and a second initial condition; each equation uses the other's y.
+    const g = readGeoGrapher(withSystem(two, '0,2,1,−10,10,0.1,14,1,0,0,2,"y1,y2",2,0,2,0,1,3,4,1,−3,1,1,"y1","y2"1,2,'));
+    expect(g.lost).toBe(4);
+    expect(g.des.map((d) => [d.rhs, d.x0, d.y0])).toEqual([["y2", 0, 2], ["-y1", 0, 0]]);
+    expect(g.deSettings?.field).toBe("None");
+    // A y named by the student gets a number.
+    const raw = withSystem(graphs({ des: [de(1, "p*y1")] }), '0,1,0,−10,10,0.1,14,1,0.001,0,1,"p",0,1,−1,4,1,"","p"1,2,').map((o) => (o.type === "system" ? { ...o, fields: { x: o.fields.x!, pp: "p*(1-p)" } } : o));
+    expect(readGeoGrapher(raw).des).toMatchObject([{ n: 1, y: 1, rhs: "y1*(1-y1)" }]);
+    // No system in the problem's variables: nothing to draw, and it's counted.
+    const none = readGeoGrapher(rawObjects(graphsCard(page)));
+    expect([none.lost, none.des]).toEqual([1, []]);
   });
 });
 

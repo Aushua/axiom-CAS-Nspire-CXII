@@ -17,7 +17,7 @@
  */
 import { meet, paramAt, resolve, nextLabel, nextId, type GeoAttrs, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { autoScale, windowInput, type GraphWindow } from "../graphs/model";
-import type { GraphFunction, GraphSequence, RelationOp, Slider } from "../state/document";
+import { DE_DEFAULTS, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
 import { textWidth } from "./geographer-write";
 
@@ -40,6 +40,9 @@ export type GeoGrapherPage = {
   scatters: { n: number; x: string; y: string; hidden?: boolean }[];
   /** Sequences (u1 …): the term, the initial terms as typed and their values, and the n range and step. */
   sequences: Omit<GraphSequence, "row" | "depth">[];
+  /** Differential equations (d1 …), and their settings where they aren't Axiom's own defaults. */
+  des: Omit<GraphDE, "row">[];
+  deSettings?: DESettings;
   /** A shown grid drawn as lines rather than dots. */
   gridLines: boolean;
   /** View ▸ Hide Axes End Values (the axes system's aalh 1). */
@@ -210,7 +213,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
       case "point": {
         if (ctor === "oaxes") break;
         // A sequence's initial term, drawn as a point to drag: the sequence has it.
-        if (ctor === "pton_gseq_it") break;
+        // So is where a differential equation's solution starts.
+        if (ctor === "pton_gseq_it" || ctor === "pton_gdfq_it") break;
         // A point where a line and a circle didn't meet when the file was saved is kept at (0, 0).
         const pos = ctor === "obj_seq" && o.fields.x === "0" && o.fields.y === "0" ? null : at(o);
         const name = pointName(o.fields.lbl);
@@ -493,8 +497,11 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
         else lose(o);
         break;
       }
+      case "graphdfq":
+        // One of a differential equation's solutions: the system has them all (readSystem).
+        break;
       default:
-        // Graphs Axiom doesn't read yet (differential equations …) are counted, so the student is told.
+        // Graphs Axiom doesn't read yet are counted, so the student is told.
         if (o.type.startsWith("graph")) lose(o);
         // Axes, ticks, labels, the 3D view, expressions behind graphs, arcs marking angles: the view, not the construction.
         break;
@@ -723,6 +730,9 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
   const axes = app === "geometry" && fig.mode !== undefined ? fig.mode === "0" : axisShown;
   // A relation or curve keeps its colour only when it isn't the one Axiom would give it in its
   // place (after the functions, the relations …), so the page keeps Axiom's own palette otherwise.
+  const system = readSystem(raw);
+  if (system) lost += system.lost;
+  const des = system?.des ?? [];
   const nF = functions.length;
   const nP = parametrics.filter((c) => !c.polar).length;
   const own = (hex: string | undefined, place: number) => (hex && hex !== AUTO_TI[(place - 1) % AUTO_TI.length] ? (TI_NAMED[hex] ?? hex) : undefined);
@@ -736,8 +746,13 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
     if (k) c.colour = k;
     else delete c.colour;
   }
+  for (const d of des) {
+    const k = own(d.colour, nF + relations.length + parametrics.length + d.n);
+    if (k) d.colour = k;
+    else delete d.colour;
+  }
   for (const s of sequences) {
-    const k = own(s.colour, nF + relations.length + parametrics.length + s.n);
+    const k = own(s.colour, nF + relations.length + parametrics.length + des.length + s.n);
     if (k) s.colour = k;
     else delete s.colour;
   }
@@ -755,7 +770,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
       view = { x: view.x * k, y: view.y * k, w: view.w * k };
     }
   }
-  return { app, window, axes, grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, texts, view, lost };
+  return { app, window, axes, grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, des, ...(system?.settings ? { deSettings: system.settings } : {}), texts, view, lost };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */
@@ -885,6 +900,64 @@ function readSequence(o: RawObj, e: RawObj | undefined, next: number): GeoGraphe
     ...(o.fields.adct === "1" ? { joined: true } : {}),
     ...(Number.isInteger(dots) && dots > 0 ? { dots } : {}),
   };
+}
+
+/**
+ * The differential equations a card shows: the problem's one system, from its
+ * de1 (geographer-write.ts's deSym says what x holds) and each y1p, which the
+ * import hands over as a "system" object, and which are shown and in what
+ * colour, from the card. An equation whose name isn't y and a number gets the
+ * next one free. lost counts what Axiom can't show of it: the initial
+ * conditions after the first, a direction field or axes of the student's own
+ * choosing, and an equation that uses another's y. Null when the card has no
+ * system, or it can't be read.
+ */
+function readSystem(raw: RawObj[]): { des: GeoGrapherPage["des"]; settings?: DESettings; lost: number } | null {
+  if (!raw.some((o) => o.type === "diffeqfoc")) return null;
+  const vars = raw.find((o) => o.type === "system")?.fields ?? {};
+  const x = (vars.x ?? "").match(/"[^"]*"|[^,"]+/g) ?? [];
+  const [method, field, axes, start, end, step, resolution, iterations] = x.slice(0, 8).map(num) as [number, number, number, number, number, number, number, number];
+  const names = (x[11] ?? "").replace(/"/g, "").split(",").map((t) => t.trim()).filter(Boolean);
+  const [count, starts] = [names.length, num(x[12])];
+  if (!count || num(x[10]) !== count || ![start, end, step, resolution, starts].every(Number.isFinite) || !(step > 0)) return { des: [], lost: 1 };
+  // y0 is absent for all of them together: the handheld takes an initial condition for every equation or for none.
+  const from = starts > 0 ? x.slice(13, 14 + count).map(num) : [];
+  const taken = new Set(names.flatMap((t) => /^y(\d+)$/.exec(t)?.[1] ?? []).map(Number));
+  let lost = Math.max(0, starts - 1) + (field === 2 || axes === 1 ? 1 : 0);
+  const des = names.map((name, i) => {
+    let y = Number(/^y(\d+)$/.exec(name)?.[1] ?? 0);
+    let rhs = vars[`${name}p`] ?? "";
+    const uses = (t: string) => new RegExp(`(?<![\\p{L}\\p{N}_.])${t}(?![\\p{L}\\p{N}_(.])`, "gu");
+    if (names.some((other) => other !== name && uses(other).test(rhs))) lost++;
+    if (!y) {
+      for (y = 1; taken.has(y); y++);
+      taken.add(y);
+      rhs = rhs.replace(uses(name), `y${y}`);
+    }
+    // Its family of solutions is on the card only while it's plotted.
+    const family = raw.find((o) => o.type === "diffeqfoc" && o.fields.lbl === `de1_${i + 1}`);
+    const graph = family && raw.find((o) => o.type === "graphdfq" && (o.fields.par ?? "").trim() === family.fields.id && o.fields["obj_seq.i"] === "0");
+    const colour = curveHex(graph?.fields.alco);
+    return {
+      n: i + 1,
+      y,
+      rhs: minus(rhs),
+      ...(from.every(Number.isFinite) && from.length ? { x0: from[0]!, y0: from[i + 1]! } : {}),
+      ...(family && family.fields.asho !== "0" ? {} : { hidden: true }),
+      ...(colour ? { colour } : {}),
+    };
+  });
+  const settings: DESettings = {
+    method: method === 1 ? "Runge-Kutta" : "Euler",
+    iterations: iterations >= 1 ? Math.round(iterations) : 1,
+    field: field === 1 ? "Slope" : "None",
+    start,
+    end,
+    step,
+    resolution: Math.round(resolution),
+  };
+  const usual = (Object.keys(settings) as (keyof DESettings)[]).every((k) => settings[k] === DE_DEFAULTS[k]);
+  return { des, ...(usual ? {} : { settings }), lost };
 }
 
 /** The Transformation tools' images, by how TI says each was made (the original is always the first parent). */

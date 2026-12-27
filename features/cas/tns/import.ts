@@ -540,6 +540,9 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   // The card's own settings beside its objects (the view's corner vpx/vpy, its scale, mode), as one more object.
   const fig = objs?.parentElement;
   if (fig) raw.push({ type: "fig", fields: Object.fromEntries(Array.from(fig.children).filter((k) => !k.children.length).map((k) => [k.localName, k.textContent?.trim() ?? ""])) });
+  // The problem's system of differential equations, which the card only names: de1, and each y1p, as one more object.
+  const de = sym.get("de1");
+  if (de?.x) raw.push({ type: "system", fields: { x: de.x, ...Object.fromEntries([...sym].filter(([name, e]) => name.endsWith("p") && e.t === "6").map(([name, e]) => [name, e.v])) } });
   const g = readGeoGrapher(raw);
   lost.n += g.lost;
   const xml = cardXml(c);
@@ -593,6 +596,8 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       }
       return { ...s, rhs, row: mathRow(rhs), init: fromTiMath(s.init), depth };
     });
+  if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));
+  if (g.deSettings) page.deSettings = g.deSettings;
   // Sliders are widgets of their own inside the Graphs card.
   const sliders = readSliders(
     kids(w, "wdgt")
@@ -611,13 +616,16 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   if (g.hideEndValues) page.hideEndValues = true;
   if (g.objects.length) page.geo = { objects: g.objects };
   if (g.texts.length) page.texts = g.texts;
-  if (!g.axes && !g.functions.length && !g.sequences.length && !page.functions.length) page.view = "plane";
+  if (!g.axes && !g.functions.length && !g.sequences.length && !g.des.length && !page.functions.length) page.view = "plane";
   if (xml) page.xml = xml;
   return page;
 }
 
-/** One of the problem's variables as TI keeps it (sym.ts has the types): t its type, f its flags, p a function's or program's parameters, v its value. */
-export type SymEntry = { t: string; f?: string; p?: string; v: string };
+/** One of the problem's variables as TI keeps it (sym.ts has the types): t its type, f its flags, p a function's or program's parameters, v its value, x how a sequence or a system of differential equations is worked out. */
+export type SymEntry = { t: string; f?: string; p?: string; v: string; x?: string };
+
+/** Whether a variable's flags mark it as the problem's system of differential equations (de1): the page that shows it reads it, and it's no variable to work with. */
+const isSystem = (f: string | null | undefined) => f === "1048576";
 
 /**
  * The problem's variables as statements to evaluate. Numbers, expressions,
@@ -629,7 +637,7 @@ export function statements(sym: Map<string, SymEntry>): { run: string[]; skipped
   const run: string[] = [];
   let skipped = 0;
   for (const [name, e] of sym) {
-    if (name.includes(".")) continue;
+    if (name.includes(".") || isSystem(e.f)) continue;
     const lib = e.t === "6" || e.t === "7" ? symAccess(e.f) : "";
     const access = lib ? `${lib} ` : "";
     // Functions and programs written as blocks (Func … EndFunc, Prgm … EndPrgm) come across as their Define.
@@ -714,7 +722,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
     if (symEl)
       for (const e of kids(symEl, "e")) {
         const name = text(e, "n");
-        if (name) sym.set(name, { t: e.getAttribute("t") ?? "", f: e.getAttribute("f") ?? undefined, p: first(e, "p")?.textContent ?? undefined, v: fromTiChars(text(e, "v")).replace(/\r/g, "\n") });
+        if (name) sym.set(name, { t: e.getAttribute("t") ?? "", f: e.getAttribute("f") ?? undefined, p: first(e, "p")?.textContent ?? undefined, v: fromTiChars(text(e, "v")).replace(/\r/g, "\n"), x: first(e, "x")?.textContent ?? undefined });
       }
     const st = statements(sym);
     skipped += st.skipped;
@@ -724,10 +732,10 @@ export function importTns(contents: TnsContents, title: string): Imported {
     const name = root.getAttribute("pbname")?.trim();
     if (name) problemNames[String(n)] = name;
     // What no page reads is kept to be written back: variables with a dotted name (stat.results,
-    // a data set's run1.temperature) and anything the problem holds besides its variables and
+    // a data set's run1.temperature), a system of differential equations (de1), and anything the problem holds besides its variables and
     // pages (a Vernier DataQuest page's <controller>: without it TI won't open the file).
     const xmlOf = (el: Element) => new XMLSerializer().serializeToString(el).replaceAll(' xmlns="urn:TI.Problem"', "");
-    const keptSym = symEl ? kids(symEl, "e").filter((e) => text(e, "n").includes(".")).map(xmlOf).join("") : "";
+    const keptSym = symEl ? kids(symEl, "e").filter((e) => text(e, "n").includes(".") || isSystem(e.getAttribute("f"))).map(xmlOf).join("") : "";
     const extra = Array.from(root.children).filter((k) => k.localName !== "sym" && k.localName !== "card").map(xmlOf).join("");
     // Each other variable's flags and colour, where TI set them: a library's LibPriv strings and
     // matrices keep their access, a graphed function its colour (the statements carry neither).
@@ -735,7 +743,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
     if (symEl)
       for (const e of kids(symEl, "e")) {
         const at: [number, number] = [Number(e.getAttribute("f")) || 0, Number(e.getAttribute("c")) || 0];
-        if (text(e, "n") && !text(e, "n").includes(".") && (at[0] || at[1])) attrs[text(e, "n")] = at;
+        if (text(e, "n") && !text(e, "n").includes(".") && !isSystem(e.getAttribute("f")) && (at[0] || at[1])) attrs[text(e, "n")] = at;
       }
     const hasAttrs = Object.keys(attrs).length > 0;
     // The arbitrary constants the variables hold in TI's own characters (a library's deSolve results), to write back the same.
