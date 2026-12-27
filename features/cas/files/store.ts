@@ -9,7 +9,7 @@ import { createStore, del, delMany, entries, get, set, setMany } from "idb-keyva
 import { strToU8, zipSync } from "fflate";
 import type { Saved } from "../state/persist";
 import { PTT } from "../state/ptt";
-import { axiomFile, axiomMember } from "./share";
+import { backupItems, zipMembers } from "./backup-plan";
 
 export const ROOT = "My Documents";
 
@@ -18,6 +18,8 @@ export type FileRecord = {
   type: "folder" | "file";
   size: number;
   modified: number;
+  /** When this document first had the path, kept as it's saved again: a backup tells it from an older one of the same name (backup-plan.ts). */
+  made?: number;
   doc?: Saved;
   bytes?: Uint8Array;
   /** The document was changed after upload, so `bytes` no longer matches it. */
@@ -81,6 +83,14 @@ export const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/"));
 export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 export const join = (folder: string, name: string) => `${folder}/${name}`;
 
+const listeners = new Set<() => void>();
+/** Told after documents are added, saved or renamed in this tab. */
+export function onChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+const changed = () => listeners.forEach((fn) => fn());
+
 let persisted = false;
 /** Ask once that the browser keep these files when it's short of space. */
 function persist() {
@@ -113,7 +123,9 @@ export async function mkdir(path: string): Promise<void> {
 export async function put(rec: FileRecord): Promise<void> {
   persist();
   await mkdir(parentOf(rec.path));
-  await set(rec.path, rec, store);
+  const made = rec.made ?? ((await getFile(rec.path)) ?? { made: Date.now() }).made;
+  await set(rec.path, made === undefined ? rec : { ...rec, made }, store);
+  changed();
 }
 
 /** A file's size as it would download: the original bytes, or the saved document's JSON. */
@@ -144,6 +156,7 @@ export async function patch(path: string, fields: Partial<Pick<FileRecord, "hand
 export async function savedToDisk(path: string, bytes: Uint8Array): Promise<void> {
   const old = await getFile(path);
   if (old) await set(path, { ...old, bytes, edited: false, size: bytes.length }, store);
+  changed();
 }
 
 /** Cache the imported form of an uploaded document without marking it edited. */
@@ -163,6 +176,7 @@ export async function rename(from: string, to: string): Promise<void> {
   const moved = (await all()).filter((r) => r.path === from || r.path.startsWith(`${from}/`));
   await setMany(moved.map((r) => [to + r.path.slice(from.length), { ...r, path: to + r.path.slice(from.length), modified: Date.now() }]), store);
   await delMany(moved.map((r) => r.path), store);
+  changed();
 }
 
 /** A name in the folder not yet taken: "Untitled", "Untitled 2" … (keeping the extension). */
@@ -210,16 +224,5 @@ export async function exportAll(toTns: (r: FileRecord) => Uint8Array | null): Pr
  * or not. Dropped back onto Axiom, the zip restores them (files/upload.ts).
  */
 export async function backupAll(extra: Record<string, Saved>, open?: { path: string; saved: Saved }): Promise<Uint8Array> {
-  const files: Record<string, Uint8Array> = {};
-  for (const r of await all()) {
-    if (r.type !== "file") continue;
-    const rel = r.path.slice(ROOT.length + 1);
-    const doc = open?.path === r.path ? open.saved : r.doc;
-    if (r.bytes && !r.edited && open?.path !== r.path) files[rel] = r.bytes;
-    else if (doc) files[axiomMember(rel)] = strToU8(axiomFile(doc));
-    else if (r.bytes) files[rel] = r.bytes;
-  }
-  // A saved document can share an extra's name ("Scratchpad"); neither is dropped.
-  for (const [name, saved] of Object.entries(extra)) files[name in files ? name.replace(/(\.axiom)$/, " (2)$1") : name] = strToU8(axiomFile(saved));
-  return zipSync(files);
+  return zipSync(zipMembers(backupItems(await all(), extra, open)));
 }

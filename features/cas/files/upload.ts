@@ -16,7 +16,11 @@ export function zipPaths(names: string[]): Map<string, string> {
   return new Map(keep.map((n) => [n, n.slice(strip)]));
 }
 
-/** Add uploaded files to a folder; a .zip is unpacked. Returns how many files were added. */
+/**
+ * Add uploaded files to a folder; a .zip is unpacked. Returns how many files were added.
+ * One that takes the place of a document here is a new document (`made`), so a
+ * folder backup keeps the old one's copy.
+ */
 export async function addFiles(folder: string, files: File[]): Promise<number> {
   let added = 0;
   for (const f of files) {
@@ -24,11 +28,11 @@ export async function addFiles(folder: string, files: File[]): Promise<number> {
     if (f.name.toLowerCase().endsWith(".zip")) {
       const zip = unzipSync(bytes);
       for (const [member, rel] of zipPaths(Object.keys(zip))) {
-        await put(record(join(folder, rel), zip[member]!));
+        await put({ ...record(join(folder, rel), zip[member]!), made: Date.now() });
         added++;
       }
     } else {
-      await put(record(join(folder, f.name), bytes));
+      await put({ ...record(join(folder, f.name), bytes), made: Date.now() });
       added++;
     }
   }

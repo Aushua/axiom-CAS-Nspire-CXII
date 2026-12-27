@@ -123,6 +123,7 @@ import { addFiles, record } from "./files/upload";
 import { classify, decodeTns } from "./tns/decode";
 import { addLoss, droppedMessage, exportTns, leftOut, type ExportLoss } from "./tns/export";
 import { writeToDisk } from "./files/disk";
+import { canBackUpToFolder, forgetFolder, scratchpadKept } from "./files/backup";
 import { isShareFragment, readShareFragment, AXIOM_EXT, axiomFile, shareFragment } from "./files/share";
 import { ShareMenu } from "./screen/share-menu";
 import { AddonIcons, ChromeButton, Island, KeysButton, LAYOUT_SPRING, MoreMenu, PaperTabs, PhoneTabs, PictureButtons, ScreenStrip, SettingsButton, SplitPane, slotEnter, slotKind } from "./screen/layouts";
@@ -169,6 +170,7 @@ import { PttPill } from "./screen/ptt-pill";
 import { placeImage, shrinkImage } from "./data/image";
 import { HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
+import { useBackup } from "./screen/backup-settings";
 import { ProfilesMenu } from "./screen/profiles-menu";
 import { ChangelogPanel } from "./screen/changelog-panel";
 import { bugReportUrl, Footer } from "./screen/footer";
@@ -731,11 +733,24 @@ export function CasApp() {
     const scratch = c.isScratch ? snapshot() : load();
     return files.backupAll(scratch ? { "Scratchpad.axiom": scratch } : {}, !c.isScratch && c.dirty && c.openPath ? { path: c.openPath, saved: snapshot() } : undefined);
   }, [snapshot]);
+  const downloadBackup = useCallback(
+    () =>
+      void backupAll()
+        .then((zip) => {
+          download(new Blob([zip as BlobPart], { type: "application/zip" }), `Axiom backup ${new Date().toLocaleDateString("en-CA")}.zip`);
+          // A test's own files aren't the student's documents.
+          if (!PTT) setPref("backedUp", Date.now());
+          toast.success("Backup downloaded");
+        })
+        .catch((err: unknown) => toast.error(`Couldn't make the backup: ${(err as Error).message}`)),
+    [backupAll],
+  );
   const writeNow = useCallback(async () => {
     const c = current.current;
     if (c.isScratch) {
       // Told once a session: the Scratchpad keeps working, it just isn't kept.
-      if (!save(snapshot()) && !scratchWarned.current) {
+      if (save(snapshot())) scratchpadKept();
+      else if (!scratchWarned.current) {
         scratchWarned.current = true;
         toast.error("The Scratchpad couldn't be saved: browser storage is full");
       }
@@ -3753,7 +3768,7 @@ export function CasApp() {
           title: "Restore Factory Defaults",
           lines: ["Every document in My Documents, the Scratchpad and all settings will be deleted from this browser.", "", "This can't be undone."],
           ok: () => {
-            void files.clearAll().then(() => {
+            void Promise.all([files.clearAll(), forgetFolder().catch(() => undefined)]).then(() => {
               clearPrefs();
               window.location.reload();
             });
@@ -3813,10 +3828,7 @@ export function CasApp() {
             })
             .catch((err: unknown) => toast.error(`Couldn't export: ${(err as Error).message}`));
         }
-        else if (action.id === "browseBackup")
-          void backupAll()
-            .then((zip) => download(new Blob([zip as BlobPart], { type: "application/zip" }), `Axiom backup ${new Date().toLocaleDateString("en-CA")}.zip`))
-            .catch((err: unknown) => toast.error(`Couldn't make the backup: ${(err as Error).message}`));
+        else if (action.id === "browseBackup") downloadBackup();
         else if (action.id === "browseSendHandheld") {
           if (!r || r.folder || r.path === UNSAVED) return;
           const h = connectedHandheld();
@@ -4479,7 +4491,7 @@ export function CasApp() {
           });
       } else graphAction(action.id);
     },
-    [prepWizard, addPage, graphAction, pageKey, setCalc, mathAction, mathGraph, settings, doc, setup, rows, browse, page, newDoc, writeNow, refreshFiles, showStatus, openFile, downloadFile, tnsOf, setLists, recalcLists, runPython, updatePage, startNew, closeDocument, saveDocument, isScratch, refreshLibraries, backupAll], // eslint-disable-line react-hooks/exhaustive-deps
+    [prepWizard, addPage, graphAction, pageKey, setCalc, mathAction, mathGraph, settings, doc, setup, rows, browse, page, newDoc, writeNow, refreshFiles, showStatus, openFile, downloadFile, tnsOf, setLists, recalcLists, runPython, updatePage, startNew, closeDocument, saveDocument, isScratch, refreshLibraries, downloadBackup], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   function askDelete(target: string | string[]) {
@@ -6267,6 +6279,13 @@ export function CasApp() {
   /** The connected handheld's documents (link/handheld-panel.tsx). */
   const [handheldOpen, setHandheldOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /** Settings opened at Backup, from a notice or the command palette. */
+  const [atBackup, setAtBackup] = useState(false);
+  const showBackup = useCallback(() => {
+    setAtBackup(true);
+    setSettingsOpen(true);
+  }, []);
+  useBackup({ onShow: showBackup, onDownload: downloadBackup });
   /** What's new: the release to open on, or null while it's closed (screen/changelog-panel.tsx). */
   const [changelog, setChangelog] = useState<{ at: string; single: boolean } | null>(null);
   const announced = useRef(false);
@@ -6463,15 +6482,18 @@ export function CasApp() {
           group: "Axiom",
           description: "Every document in My Documents, as a zip",
           keywords: ["backup", "zip", "everything"],
-          onSelect: () =>
-            void backupAll()
-              .then((zip) => {
-                download(new Blob([zip as BlobPart], { type: "application/zip" }), `Axiom backup ${new Date().toLocaleDateString("en-CA")}.zip`);
-                toast.success("Backup downloaded");
-              })
-              .catch((err: unknown) => toast.error(`Couldn't make the backup: ${(err as Error).message}`)),
+          onSelect: downloadBackup,
         },
       );
+    if (canBackUpToFolder())
+      items.push({
+        id: "axiom:backup-folder",
+        label: "Back up to a folder",
+        group: "Axiom",
+        description: "A copy of My Documents on this computer, kept up to date",
+        keywords: ["backup", "folder", "automatic"],
+        onSelect: showBackup,
+      });
     items.push(
       {
         id: "axiom:whatsnew",
@@ -6540,7 +6562,7 @@ export function CasApp() {
       );
     });
     return items;
-  }, [runAction, theme, setup, pickTheme, applySetup, install, addons, addonCommands, openAddon, say, snapshot, backupAll, doc]);
+  }, [runAction, theme, setup, pickTheme, applySetup, install, addons, addonCommands, openAddon, say, snapshot, downloadBackup, showBackup, doc]);
   /**
    * Every app's menu, built from a page of that kind (the current page's own
    * state where it is): Manage lists every command, whichever page is open.
@@ -8102,7 +8124,20 @@ export function CasApp() {
         if (on) go?.();
       }}
     />
-    <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} extraShortcuts={settingsOpen ? ext.shortcuts() : []} theme={theme} onPickTheme={pickTheme} />
+    <SettingsPanel
+      open={settingsOpen}
+      onOpenChange={(o) => {
+        setSettingsOpen(o);
+        if (!o) setAtBackup(false);
+      }}
+      onDownloadBackup={downloadBackup}
+      atBackup={atBackup}
+      setup={setup}
+      onChange={applySetup}
+      extraShortcuts={settingsOpen ? ext.shortcuts() : []}
+      theme={theme}
+      onPickTheme={pickTheme}
+    />
     <ChangelogPanel
       open={changelog !== null}
       onOpenChange={(o) => !o && setChangelog(null)}
