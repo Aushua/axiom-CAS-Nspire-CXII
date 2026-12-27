@@ -79,14 +79,14 @@ import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { graph3dDone, graph3dView, graph3dWizard, turn3d } from "./graphs/view3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { seqDefinition } from "./graphs/sequence";
-import { autoScale, fitLastX, fitWindow, fnName, isPar, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
+import { autoScale, fitLastX, fitWindow, fnName, isPar, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
 import { isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
 import { giacName, RENAME_IN, translate } from "./engine/translate";
-import { DE_DEFAULTS, type RelationOp, type Slider } from "./state/document";
+import { DE_DEFAULTS, graphMeasures, type RelationOp, type Slider } from "./state/document";
 import { CARET, emptyEdit, insertText, selectBetween, selectedNodes, selection, selectionText, setRow } from "./math/editor";
 import { fromPaste as pasted, rowToLatex, rowToMathML } from "./math/latex";
 import { DefinedNames } from "./math/render";
@@ -843,10 +843,10 @@ export function CasApp() {
   const storedGeo = useMemo(() => {
     const out: [string, string][] = [];
     for (const pg of doc.pages) {
-      // What's measured on a graph is in its Graphing Angle.
+      // What's measured on a graph is in its Graphing Angle, on a Geometry page in its Geometry Angle.
       const objects = pg.kind === "geometry" ? pg.objects : pg.kind === "graphs" ? (pg.geo?.objects ?? []) : [];
       if ((pg.kind !== "geometry" && pg.kind !== "graphs") || problemOf(pg) !== activeProblem || !objects.some((o) => (o.kind === "measure" || o.kind === "calc") && o.store)) continue;
-      const radians = pg.kind === "graphs" && (pg.gsettings?.graphAngle && pg.gsettings.graphAngle !== "Auto" ? pg.gsettings.graphAngle === "Radian" : settings.angle === "rad");
+      const radians = pg.kind === "graphs" ? graphMeasures(pg, settings.angle).radians : pg.gsettings?.geoAngle === "Radian";
       const shapes = resolveGeo(objects, { vars: Object.fromEntries((pg.sliders ?? []).map((sl) => [sl.name, sl.value])), radians });
       for (const o of objects) {
         const s = shapes.get(o.id);
@@ -7939,7 +7939,8 @@ export function CasApp() {
                   onWindow={(window) => setGraphs((g) => ({ ...g, window }))}
                   onToolX={onToolX}
                   onTraceStops={onTraceStops}
-                  onPick={(o) => setGraphs((g) => clickObj(g, o))}
+                  // A click off what's drawn lets that go too.
+                  onPick={(o) => setGraphs((g) => ({ ...clickObj(g, o), ...(g.geo?.sel ? { geo: { ...g.geo, sel: null } } : {}) }))}
                   onHover={(t) => (graphHover.current = t)}
                   onContext={(t) => {
                     graphHover.current = t;
@@ -8000,10 +8001,18 @@ export function CasApp() {
               {view === "doc" && page?.kind === "graphs" && page.view !== "3d" && !page.table && (page.geo?.objects.length || page.geo?.tool) ? (
                 <GeometryApp
                   key={`graphgeo${page.id}`}
-                  page={geoOfGraph(page, shownAngle === "RAD")}
+                  page={geoOfGraph(page, graphMeasures(page, settings.angle).radians)}
                   env={{ ...geoEnv, ...Object.fromEntries((page.sliders ?? []).map((sl) => [sl.name, sl.value])) }}
                   overlay={{
-                    view: { x: (page.window.xmin + page.window.xmax) / 2, y: (page.window.ymin + page.window.ymax) / 2, w: page.window.xmax - page.window.xmin },
+                    // The figure follows both axes, but for the plane with none showing: a circle there is round, a cm the same both ways.
+                    view: {
+                      x: (page.window.xmin + page.window.xmax) / 2,
+                      y: (page.window.ymin + page.window.ymax) / 2,
+                      w: page.window.xmax - page.window.xmin,
+                      ...(page.view === "plane" && page.hideAnalytic !== false ? {} : { h: page.window.ymax - page.window.ymin }),
+                    },
+                    unit: graphMeasures(page, settings.angle).unit,
+                    onZoom: (about, out) => setGraphs((g) => ({ ...g, window: wheelZoom(g.window, about.x, about.y, out) })),
                     onView: (v) =>
                       setGraphs((g) => {
                         const dy = v.y - (g.window.ymin + g.window.ymax) / 2;

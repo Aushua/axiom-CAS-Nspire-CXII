@@ -566,6 +566,7 @@ const UNWRITTEN_NAMES: Record<UnwrittenKind, [one: string, many: string]> = {
   coords: ["an object's coordinates or equation", "objects' coordinates and equations"],
   pointon: ["a point on an image of a locus", "points on images of loci"],
   parabola: ["a parabola with a slanting directrix", "parabolas with slanting directrices"],
+  arc: ["a circle arc", "circle arcs"],
   cond: ["a hidden object's condition", "hidden objects' conditions"],
   mark: ["a result Analyze Graph marked", "results Analyze Graph marked"],
   picture: ["a picture behind a graph", "pictures behind graphs"],
@@ -591,7 +592,7 @@ export function leftOut(r: ExportLoss): number {
  * everything: pages left out, objects on a Graphs or Geometry page left out,
  * and objects written as they stand (they don't follow their parents on the
  * handheld, a hidden one has lost its condition, a surface with a condition in
- * it isn't drawn, a parabola is drawn turned).
+ * it isn't drawn, a parabola is drawn turned, an arc past its ends).
  * rest: end by saying the rest is in the file (not when nothing was written).
  */
 export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | null {
@@ -626,6 +627,8 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
   if (surface) parts.push(`${named(["surface"])} ${surface === 1 ? "is" : "are"} in the file, but the handheld can't draw ${surface === 1 ? "it" : "them"}.`);
   const turned = count(["parabola"]);
   if (turned) parts.push(`${named(["parabola"])} ${turned === 1 ? "is" : "are"} drawn turned on the handheld, unless you use Zoom – Square first.`);
+  const arcs = count(["arc"]);
+  if (arcs) parts.push(`${named(["arc"])} ${arcs === 1 ? "is" : "are"} drawn past or short of ${arcs === 1 ? "its" : "their"} ends on the handheld, unless you use Zoom – Square first.`);
   const cond = count(["cond"]);
   if (cond)
     parts.push(

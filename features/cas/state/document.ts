@@ -646,6 +646,15 @@ export function newDocument(first: AppKind = "calculator", title = "Untitled"): 
 export const problemOf = (p: Page | undefined): number => p?.problem ?? 1;
 
 /**
+ * What a figure on a graph is measured in: angles in the page's Graphing Angle (Auto, or not set: the
+ * document's angle), lengths in u, the axes' units. Its Plane Geometry view is in cm (both checked on a real CX II CAS).
+ */
+export const graphMeasures = (p: GraphsPage, angle: "rad" | "deg" | "grad"): { radians: boolean; unit: "cm" | "u" } => ({
+  radians: p.gsettings?.graphAngle && p.gsettings.graphAngle !== "Auto" ? p.gsettings.graphAngle === "Radian" : angle === "rad",
+  unit: p.view === "plane" ? "cm" : "u",
+});
+
+/**
  * What a page shows while it's being worked on, rather than what it holds:
  * the tool in use, the selection, the entry line. Changing only these leaves
  * an imported page's original card still true to it.

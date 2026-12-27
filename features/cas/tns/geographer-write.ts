@@ -420,10 +420,24 @@ const NAMED = 8208;
  * (a sequence starting before n=0, a 3D graph …), or written as it
  * stands without what makes it follow its parents (a point on a locus's image).
  */
-export type UnwrittenKind = "de" | "deMany" | "system" | "sequence" | "surface" | "customPlot" | "coords" | "pointon" | "parabola" | "cond" | "mark" | "picture";
+export type UnwrittenKind = "de" | "deMany" | "system" | "sequence" | "surface" | "customPlot" | "coords" | "pointon" | "parabola" | "arc" | "cond" | "mark" | "picture";
 
 /** What's drawn on a Graphs page as the Geometry page it's written like, with the page's sliders, which its values and conditions read. */
 const drawn = (p: GraphsPage): GeometryPage => ({ kind: "geometry", id: p.id, problem: p.problem, objects: p.geo?.objects ?? [], sliders: p.sliders });
+
+/** Whether a window's two scales are the same, near enough: a circle looks round. */
+const isSquare = (w: GraphWindow) => Math.abs((pageSurface.w * (w.ymax - w.ymin)) / (pageSurface.h * (w.xmax - w.xmin)) - 1) < 0.01;
+
+/**
+ * The circle arcs the handheld draws past their ends or short of them: any, in a window whose two scales
+ * differ. It takes where they start and stop from their angles as if the circle were still round (checked on a real CX II CAS).
+ */
+function brokenArcs(p: GraphsPage): GeoObj[] {
+  if (isSquare(p.window)) return [];
+  const arcs = new Set<string>();
+  // An image of an arc is one too, after what it's an image of.
+  return drawn(p).objects.filter((o) => (o.kind === "arc" || (o.kind === "transform" && arcs.has(o.of))) && arcs.add(o.id));
+}
 
 /**
  * The parabolas the handheld draws turned: from a focus and a directrix that slants, in a window whose
@@ -432,9 +446,7 @@ const drawn = (p: GraphsPage): GeometryPage => ({ kind: "geometry", id: p.id, pr
  * directrix is right in any window, and so is every other conic. Checked on a real CX II CAS.
  */
 function turnedParabolas(p: GraphsPage): GeoObj[] {
-  const w = p.window;
-  const [x, y] = [pageSurface.w / (w.xmax - w.xmin), pageSurface.h / (w.ymax - w.ymin)];
-  if (Math.abs(x / y - 1) < 0.01) return [];
+  if (isSquare(p.window)) return [];
   const page = drawn(p);
   const shapes = resolve(page.objects, { vars: Object.fromEntries((p.sliders ?? []).map((s) => [s.name, s.value])) });
   return page.objects.filter((o) => {
@@ -454,6 +466,7 @@ export function graphsUnwritten(p: GraphsPage): UnwrittenKind[] {
     // What's drawn on it is written as a Geometry page's is, so it leaves out the same.
     ...geometryUnwritten(drawn(p), true),
     ...n("parabola", turnedParabolas(p).length),
+    ...n("arc", brokenArcs(p).length),
     ...unwritten3d(p),
     // What Analyze Graph found and left marked: points, areas, lines and values.
     ...n("mark", p.marks.length),

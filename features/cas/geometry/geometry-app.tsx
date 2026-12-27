@@ -242,8 +242,12 @@ export function GeometryApp({
   onSlider?: (name: string, value: number, final: boolean) => void;
   onSliderTyped?: (name: string, text: string) => void;
   onSliderAction?: (name: string, action: string) => void;
-  /** Drawn over a Graphs page (its Geometry tools): see-through, no grid or axes of its own, the view the graph's. */
-  overlay?: { view: { x: number; y: number; w: number }; onView: (v: { x: number; y: number; w: number }) => void };
+  /**
+   * Drawn over a Graphs page (its Geometry tools): see-through, no grid or axes of its own, the view the graph's.
+   * h: how much of y the graph shows, so it follows both axes (without it, a unit up is as long as one across);
+   * unit: what lengths are in; onZoom: the wheel turned over it, for the graph to zoom.
+   */
+  overlay?: { view: { x: number; y: number; w: number; h?: number }; unit: "cm" | "u"; onView: (v: { x: number; y: number; w: number }) => void; onZoom: (about: Pt, out: boolean) => void };
   page: GeometryPage;
   onChange: (fn: (p: GeometryPage) => GeometryPage) => void;
   onError: (message: string) => void;
@@ -255,6 +259,8 @@ export function GeometryApp({
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [sliderMenu, setSliderMenu] = useState<{ name: string; x: number; y: number } | null>(null);
+  const latest = useRef(overlay);
+  latest.current = overlay;
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -264,6 +270,13 @@ export function GeometryApp({
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
+      const over = latest.current;
+      if (over) {
+        const v = over.view;
+        const h = v.h ?? (v.w * r.height) / r.width;
+        over.onZoom({ x: v.x + ((e.clientX - r.left) / r.width - 0.5) * v.w, y: v.y + (0.5 - (e.clientY - r.top) / r.height) * h }, e.deltaY > 0);
+        return;
+      }
       onChange((p) => {
         const v = p.view ?? VIEW;
         const k = r.width / v.w;
@@ -282,7 +295,13 @@ export function GeometryApp({
   const deg = settings?.geoAngle !== "Radian";
   // Sliders on the page set their variables here at once; the problem's others come from the shell.
   const vars = useMemo(() => ({ ...env, ...Object.fromEntries((page.sliders ?? []).map((sl) => [sl.name, sl.value])) }), [env, page.sliders]);
-  const all = useMemo(() => resolve(page.objects, { vars, digits: settings?.digits, radians: !deg }), [page.objects, vars, settings?.digits, deg]);
+  const view = overlay?.view ?? page.view ?? VIEW;
+  /** Pixels to a unit across and up: a graph's may differ. */
+  const k = size.w / view.w;
+  const ky = overlay?.view.h && size.h ? size.h / overlay.view.h : k;
+  const aspect = k ? ky / k : 1;
+  const unit = overlay?.unit;
+  const all = useMemo(() => resolve(page.objects, { vars, digits: settings?.digits, radians: !deg, unit, aspect }), [page.objects, vars, settings?.digits, deg, unit, aspect]);
   // Set Conditions: shown only while Show When holds, coloured by the colour expressions' numbers.
   const conds = useMemo(() => {
     const out = new Map<string, { hide?: boolean; line?: string; fill?: string }>();
@@ -315,13 +334,11 @@ export function GeometryApp({
   /** A point's name on screen: its label, or (with Automatically label points on) its name; unlabelled otherwise, as on the handheld. */
   const nameOf = (id: string) => byId.get(id)?.label ?? (settings?.labelPoints ? id : undefined);
   const attrsOf = useMemo(() => new Map(page.objects.flatMap((o) => (o.attrs ? [[o.id, o.attrs] as const] : []))), [page.objects]);
-  const view = overlay?.view ?? page.view ?? VIEW;
-  const k = size.w / view.w;
   const X = (x: number) => size.w / 2 + (x - view.x) * k;
-  const Y = (y: number) => size.h / 2 - (y - view.y) * k;
+  const Y = (y: number) => size.h / 2 - (y - view.y) * ky;
   const toWorld = (e: ReactPointerEvent): Pt => {
     const r = box.current!.getBoundingClientRect();
-    return { x: view.x + (e.clientX - r.left - size.w / 2) / k, y: view.y + (size.h / 2 - (e.clientY - r.top)) / k };
+    return { x: view.x + (e.clientX - r.left - size.w / 2) / k, y: view.y + (size.h / 2 - (e.clientY - r.top)) / ky };
   };
   const step = gridStep(view.w);
   const snap = (p: Pt): Pt => (page.grid ? { x: Number((Math.round(p.x / step) * step).toFixed(4)), y: Number((Math.round(p.y / step) * step).toFixed(4)) } : p);
@@ -329,28 +346,41 @@ export function GeometryApp({
   /** An angle's arc radius, in pixels: the same at any zoom. */
   const arcR = fs * 1.8;
 
+  /** Whether an angle is marked with a square: a right angle that looks like one (on a graph whose scales differ it may not). */
+  const squareMark = (s: Extract<Shape, { t: "value" }>) => Math.abs(s.value - 90) < 0.005 && (aspect === 1 || Math.abs(Math.cos(s.arc?.sweep ?? 0)) < 0.02);
+
   /** Where a measurement's text goes, in pixels: an angle's just outside its arc. */
   const labelAt = (s: Extract<Shape, { t: "value" }>) => {
     if (!s.arc) return { x: X(s.at.x), y: Y(s.at.y) };
     const mid = s.arc.from + s.arc.sweep / 2;
     // A right angle's square is smaller than an arc, so its label sits closer.
-    const r = (Math.abs(s.value - 90) < 0.005 ? fs * 1.06 : arcR) + fs * 0.9;
+    const r = (squareMark(s) ? fs * 1.06 : arcR) + fs * 0.9;
     return { x: X(s.arc.c.x) + r * Math.cos(mid), y: Y(s.arc.c.y) - r * Math.sin(mid) + fs * 0.35 };
+  };
+
+  /** How far apart two places are on the screen, in pixels. */
+  const apart = (p: Pt, q: Pt) => Math.hypot((p.x - q.x) * k, (p.y - q.y) * ky);
+  /** How far a place is on the screen from the line through p and q (from p on, or only between them), in pixels. */
+  const toLine = (p: Pt, q: Pt, bound: "segment" | "ray" | "line", at: Pt) => {
+    const [dx, dy] = [(q.x - p.x) * k, (q.y - p.y) * ky];
+    let t = ((at.x - p.x) * k * dx + (at.y - p.y) * ky * dy) / (dx * dx + dy * dy || 1);
+    if (bound !== "line") t = Math.max(0, t);
+    if (bound === "segment") t = Math.min(1, t);
+    return apart({ x: p.x + t * (q.x - p.x), y: p.y + t * (q.y - p.y) }, at);
   };
 
   /** The object under the pointer: points first, then lines and circles, then the inside of a polygon. */
   const hitAt = (at: Pt, except?: string): string | null => {
     const px = (s: Shape): number => {
-      if (s.t === "pt") return Math.hypot(s.p.x - at.x, s.p.y - at.y) * k - 3;
-      if (s.t === "circle") return Math.abs(Math.hypot(s.c.x - at.x, s.c.y - at.y) - s.r) * k;
-      if (s.t === "line") {
-        const dx = s.q.x - s.p.x;
-        const dy = s.q.y - s.p.y;
-        let t = ((at.x - s.p.x) * dx + (at.y - s.p.y) * dy) / (dx * dx + dy * dy);
-        if (s.bound !== "line") t = Math.max(0, t);
-        if (s.bound === "segment") t = Math.min(1, t);
-        return Math.hypot(s.p.x + t * dx - at.x, s.p.y + t * dy - at.y) * k;
+      if (s.t === "pt") return apart(s.p, at) - 3;
+      if (s.t === "circle") {
+        // How far off the radius, over how fast that changes in the pointer's direction: the same as the distance on
+        // a true circle, and as good as it near an ellipse.
+        const [dx, dy] = [at.x - s.c.x, at.y - s.c.y];
+        const d = Math.hypot(dx, dy);
+        return Math.abs(d - s.r) / (d ? Math.hypot(dx / d / k, dy / d / ky) : 1 / Math.min(k, ky));
       }
+      if (s.t === "line") return toLine(s.p, s.q, s.bound, at);
       if (s.t === "poly") {
         // Inside (even-odd), at a little less priority than its edges.
         let inside = false;
@@ -364,13 +394,7 @@ export function GeometryApp({
       if (s.t === "curve") {
         let best = Infinity;
         for (const piece of s.pieces)
-          for (let i = 0; i + 1 < piece.length; i++) {
-            const [a, b] = [piece[i]!, piece[i + 1]!];
-            const dx = b.x - a.x;
-            const dy = b.y - a.y;
-            const t = Math.max(0, Math.min(1, ((at.x - a.x) * dx + (at.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-            best = Math.min(best, Math.hypot(a.x + t * dx - at.x, a.y + t * dy - at.y) * k);
-          }
+          for (let i = 0; i + 1 < piece.length; i++) best = Math.min(best, toLine(piece[i]!, piece[i + 1]!, "segment", at));
         return best;
       }
       // A measurement's text, so it can be selected, stored or deleted.
@@ -413,14 +437,14 @@ export function GeometryApp({
         const placed = byId.get(id)?.label !== undefined ? byId.get(id)?.labelAt : undefined;
         if (placed) [cx, cy] = [X(s.p.x + placed.x), Y(s.p.y + placed.y)];
         else {
-          const n = nameSpot(s.p, list);
+          const n = nameSpot(s.p, list, aspect);
           const ax = X(s.p.x) + n.dx * fs * 0.55;
           const ay = Y(s.p.y) - n.dy * fs * 0.55;
           cx = n.anchor === "start" ? ax + half : n.anchor === "end" ? ax - half : ax;
           cy = n.baseline === "auto" ? ay - fs * 0.35 : n.baseline === "hanging" ? ay + fs * 0.35 : ay;
         }
       } else {
-        const q = labelSpot(s);
+        const q = labelSpot(s, aspect);
         [cx, cy] = [X(q.x) + half, Y(q.y) - fs * 0.35];
       }
       if (Math.abs(X(at.x) - cx) <= half && Math.abs(Y(at.y) - cy) <= fs * 0.55) return id;
@@ -507,11 +531,9 @@ export function GeometryApp({
   };
 
   const lineEnds = (s: Extract<Shape, { t: "line" }>) => {
-    // Far enough past the edge of what's shown, wherever the line starts.
-    const far = Math.hypot(s.p.x - view.x, s.p.y - view.y) + 2 * (view.w + size.h / k);
-    const d = { x: s.q.x - s.p.x, y: s.q.y - s.p.y };
-    const n = Math.hypot(d.x, d.y);
-    const u = { x: (d.x / n) * far, y: (d.y / n) * far };
+    // Far enough past the edge of what's shown, wherever the line starts (pixels over the line's own length on the screen).
+    const far = (apart(s.p, view) + 2 * (size.w + size.h)) / apart(s.p, s.q);
+    const u = { x: (s.q.x - s.p.x) * far, y: (s.q.y - s.p.y) * far };
     const from = s.bound === "line" ? { x: s.p.x - u.x, y: s.p.y - u.y } : s.p;
     const to = s.bound === "segment" ? s.q : { x: s.p.x + u.x, y: s.p.y + u.y };
     return { x1: X(from.x), y1: Y(from.y), x2: X(to.x), y2: Y(to.y) };
@@ -532,7 +554,7 @@ export function GeometryApp({
         return [{ h, at: mid, el: <line {...ends} {...halo} /> }];
       }
       case "circle":
-        return [{ h, at: { x: X(s.c.x), y: Y(s.c.y) - s.r * k }, el: <circle cx={X(s.c.x)} cy={Y(s.c.y)} r={s.r * k} {...halo} /> }];
+        return [{ h, at: { x: X(s.c.x), y: Y(s.c.y) - s.r * ky }, el: <ellipse cx={X(s.c.x)} cy={Y(s.c.y)} rx={s.r * k} ry={s.r * ky} {...halo} /> }];
       case "poly": {
         const c = s.pts.reduce((m, p) => ({ x: m.x + p.x / s.pts.length, y: m.y + p.y / s.pts.length }), { x: 0, y: 0 });
         return [{ h, at: { x: X(c.x), y: Y(c.y) }, el: <polygon points={s.pts.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")} {...halo} /> }];
@@ -556,7 +578,7 @@ export function GeometryApp({
     return out;
   };
   const xs = k ? span(view.x - size.w / 2 / k, view.x + size.w / 2 / k) : [];
-  const ys = k ? span(view.y - size.h / 2 / k, view.y + size.h / 2 / k) : [];
+  const ys = k ? span(view.y - size.h / 2 / ky, view.y + size.h / 2 / ky) : [];
 
   const arc = (s: Extract<Shape, { t: "value" }>) => {
     const a = s.arc!;
@@ -564,7 +586,7 @@ export function GeometryApp({
     const u1 = { x: Math.cos(a.from), y: -Math.sin(a.from) };
     const u2 = { x: Math.cos(a.from + a.sweep), y: -Math.sin(a.from + a.sweep) };
     // A right angle is marked with a square, as on paper.
-    if (Math.abs(s.value - 90) < 0.005) {
+    if (squareMark(s)) {
       const r = fs * 0.75;
       return `M ${cx + r * u1.x} ${cy + r * u1.y} L ${cx + r * (u1.x + u2.x)} ${cy + r * (u1.y + u2.y)} L ${cx + r * u2.x} ${cy + r * u2.y}`;
     }
@@ -573,13 +595,13 @@ export function GeometryApp({
   };
 
   return (
-    <div className={overlay ? "absolute inset-0 font-casui" : "absolute inset-0 bg-casScreen font-casui"} ref={box}>
+    <div className={overlay ? "pointer-events-none absolute inset-0 font-casui" : "absolute inset-0 bg-casScreen font-casui"} ref={box}>
       {size.w > 0 && (
         <svg
           width={size.w}
           height={size.h}
           // Over a graph with no tool chosen, only the construction's own objects take the pointer; the graph gets the rest.
-          className={overlay && !tool ? "pointer-events-none absolute inset-0 select-none [&>*]:pointer-events-auto" : "absolute inset-0 touch-none select-none"}
+          className={overlay && !tool && !mode ? "absolute inset-0 select-none [&>*]:pointer-events-auto" : "pointer-events-auto absolute inset-0 touch-none select-none"}
           style={{ cursor: tool || mode ? "crosshair" : drag.current && "pan" in drag.current ? "grabbing" : hoverObj ? "pointer" : "default" }}
           onPointerLeave={() => {
             setHoverObj(null);
@@ -712,7 +734,7 @@ export function GeometryApp({
               return;
             }
             if ("pan" in d) {
-              const v = { x: d.from.x - (e.clientX - d.pan.x) / k, y: d.from.y + (e.clientY - d.pan.y) / k, w: d.from.w };
+              const v = { x: d.from.x - (e.clientX - d.pan.x) / k, y: d.from.y + (e.clientY - d.pan.y) / ky, w: d.from.w };
               if (overlay) overlay.onView(v);
               else onChange((p) => ({ ...p, view: v }));
               return;
@@ -813,7 +835,7 @@ export function GeometryApp({
             <g key={`trail${i}`} aria-hidden fill="none" stroke={palette.casLabel} strokeOpacity={0.45} strokeWidth={1}>
               {s.t === "pt" && <circle cx={X(s.p.x)} cy={Y(s.p.y)} r={2.5} fill={palette.casLabel} fillOpacity={0.45} stroke="none" />}
               {s.t === "line" && <line {...lineEnds(s)} />}
-              {s.t === "circle" && <circle cx={X(s.c.x)} cy={Y(s.c.y)} r={s.r * k} />}
+              {s.t === "circle" && <ellipse cx={X(s.c.x)} cy={Y(s.c.y)} rx={s.r * k} ry={s.r * ky} />}
               {s.t === "poly" && <polygon points={s.pts.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")} />}
               {s.t === "curve" && s.pieces.map((piece, j) => <polyline key={j} points={piece.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")} />)}
             </g>
@@ -833,7 +855,7 @@ export function GeometryApp({
                 strokeLinejoin="round"
               />
             ) : s.t === "circle" ? (
-              <circle key={id} cx={X(s.c.x)} cy={Y(s.c.y)} r={s.r * k} fill={conds.get(id)?.fill ?? attrsOf.get(id)?.fill ?? "none"} fillOpacity={0.55} stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} />
+              <ellipse key={id} cx={X(s.c.x)} cy={Y(s.c.y)} rx={s.r * k} ry={s.r * ky} fill={conds.get(id)?.fill ?? attrsOf.get(id)?.fill ?? "none"} fillOpacity={0.55} stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} />
             ) : s.t === "curve" ? (
               <g key={id} fill="none" stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} strokeLinejoin="round">
                 {s.pieces.map((piece, i) => (
@@ -873,7 +895,7 @@ export function GeometryApp({
           {[...shapes].map(([id, s], _, all) => {
             if (s.t !== "pt") return null;
             const free = page.objects.some((o) => o.id === id && o.kind === "point");
-            const name = nameSpot(s.p, all);
+            const name = nameSpot(s.p, all, aspect);
             const placed = byId.get(id)?.label !== undefined ? byId.get(id)?.labelAt : undefined;
             return (
               <g key={id}>
@@ -893,7 +915,7 @@ export function GeometryApp({
           {[...shapes].map(([id, s]) => {
             const label = byId.get(id)?.label;
             if (s.t === "pt" || s.t === "value" || label === undefined || (mode?.kind === "label" && mode.id === id)) return null;
-            const at = labelSpot(s);
+            const at = labelSpot(s, aspect);
             return (
               <text key={`label${id}`} x={X(at.x)} y={Y(at.y)} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                 {label}
@@ -903,7 +925,7 @@ export function GeometryApp({
           {/* Label: what's being typed, in place, with its caret. */}
           {mode?.kind === "label" && shapes.get(mode.id) && (() => {
             const sh = shapes.get(mode.id)!;
-            const at = sh.t === "pt" ? { x: X(sh.p.x) + fs * 0.35, y: Y(sh.p.y) - fs * 0.35 } : (() => { const q = labelSpot(sh); return { x: X(q.x), y: Y(q.y) }; })();
+            const at = sh.t === "pt" ? { x: X(sh.p.x) + fs * 0.35, y: Y(sh.p.y) - fs * 0.35 } : (() => { const q = labelSpot(sh, aspect); return { x: X(q.x), y: Y(q.y) }; })();
             const w = Math.max(fs * 1.4, mode.text.length * fs * 0.55 + fs * 0.6);
             return (
               <g aria-label={`Label: ${mode.text}`}>
@@ -1045,35 +1067,36 @@ function shapePoints(s: Shape): Pt[] {
  * Which side of its point a point's name goes: away from the middle of the
  * figure's points, so a vertex's name sits outside its shape and off its angle
  * marks; up and to the right for a lone point. dx and dy are a unit direction
- * (y up), with the text anchored on the side facing the point.
+ * (y up), with the text anchored on the side facing the point. aspect: how tall
+ * a unit up is on the screen for one across, here and in labelSpot.
  */
-function nameSpot(p: Pt, all: [string, Shape][]): { dx: number; dy: number; anchor: "start" | "middle" | "end"; baseline: "auto" | "central" | "hanging" } {
+function nameSpot(p: Pt, all: [string, Shape][], aspect: number): { dx: number; dy: number; anchor: "start" | "middle" | "end"; baseline: "auto" | "central" | "hanging" } {
   const pts = all.flatMap(([, s]) => (s.t === "pt" ? [s.p] : []));
   let [dx, dy] = [Math.SQRT1_2, Math.SQRT1_2];
   if (pts.length > 1) {
     const vx = p.x - pts.reduce((a, q) => a + q.x, 0) / pts.length;
-    const vy = p.y - pts.reduce((a, q) => a + q.y, 0) / pts.length;
+    const vy = (p.y - pts.reduce((a, q) => a + q.y, 0) / pts.length) * aspect;
     const len = Math.hypot(vx, vy);
     if (len > 1e-9) [dx, dy] = [vx / len, vy / len];
   }
   return { dx, dy, anchor: dx > 0.35 ? "start" : dx < -0.35 ? "end" : "middle", baseline: dy > 0.35 ? "auto" : dy < -0.35 ? "hanging" : "central" };
 }
 
-function labelSpot(s: Shape): Pt {
+function labelSpot(s: Shape, aspect: number): Pt {
   switch (s.t) {
     case "pt":
       return s.p;
     case "line": {
-      const d = Math.hypot(s.q.x - s.p.x, s.q.y - s.p.y) || 1;
+      const d = Math.hypot(s.q.x - s.p.x, (s.q.y - s.p.y) * aspect) || 1;
       // Under the line (a measurement goes over it), as the handheld puts s1.
-      const n = { x: (s.q.y - s.p.y) / d, y: -(s.q.x - s.p.x) / d };
+      const n = { x: ((s.q.y - s.p.y) * aspect) / d, y: -(s.q.x - s.p.x) / d };
       const down = n.y > 0 || (Math.abs(n.y) < 1e-9 && n.x > 0) ? -1 : 1;
-      return { x: (s.p.x + s.q.x) / 2 + n.x * down * 0.5, y: (s.p.y + s.q.y) / 2 + n.y * down * 0.9 };
+      return { x: (s.p.x + s.q.x) / 2 + n.x * down * 0.5, y: (s.p.y + s.q.y) / 2 + (n.y * down * 0.9) / aspect };
     }
     case "circle":
       return { x: s.c.x + s.r * 0.75, y: s.c.y + s.r * 0.75 };
     case "poly":
-      return { x: s.pts[0]!.x + 0.3, y: s.pts[0]!.y + 0.4 };
+      return { x: s.pts[0]!.x + 0.3, y: s.pts[0]!.y + 0.4 / aspect };
     case "curve":
       return s.pieces[0]?.[0] ?? { x: 0, y: 0 };
     case "value":

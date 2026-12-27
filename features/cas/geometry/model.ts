@@ -84,7 +84,7 @@ export type Shape =
   | { t: "curve"; pieces: Pt[][]; closed?: boolean }
   | { t: "circle"; c: Pt; r: number }
   | { t: "poly"; pts: Pt[] }
-  /** arc: an angle's, at its vertex, from one side (radians) turning sweep to the other. */
+  /** arc: an angle's, at its vertex, from one side (radians) turning sweep to the other, as the screen shows them (GeoEnv's aspect). */
   | { t: "value"; value: number; text: string; at: Pt; arc?: { c: Pt; from: number; sweep: number } };
 
 const EPS = 1e-9;
@@ -139,8 +139,17 @@ export function meet(s: Shape, u: Shape): Pt[] {
  * What the page's settings and the problem lend the figure: variables'
  * values (sliders, the problem's variables) for Calculate and conditions,
  * Display Digits for values, and the Geometry Angle.
+ *
+ * On a graph, lengths are in u, the axes' own units, and everything is worked
+ * out in them whatever the window's scales: a perpendicular's slopes multiply to
+ * −1, a circle's points are all r units off, an angle is the one those units
+ * make. Where the scales differ across and up, a circle is therefore drawn as
+ * an ellipse and a perpendicular off square; only the arc marking an angle goes
+ * by the screen (checked on a real CX II CAS). aspect is for that, and for
+ * keeping words clear of what they're beside: how tall a unit up is drawn for
+ * one across.
  */
-export type GeoEnv = { vars?: Record<string, number>; digits?: string; radians?: boolean };
+export type GeoEnv = { vars?: Record<string, number>; digits?: string; radians?: boolean; unit?: "cm" | "u"; aspect?: number };
 
 export function resolve(objs: GeoObj[], env: GeoEnv = {}): Map<string, Shape> {
   const out = new Map<string, Shape>();
@@ -224,7 +233,7 @@ export function resolve(objs: GeoObj[], env: GeoEnv = {}): Map<string, Shape> {
         if (s?.t === "value" && o.at) s = { ...s, at: o.at, arc: s.arc };
         break;
       case "coords":
-        s = coordsOf(out.get(o.of));
+        s = coordsOf(out.get(o.of), env.aspect);
         break;
       case "calc": {
         // Each variable's value read off the page (a measurement, another result) or from the problem.
@@ -247,7 +256,7 @@ export function resolve(objs: GeoObj[], env: GeoEnv = {}): Map<string, Shape> {
         break;
       }
       default:
-        s = resolveMore(o, out, objs);
+        s = resolveMore(o, out, objs, env);
     }
     if (s) out.set(o.id, s);
   }
@@ -260,10 +269,10 @@ const signed = (v: number) => (v < 0 ? `−${round(-v)}` : `+${round(v)}`);
 const shifted = (v: string, h: number) => (Math.abs(h) < 0.005 ? `${v}²` : `(${v}${signed(-h)})²`);
 
 /** Coordinates and Equations: the text, just beside the object it describes. */
-function coordsOf(s: Shape | undefined): Shape | undefined {
-  const label = (text: string, at: Pt): Shape => ({ t: "value", value: NaN, text, at: { x: at.x + 0.3, y: at.y + 0.5 } });
+function coordsOf(s: Shape | undefined, aspect = 1): Shape | undefined {
+  const label = (text: string, at: Pt): Shape => ({ t: "value", value: NaN, text, at: { x: at.x + 0.3, y: at.y + 0.5 / aspect } });
   // A point's name sits above it, so its coordinates go underneath.
-  if (s?.t === "pt") return { t: "value", value: NaN, text: `(${round(s.p.x)}, ${round(s.p.y)})`, at: { x: s.p.x, y: s.p.y - 0.9 } };
+  if (s?.t === "pt") return { t: "value", value: NaN, text: `(${round(s.p.x)}, ${round(s.p.y)})`, at: { x: s.p.x, y: s.p.y - 0.9 / aspect } };
   if (s?.t === "line") {
     const dx = s.q.x - s.p.x;
     const mid = { x: (s.p.x + s.q.x) / 2, y: (s.p.y + s.q.y) / 2 };
@@ -336,27 +345,28 @@ function measure(o: Extract<GeoObj, { kind: "measure" }>, out: Map<string, Shape
   const [s, u, v] = of as Shape[];
   // Written to the settings' Display Digits (Float 4 unless changed), as the handheld writes 31.42 cm.
   const value = (n: number, unit: string, at: Pt): Extract<Shape, { t: "value" }> => ({ t: "value", value: n, text: `${geoFormat(n, env.digits)}${unit}`, at });
-  // A length is written just off its segment (on the upper side), not over the line.
+  const { unit = "cm", aspect = 1 } = env;
+  // A length is written just off its segment (on the upper side), not over the line: off it as the screen shows it.
   const beside = (p: Pt, q: Pt): Pt => {
-    const d = dist(p, q) || 1;
-    const n = { x: -(q.y - p.y) / d, y: (q.x - p.x) / d };
+    const d = Math.hypot(q.x - p.x, (q.y - p.y) * aspect) || 1;
+    const n = { x: -((q.y - p.y) * aspect) / d, y: (q.x - p.x) / d };
     const up = n.y < -EPS || (Math.abs(n.y) < EPS && n.x < 0) ? -0.5 : 0.5;
-    return { x: (p.x + q.x) / 2 + n.x * up, y: (p.y + q.y) / 2 + n.y * up };
+    return { x: (p.x + q.x) / 2 + n.x * up, y: (p.y + q.y) / 2 + (n.y * up) / aspect };
   };
   switch (o.what) {
     case "length":
-      if (s?.t === "pt" && u?.t === "pt") return value(dist(s.p, u.p), " cm", beside(s.p, u.p));
-      if (s?.t === "line" && s.bound === "segment") return value(dist(s.p, s.q), " cm", beside(s.p, s.q));
-      if (s?.t === "circle") return value(2 * Math.PI * s.r, " cm", { x: s.c.x, y: s.c.y + s.r });
-      if (s?.t === "poly") return value(s.pts.reduce((t, p, i) => t + dist(p, s.pts[(i + 1) % s.pts.length]!), 0), " cm", centroid(s.pts));
+      if (s?.t === "pt" && u?.t === "pt") return value(dist(s.p, u.p), ` ${unit}`, beside(s.p, u.p));
+      if (s?.t === "line" && s.bound === "segment") return value(dist(s.p, s.q), ` ${unit}`, beside(s.p, s.q));
+      if (s?.t === "circle") return value(2 * Math.PI * s.r, ` ${unit}`, { x: s.c.x, y: s.c.y + s.r });
+      if (s?.t === "poly") return value(s.pts.reduce((t, p, i) => t + dist(p, s.pts[(i + 1) % s.pts.length]!), 0), ` ${unit}`, centroid(s.pts));
       return undefined;
     case "perimeter":
-      if (s?.t === "poly") return value(s.pts.reduce((t, p, i) => t + dist(p, s.pts[(i + 1) % s.pts.length]!), 0), " cm", centroid(s.pts));
-      if (s?.t === "circle") return value(2 * Math.PI * s.r, " cm", s.c);
+      if (s?.t === "poly") return value(s.pts.reduce((t, p, i) => t + dist(p, s.pts[(i + 1) % s.pts.length]!), 0), ` ${unit}`, centroid(s.pts));
+      if (s?.t === "circle") return value(2 * Math.PI * s.r, ` ${unit}`, s.c);
       return undefined;
     case "area":
-      if (s?.t === "poly") return value(area(s.pts), " cm²", centroid(s.pts));
-      if (s?.t === "circle") return value(Math.PI * s.r * s.r, " cm²", s.c);
+      if (s?.t === "poly") return value(area(s.pts), ` ${unit}²`, centroid(s.pts));
+      if (s?.t === "circle") return value(Math.PI * s.r * s.r, ` ${unit}²`, s.c);
       return undefined;
     case "slope":
       if (s?.t === "line") {
@@ -367,21 +377,25 @@ function measure(o: Extract<GeoObj, { kind: "measure" }>, out: Map<string, Shape
     case "dangle":
     case "angle":
       if (s?.t === "pt" && u?.t === "pt" && v?.t === "pt") {
-        const a = Math.atan2(s.p.y - u.p.y, s.p.x - u.p.x);
-        const c = Math.atan2(v.p.y - u.p.y, v.p.x - u.p.x);
         // The turn from one side to the other, the short way round; a directed angle's is anticlockwise
         // from the first side, 0° to 360°, as the handheld measures it (315°, not −45°), or clockwise, 0° to −360°
         // (both checked on a real CX II CAS).
-        let sweep = c - a;
-        if (sweep > Math.PI) sweep -= 2 * Math.PI;
-        if (sweep <= (o.what === "dangle" && !o.cw ? -EPS : -Math.PI)) sweep += 2 * Math.PI;
-        if (o.what === "dangle" && o.cw && sweep > EPS) sweep -= 2 * Math.PI;
-        const mid = a + sweep / 2;
+        // tall: how much taller than the plane it's drawn; the turn itself is the plane's (1).
+        const turned = (tall: number) => {
+          const from = Math.atan2((s.p.y - u.p.y) * tall, s.p.x - u.p.x);
+          let sweep = Math.atan2((v.p.y - u.p.y) * tall, v.p.x - u.p.x) - from;
+          if (sweep > Math.PI) sweep -= 2 * Math.PI;
+          if (sweep <= (o.what === "dangle" && !o.cw ? -EPS : -Math.PI)) sweep += 2 * Math.PI;
+          if (o.what === "dangle" && o.cw && sweep > EPS) sweep -= 2 * Math.PI;
+          return { from, sweep };
+        };
+        const { sweep } = turned(1);
+        const arc = { c: u.p, ...turned(aspect) };
+        const mid = arc.from + arc.sweep / 2;
+        const at = { x: u.p.x + 1.6 * Math.cos(mid), y: u.p.y + (1.6 * Math.sin(mid)) / aspect };
         const turn = o.what === "dangle" ? sweep : Math.abs(sweep);
         // In radians when the settings' Geometry Angle says so.
-        if (env.radians) return { ...value(turn, " rad", { x: u.p.x + 1.6 * Math.cos(mid), y: u.p.y + 1.6 * Math.sin(mid) }), arc: { c: u.p, from: a, sweep } };
-        const deg = (turn * 180) / Math.PI;
-        return { ...value(deg, "°", { x: u.p.x + 1.6 * Math.cos(mid), y: u.p.y + 1.6 * Math.sin(mid) }), arc: { c: u.p, from: a, sweep } };
+        return { ...(env.radians ? value(turn, " rad", at) : value((turn * 180) / Math.PI, "°", at)), arc };
       }
       return undefined;
   }
@@ -1109,7 +1123,7 @@ function conicThrough(pts: Pt[]): Pt[][] | undefined {
 }
 
 /** The new kinds' shapes (resolve's cases for them). */
-function resolveMore(o: GeoObj, out: Map<string, Shape>, objs: GeoObj[]): Shape | undefined {
+function resolveMore(o: GeoObj, out: Map<string, Shape>, objs: GeoObj[], env: GeoEnv): Shape | undefined {
   const pt = (id: string) => {
     const s = out.get(id);
     return s?.t === "pt" ? s.p : undefined;
@@ -1211,7 +1225,7 @@ function resolveMore(o: GeoObj, out: Map<string, Shape>, objs: GeoObj[]): Shape 
       for (let i = 0; i <= SAMPLES; i++) {
         const t = lo + ((hi - lo) * i) / SAMPLES;
         const moved = upto.map((x) => (x.id === driver.id ? { ...driver, t } : x));
-        const s = resolve(moved).get(o.of);
+        const s = resolve(moved, env).get(o.of);
         if (s?.t === "pt") piece.push(s.p);
       }
       return piece.length > 1 ? { t: "curve", pieces: [piece] } : undefined;

@@ -1708,7 +1708,7 @@ export const AssistantChat = React.memo(function AssistantChat({
       ...(note ? { note } : {}),
       ...(prefs ? { preferences: prefs } : {}),
     };
-    const context = contextBlock(state, s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues) : null);
+    const context = contextBlock(state, s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) : null);
     clearError();
     void sendMessage({ text: text.trim(), files, metadata: { context, ...(mode !== "solve" ? { mode } : {}) } });
     // Their message comes into view, and the chat follows the reply from there, even if they'd scrolled up.

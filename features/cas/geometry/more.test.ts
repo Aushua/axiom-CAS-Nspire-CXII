@@ -53,6 +53,40 @@ describe("more constructions", () => {
     expect(turn(["B", "O", "A"], true)).toEqual([-315, -315]);
     expect(turn(["A", "O", "A"])).toEqual([0, 0]);
   });
+  it("on a graph, measures in the axes' units whatever its scales, and marks the angle as the screen shows it", () => {
+    // Drawn with a unit up a third as tall as one across.
+    const objs: GeoObj[] = [
+      ...pts(["A", 0, 0], ["B", 3, 6], ["C", -3, 1.5]),
+      { id: "s1", kind: "segment", a: "A", b: "B" },
+      { id: "c1", kind: "circle", centre: "A", through: "B" },
+      { id: "l1", kind: "perpendicular", through: "A", to: "s1" },
+      ...(["length", "area"] as const).map((what): GeoObj => ({ id: what, kind: "measure", what, of: [what === "length" ? "s1" : "c1"] })),
+      { id: "m1", kind: "measure", what: "angle", of: ["B", "A", "C"] },
+    ];
+    const s = resolve(objs, { unit: "u", aspect: 1 / 3 });
+    const text = (id: string) => (s.get(id) as { text: string }).text;
+    expect([text("length"), text("area"), text("m1")]).toEqual(["6.708 u", "141.4 u²", "90°"]);
+    const l = s.get("l1");
+    expect(l?.t === "line" && (l.q.y - l.p.y) / (l.q.x - l.p.x)).toBe(-0.5);
+    // The sides as drawn are 33.69° and 170.5° round: the arc goes from one to the other.
+    const m = s.get("m1");
+    const deg = (v: number) => (v * 180) / Math.PI;
+    expect(m?.t === "value" && m.arc && [deg(m.arc.from), deg(m.arc.sweep)]).toEqual([expect.closeTo(33.69, 2), expect.closeTo(136.847, 2)]);
+    expect((resolve(objs).get("length") as { text: string }).text).toBe("6.708 cm");
+  });
+  it("a locus turned by a measured angle follows it in radians too", () => {
+    const objs: GeoObj[] = [
+      ...pts(["O", 0, 0], ["P", 1, 0], ["Q", 0, 1], ["A", 1, 0], ["B", 3, 0]),
+      { id: "m1", kind: "measure", what: "angle", of: ["P", "O", "Q"] },
+      { id: "s1", kind: "segment", a: "A", b: "B" },
+      { id: "T", kind: "pointon", on: "s1", t: 0 },
+      { id: "U", kind: "transform", op: "rotation", of: "T", by: ["O", "m1"] },
+      { id: "lo", kind: "locus", of: "U", driver: "T" },
+    ];
+    const s = resolve(objs, { radians: true }).get("lo");
+    const end = s?.t === "curve" ? s.pieces[0]!.at(-1)! : { x: NaN, y: NaN };
+    expect([end.x, end.y]).toEqual([expect.closeTo(0, 9), expect.closeTo(3, 9)]);
+  });
   it("a Point On a hyperbola stays on the branch it was put on", () => {
     const objs: GeoObj[] = [...pts(["F", -5, 0], ["G", 5, 0], ["P", 3, 0]), { id: "k1", kind: "conic", type: "hyperbola", of: ["F", "G", "P"] }];
     const placed = [-3.2, 3.2].map((x) => {

@@ -200,6 +200,13 @@ export function zoomAbout(w: GraphWindow, x: number, y: number, f: number): Grap
   return { xmin, xmax, ymin, ymax, xscl: keptScale(w, "x", xmin, xmax), yscl: keptScale(w, "y", ymin, ymax), ...(w.fixed ? { fixed: w.fixed } : {}) };
 }
 
+/** One turn of the wheel over the graph at (x, y), which stays where it is on the screen. */
+export function wheelZoom(w: GraphWindow, x: number, y: number, out: boolean): GraphWindow {
+  const k = out ? 1.15 : 1 / 1.15;
+  const [xmin, xmax, ymin, ymax] = [x - (x - w.xmin) * k, x + (w.xmax - x) * k, y - (y - w.ymin) * k, y + (w.ymax - y) * k];
+  return { ...w, xmin, xmax, ymin, ymax, xscl: autoScale(xmin, xmax), yscl: autoScale(ymin, ymax, "y") };
+}
+
 /**
  * The handheld's graph area in pixels. Zoom – Box's corners land on whole
  * pixels, so its window ends are XMin + p·width/318 and YMax − q·height/212:

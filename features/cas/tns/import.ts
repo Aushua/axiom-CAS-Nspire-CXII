@@ -648,7 +648,6 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   if (g.objects.length) page.geo = { objects: g.objects };
   if (g.texts.length) page.texts = g.texts;
   if (g.shown3d) page.view = "3d";
-  else if (!g.axes && !g.functions.length && !g.sequences.length && !g.des.length && !page.functions.length) page.view = "plane";
   if (xml) page.xml = xml;
   return page;
 }

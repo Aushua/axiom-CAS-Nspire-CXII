@@ -11,7 +11,7 @@ import type { Key } from "../../keys";
 import { rowToLinear } from "../../math/tree";
 import type { Menu, MenuAction, MenuItem } from "../../menus/types";
 import { letter } from "../../lists/sheet";
-import { pageLabel, type AppKind, type CasDocument, type GeometryPage, type Page } from "../../state/document";
+import { graphMeasures, pageLabel, type AppKind, type CasDocument, type GeometryPage, type Page } from "../../state/document";
 import { addSpec, describe as describeGeometry, remove as removeGeometry, type GeoSpec } from "../../geometry/model";
 import { sameMark, type AnalyzeKind, type Mark } from "../../graphs/model";
 import { runText } from "../../notes/model";
@@ -185,7 +185,8 @@ const short = (v: unknown) => (typeof v === "string" && v.length > 4000 ? `${v.s
 /** A coordinate as the assistant reads it. */
 const num = (v: number) => Number(v.toFixed(4));
 
-export function pageContent(doc: CasDocument, i: number, values: Record<string, number> = {}): Record<string, unknown> {
+/** angle: the document's, which a graph's figure is measured in unless its Graphing Angle says otherwise. */
+export function pageContent(doc: CasDocument, i: number, values: Record<string, number> = {}, angle: Settings["angle"] = "rad"): Record<string, unknown> {
   const p = doc.pages[i]!;
   const base = { page: pageLabel(doc, i), index: i, app: KIND_NAMES[p.kind] };
   switch (p.kind) {
@@ -218,7 +219,12 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         entryLine: p.editing === null ? null : { n: p.editing, kind: p.entryKind ?? "function", text: rowToLinear(p.edit.row) },
         ...(p.pick !== undefined ? { selectedGraph: `f${p.pick}` } : {}),
         // Geometry tools used on the graph: the construction over it, in the graph's coordinates.
-        ...(p.geo?.objects.length ? { construction: describeGeometry(p.geo.objects, { vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) } }) } : {}),
+        ...(p.geo?.objects.length
+          ? {
+              constructionUnits: `lengths in ${graphMeasures(p, angle).unit}, angles in ${graphMeasures(p, angle).radians ? "radians" : "degrees"}`,
+              construction: describeGeometry(p.geo.objects, { vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, ...graphMeasures(p, angle) }),
+            }
+          : {}),
         ...(p.geo?.sel ? { selectedObject: p.geo.sel } : {}),
       };
     case "lists":
@@ -252,7 +258,7 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
     case "geometry":
       return {
         ...base,
-        units: `lengths in cm, angles in degrees; the page shows x from ${num((p.view?.x ?? 0) - (p.view?.w ?? 20) / 2)} to ${num((p.view?.x ?? 0) + (p.view?.w ?? 20) / 2)}, centred on y = ${num(p.view?.y ?? 0)}`,
+        units: `lengths in cm, angles in ${p.gsettings?.geoAngle === "Radian" ? "radians (Geometry Angle setting)" : "degrees"}; the page shows x from ${num((p.view?.x ?? 0) - (p.view?.w ?? 20) / 2)} to ${num((p.view?.x ?? 0) + (p.view?.w ?? 20) / 2)}, centred on y = ${num(p.view?.y ?? 0)}`,
         objects: describeGeometry(p.objects, geoEnvOf(p, values)),
         ...(p.texts?.length ? { texts: p.texts } : {}),
         ...(p.tool ? { tool: p.tool } : {}),
@@ -260,7 +266,6 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         ...(p.sel ? { selected: p.sel } : {}),
         ...(p.multi?.length ? { selected: p.multi } : {}),
         ...(p.sliders?.length ? { sliders: p.sliders.map((sl) => ({ name: sl.name, value: sl.value, min: sl.min, max: sl.max })) } : {}),
-        ...(p.gsettings?.geoAngle === "Radian" ? { angles: "radians (Geometry Angle setting)" } : {}),
         ...(p.axes ? { axes: true } : {}),
       };
     case "unsupported":
@@ -563,10 +568,10 @@ export const TOOLS: AgentTool[] = [
     run: async (a, h) => {
       const s = h.snapshot();
       if (s.view !== "doc") throw new Error(`No document is on screen (view: ${s.view}).`);
-      if (a.all) return s.doc.pages.map((_, i) => pageContent(s.doc, i, s.geoValues));
+      if (a.all) return s.doc.pages.map((_, i) => pageContent(s.doc, i, s.geoValues, s.settings.angle));
       const i = typeof a.index === "number" ? a.index : s.doc.active;
       if (!s.doc.pages[i]) throw new Error(`No page ${i}; the document has ${s.doc.pages.length}.`);
-      return pageContent(s.doc, i, s.geoValues);
+      return pageContent(s.doc, i, s.geoValues, s.settings.angle);
     },
   },
   {
@@ -812,7 +817,7 @@ export const TOOLS: AgentTool[] = [
       await settle(h);
       const p = active(h);
       const s = h.snapshot();
-      return p?.kind === "lists" ? pageContent(s.doc, s.doc.active, s.geoValues) : "Done.";
+      return p?.kind === "lists" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) : "Done.";
     },
   },
   {
@@ -850,7 +855,7 @@ export const TOOLS: AgentTool[] = [
       if (a.diagnostics !== undefined) h.wizardDone(`ds:settings:${p.digits ?? "Auto"}:${a.diagnostics ? "Yes" : "No"}`);
       await settle(h);
       const s = h.snapshot();
-      return pageContent(s.doc, s.doc.active, s.geoValues);
+      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle);
     },
   },
   {
@@ -919,7 +924,7 @@ export const TOOLS: AgentTool[] = [
       if (err) throw new Error(err);
       await settle(h);
       const s = h.snapshot();
-      return pageContent(s.doc, s.doc.active, s.geoValues);
+      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle);
     },
   },
   {
@@ -981,7 +986,7 @@ export const TOOLS: AgentTool[] = [
       }));
       await settle(h);
       const s = h.snapshot();
-      return pageContent(s.doc, s.doc.active, s.geoValues);
+      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle);
     },
   },
   {
@@ -1175,7 +1180,7 @@ export const TOOLS: AgentTool[] = [
       if (err) throw new Error(err);
       await settle(h);
       const s = h.snapshot();
-      return pageContent(s.doc, s.doc.active, s.geoValues);
+      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle);
     },
   },
   {
@@ -1188,7 +1193,7 @@ export const TOOLS: AgentTool[] = [
       if (err) throw new Error(err);
       await settle(h);
       const s = h.snapshot();
-      return { ...(s.dialog ? { dialog: s.dialog } : {}), page: pageContent(s.doc, s.doc.active, s.geoValues) };
+      return { ...(s.dialog ? { dialog: s.dialog } : {}), page: pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) };
     },
   },
   {
@@ -1250,7 +1255,7 @@ export const TOOLS: AgentTool[] = [
       h.pick(item.action);
       await settle(h);
       const s = h.snapshot();
-      return { chose: item.label, ...(s.dialog ? { dialog: s.dialog } : {}), page: s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues) : stateOf(s) };
+      return { chose: item.label, ...(s.dialog ? { dialog: s.dialog } : {}), page: s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) : stateOf(s) };
     },
   },
   {
@@ -1287,7 +1292,7 @@ export const TOOLS: AgentTool[] = [
       } else h.key({ k: "enter" });
       await settle(h);
       const s = h.snapshot();
-      return { ...(s.dialog ? { dialog: s.dialog } : {}), page: s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues) : stateOf(s) };
+      return { ...(s.dialog ? { dialog: s.dialog } : {}), page: s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) : stateOf(s) };
     },
   },
   {
@@ -1299,7 +1304,7 @@ export const TOOLS: AgentTool[] = [
     run: async (a, h) => {
       await typeKeys(h, String(a.keys));
       const s = h.snapshot();
-      return { ...(s.dialog ? { dialog: s.dialog } : {}), ...(s.view === "doc" ? { page: pageContent(s.doc, s.doc.active, s.geoValues) } : { state: stateOf(s) }) };
+      return { ...(s.dialog ? { dialog: s.dialog } : {}), ...(s.view === "doc" ? { page: pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) } : { state: stateOf(s) }) };
     },
   },
 ];

@@ -225,14 +225,16 @@ type Place = { shapes: Map<string, Shape>; noCoords: Set<string>; inWindow: Set<
  * file's Graphing Angle, which is what the handheld turns by here.
  */
 export function graphConstruction(objs: GgObjects, axes: number, w: GraphWindow, p: GeometryPage, degree: number): void {
+  const unit = { x: pageSurface.w / (w.xmax - w.xmin), y: pageSurface.h / (w.ymax - w.ymin) };
   construction(objs, p, {
-    shapes: resolve(p.objects, envOf(p, degree)),
+    // As the page draws it, its values' words where it puts them.
+    shapes: resolve(p.objects, { ...envOf(p, degree), unit: "u", aspect: unit.y / unit.x }),
     noCoords: new Set(),
     inWindow: new Set(p.objects.map((o) => o.id)),
     axes,
     // A point that isn't there right now is at the page's corner here too (NOWHERE).
     page: (q) => (q === NOWHERE ? { x: 0, y: 0 } : toPage(w, q)),
-    unit: { x: pageSurface.w / (w.xmax - w.xmin), y: pageSurface.h / (w.ymax - w.ymin) },
+    unit,
     graph: { degree },
   });
 }
@@ -426,7 +428,7 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
       ["stat", stat],
     ]);
     record(o, id, "number");
-    const words = s?.t === "value" ? (graph ? s.text.replace(/ cm(²?)$/, " u$1") : s.text) : "";
+    const words = s?.t === "value" ? s.text : "";
     const text = words && o.store ? `${o.store}=${words}` : words;
     // The box's top-left corner: the reader takes its middle, near its foot, as where the value is.
     const where = o.at ?? (s?.t === "value" ? s.at : undefined) ?? { x: 0, y: 0 };

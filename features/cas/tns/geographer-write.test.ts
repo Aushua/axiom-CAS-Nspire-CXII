@@ -293,6 +293,39 @@ describe("measurements and conditions on a graph", () => {
     expect(lost(parabola(-2, 5), 8)).toEqual([]);
   });
 
+  it("name the circle arcs the handheld draws past their ends, images too, in a window that isn't square", () => {
+    const objects: GeoObj[] = [
+      { id: "A", kind: "point", x: 2, y: -4 },
+      { id: "B", kind: "point", x: 5, y: -2 },
+      { id: "C", kind: "point", x: 7, y: -4 },
+      { id: "a1", kind: "arc", a: "A", b: "B", c: "C" },
+      { id: "o1", kind: "transform", op: "symmetry", of: "a1", by: ["A"] },
+      { id: "o2", kind: "transform", op: "symmetry", of: "B", by: ["A"] },
+    ];
+    const lost = (ymax: number) => graphsUnwritten(graphs({ geo: { objects }, window: { xmin: -8, xmax: 8, ymin: -ymax, ymax, xscl: 1, yscl: 1 } }));
+    expect(lost(20)).toEqual(["arc", "arc"]);
+    expect(lost(16 / 3)).toEqual([]);
+  });
+
+  it("put a length's words beside its segment as the page draws it, where the window's scales differ", () => {
+    // A segment up the page at 45° on the screen: 2 across is as far as 8 up.
+    const objects: GeoObj[] = [
+      { id: "A", kind: "point", x: 0, y: 0 },
+      { id: "B", kind: "point", x: 2, y: 8 },
+      { id: "s1", kind: "segment", a: "A", b: "B" },
+      { id: "m1", kind: "measure", what: "length", of: ["s1"] },
+    ];
+    const window = { xmin: -8, xmax: 8, ymin: -64 / 3, ymax: 64 / 3, xscl: 1, yscl: 1 };
+    const raw = rawObjects(graphsCard(graphs({ geo: { objects }, window })));
+    const text = raw.find((o) => o.type === "text" && / u$/m.test(o.fields.chrs ?? ""))!;
+    expect(text.fields.chrs).toContain("8.246 u");
+    // The words' middle, near their foot, half a unit off the segment's middle, square to it on the screen.
+    const mid = toPage(window, { x: 1, y: 4 });
+    const n = (k: string) => Number(text.fields[k]!.replace(/−/g, "-"));
+    const cm = 2; // a unit across
+    expect([n("x") + n("w") / 2 - mid.x, n("y") - n("h") - mid.y]).toEqual([expect.closeTo((-0.5 * cm) / Math.SQRT2, 6), expect.closeTo((0.5 * cm) / Math.SQRT2, 6)]);
+  });
+
   it("are the problem's variables, an angle in the file's Graphing Angle", () => {
     const value = (degree?: number) => Object.fromEntries(graphsSym(page, degree).map((v) => [v.name, v.value]));
     expect(value(1)).toMatchObject({ k: "2", len: "5", twice: "10", ang: "306.869897645844" });

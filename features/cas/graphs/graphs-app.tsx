@@ -32,7 +32,7 @@ import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { autoScale, deName, endNumber, fmt3, fnName, isPar, isStandardWindow, pageDigits, parNames, placePointLabels, relName, stopAt, type GraphWindow, type Samples, type TraceStop } from "./model";
+import { autoScale, deName, endNumber, fmt3, fnName, isPar, isStandardWindow, pageDigits, parNames, placePointLabels, relName, stopAt, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphRef, type GraphTarget } from "./targets";
 import { parseTerms, SEQ_TERMS, seqName, seqTermsCommand } from "./sequence";
@@ -603,18 +603,7 @@ export function GraphsApp({
       const r = el.getBoundingClientRect();
       const fx = (e.clientX - r.left) / r.width;
       const fy = (e.clientY - r.top) / r.height;
-      const x0 = cur.xmin + fx * (cur.xmax - cur.xmin);
-      const y0 = cur.ymax - fy * (cur.ymax - cur.ymin);
-      const k = e.deltaY > 0 ? 1.15 : 1 / 1.15;
-      set({
-        ...cur,
-        xmin: x0 - (x0 - cur.xmin) * k,
-        xmax: x0 + (cur.xmax - x0) * k,
-        ymin: y0 - (y0 - cur.ymin) * k,
-        ymax: y0 + (cur.ymax - y0) * k,
-        xscl: autoScale(x0 - (x0 - cur.xmin) * k, x0 + (cur.xmax - x0) * k),
-        yscl: autoScale(y0 - (y0 - cur.ymin) * k, y0 + (cur.ymax - y0) * k, "y"),
-      });
+      set(wheelZoom(cur, cur.xmin + fx * (cur.xmax - cur.xmin), cur.ymax - fy * (cur.ymax - cur.ymin), e.deltaY > 0));
     };
     el.addEventListener("wheel", wheel, { passive: false });
     return () => el.removeEventListener("wheel", wheel);
