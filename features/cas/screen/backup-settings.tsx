@@ -23,8 +23,8 @@ function trouble(problem: Problem, folder: string, failed: string[], refused = f
   if (problem === "ask" && refused) return `Paused: the browser said no. Choosing “${folder}” again with Change folder gives permission too.`;
   if (problem === "ask") return `Paused: the browser needs your permission again to write to “${folder}”. If it offers to allow it on every visit, choose that and it won't ask again.`;
   if (problem === "gone") return `Paused: “${folder}” can't be found. Connect the drive it's on, or choose another folder.`;
-  if (problem === "full") return `Paused: there's no room left on the disk “${folder}” is on.`;
-  const [first, ...rest] = failed;
+  if (problem === "full") return `Paused: there's no room left on the disk “${folder}” is on. Free some space there, or choose another folder.`;
+  const [first, ...rest] = failed.map((f) => f.replace(/\.axiom$/, ""));
   return `${first ? `“${first}”` : "A document"}${rest.length ? ` and ${rest.length} more` : ""} couldn't be written. Axiom will try again.`;
 }
 
@@ -152,7 +152,7 @@ export function useBackup({ onShow, onDownload }: { onShow: () => void; onDownlo
             },
           });
         else
-          toast(`${problem === "failed" ? "Some documents weren't backed up" : "Folder backup is paused"}. ${trouble(problem, folder, failed).replace(/^Paused: ./, (s) => s.slice(-1).toUpperCase())}`, {
+          toast(`${problem === "failed" ? (failed.length > 1 ? "Some documents weren't backed up" : "A document wasn't backed up") : "Folder backup is paused"}. ${trouble(problem, folder, failed).replace(/^Paused: ./, (s) => s.slice(-1).toUpperCase())}`, {
             ...NOTICE,
             action: { label: "Open Settings", onClick: () => act.current.onShow() },
           });

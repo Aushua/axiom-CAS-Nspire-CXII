@@ -17,6 +17,13 @@ const pickable = () => {
     queryPermission: async () => (localStorage.getItem("test.lapsed") ? "prompt" : "granted"),
     requestPermission: async () => (localStorage.removeItem("test.lapsed"), "granted"),
   });
+  // Writing fails with the error localStorage names, as a full disk or a locked file does.
+  const write = FileSystemFileHandle.prototype.createWritable;
+  FileSystemFileHandle.prototype.createWritable = async function (o) {
+    const error = localStorage.getItem("test.writing");
+    if (error) throw new DOMException("test", error);
+    return write.call(this, o);
+  };
 };
 
 const putTheirs = async () => {
@@ -134,6 +141,33 @@ describe("folder backup", () => {
     await screen.getByRole("button", "Allow access").tap();
 
     await expect.poll(async () => Object.keys(await browser.evaluate(inFolder)), { timeout: 20_000 }).toContain("Quiz (2).axiom");
+  });
+
+  test("a document that couldn't be written is named, and the notice leaves when Settings opens", async ({ app, screen, browser }) => {
+    await chooseFolder(app, screen, browser);
+    await browser.evaluate(() => (localStorage.setItem("test.writing", "InvalidStateError"), true));
+    await saveQuiz(screen);
+    const notice = screen.getByText("A document wasn't backed up");
+    await notice.first().waitFor({ timeout: 20_000 });
+    await screen.getByRole("button", "Open Settings").tap();
+
+    await expect(screen.getByRole("dialog", "Settings").getByText("“Quiz” couldn't be written. Axiom will try again.")).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  });
+
+  test("a full disk says what to do, and Try again carries on once there's room", async ({ app, screen, browser }) => {
+    await chooseFolder(app, screen, browser);
+    await browser.evaluate(() => (localStorage.setItem("test.writing", "QuotaExceededError"), true));
+    await saveQuiz(screen);
+    await screen.getByText("Folder backup is paused").first().waitFor({ timeout: 20_000 });
+    await screen.getByRole("button", "Open Settings").tap();
+    const settings = screen.getByRole("dialog", "Settings");
+    await settings.getByText(/Free some space there, or choose another folder/).waitFor();
+    await browser.evaluate(() => (localStorage.removeItem("test.writing"), true));
+    await settings.getByRole("button", "Try again").tap();
+
+    await expect(settings.getByRole("button", "Back up now")).toBeVisible();
+    expect(Object.keys(await browser.evaluate(inFolder))).toContain("Quiz (2).axiom");
   });
 
   test("Settings has no Backup during Press-to-Test", async ({ app, screen, browser }) => {
