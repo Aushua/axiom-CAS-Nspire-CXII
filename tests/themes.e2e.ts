@@ -8,6 +8,16 @@ const ADDONS = ["practice", "formulas", "keycoach", "worksheet", "teacher", "les
 /** How far the page can scroll sideways. */
 const over = () => document.documentElement.scrollWidth - innerWidth;
 
+/** How light the wash behind Practice's Hint and Answer is, 0 to 255: white shows on a dark panel, a dark one on cream. */
+const wash = () => {
+  const row = document.querySelector("form [aria-pressed]")!.parentElement!;
+  const pen = document.createElement("canvas").getContext("2d")!;
+  pen.fillStyle = getComputedStyle(row).backgroundColor;
+  pen.fillRect(0, 0, 1, 1);
+  const [r, g, b] = pen.getImageData(0, 0, 1, 1).data;
+  return Math.max(r!, g!, b!);
+};
+
 /** The page in a theme, at a phone's width unless `size` says otherwise, with these add-ons installed. */
 async function openIn(app: App, screen: Screen, browser: Browser, theme: string, addons: string[] = [], size = PHONE) {
   await browser.setViewport(size);
@@ -59,4 +69,15 @@ describe("themes on a computer", () => {
 
     expect(await browser.evaluate(over)).toBeLessThanOrEqual(0);
   });
+
+  for (const [theme, shows] of [["paper", "darker"], ["studio", "lighter"]] as const)
+    test(`an add-on's panel draws its fills ${shows} than itself in ${theme}`, async ({ app, screen, browser }) => {
+      await openIn(app, screen, browser, theme, ["practice"], { width: 1440, height: 900 });
+      await screen.getByRole("button", "Practice").tap();
+      await screen.getByRole("button", "Hint", { exact: true }).waitFor();
+
+      const light = await browser.evaluate(wash);
+      if (theme === "paper") expect(light).toBeLessThan(80);
+      else expect(light).toBeGreaterThan(200);
+    });
 });
