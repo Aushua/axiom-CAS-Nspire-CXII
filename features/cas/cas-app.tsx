@@ -127,7 +127,7 @@ import { canBackUpToFolder, forgetFolder, scratchpadKept } from "./files/backup"
 import { isShareFragment, readShareFragment, AXIOM_EXT, axiomFile, shareFragment } from "./files/share";
 import { ShareMenu } from "./screen/share-menu";
 import { AddonIcons, ChromeButton, Island, KeysButton, LAYOUT_SPRING, MoreMenu, PaperTabs, PhoneTabs, PictureButtons, ScreenStrip, SettingsButton, SplitPane, slotEnter, slotKind } from "./screen/layouts";
-import { importTns } from "./tns/import";
+import { importTns, pageGgSettings } from "./tns/import";
 import { ListsApp } from "./lists/lists-app";
 import { listsContextMenu, listsMenu, listsVarMenu, PALETTE as COLOUR_PALETTE, type ListsMenuInfo } from "./lists/lists-menu";
 import * as sheet from "./lists/sheet";
@@ -137,11 +137,11 @@ import { mathBoxAttributes, notesContextMenu, notesMenu, readMathBoxAttributes }
 import { DataStatsApp } from "./data/data-app";
 import { dataContextMenu, dataMenu, type DataUnder } from "./data/data-menu";
 import { dataKey, dataTakesEsc } from "./data/keys";
-import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, VIEW as GEO_VIEW, withAnalyticWindow, zoomed as zoomedGeo } from "./geometry/geometry-app";
+import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, VIEW as GEO_VIEW, withAnalyticWindow, withWindow, zoomed as zoomedGeo } from "./geometry/geometry-app";
 import { COLOUR_OPTIONS } from "./graphs/colours";
 import { geometryContextMenu, onGraphsPage, geometryMenu, type GeoUnder, type RecentItem } from "./geometry/geometry-menu";
 import { freeNames } from "./geometry/numeric";
-import { ASKS, nextId as nextGeoId, nextLabel as nextGeoLabel, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool } from "./geometry/model";
+import { ASKS, geoAngleOf, graphAngleOf, inOwnUnits, labelNewPoints, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool } from "./geometry/model";
 import { effectivePlot, logicalPage, NO_INFO, ONE_VAR, type DataInfo } from "./data/plot";
 import type { GraphWindow } from "./graphs/model";
 import { PythonCanvas, PythonEditor, PythonShell, type DrawOp } from "./python/python-app";
@@ -846,8 +846,8 @@ export function CasApp() {
       // What's measured on a graph is in its Graphing Angle, on a Geometry page in its Geometry Angle.
       const objects = pg.kind === "geometry" ? pg.objects : pg.kind === "graphs" ? (pg.geo?.objects ?? []) : [];
       if ((pg.kind !== "geometry" && pg.kind !== "graphs") || problemOf(pg) !== activeProblem || !objects.some((o) => (o.kind === "measure" || o.kind === "calc") && o.store)) continue;
-      const radians = pg.kind === "graphs" ? graphMeasures(pg, settings.angle).radians : pg.gsettings?.geoAngle === "Radian";
-      const shapes = resolveGeo(objects, { vars: Object.fromEntries((pg.sliders ?? []).map((sl) => [sl.name, sl.value])), radians });
+      const angles = pg.kind === "graphs" ? graphMeasures(pg, settings.angle) : { angle: geoAngleOf(pg, settings.angle), graphAngle: graphAngleOf(pg, settings.angle) };
+      const shapes = resolveGeo(objects, { vars: Object.fromEntries((pg.sliders ?? []).map((sl) => [sl.name, sl.value])), ...angles });
       for (const o of objects) {
         const s = shapes.get(o.id);
         if ((o.kind === "measure" || o.kind === "calc") && o.store && s?.t === "value" && Number.isFinite(s.value))
@@ -2324,6 +2324,8 @@ export function CasApp() {
         const page = newPage(kind, problemOf(d.pages[d.active]));
         // Its entry line starts on the problem's next free function number.
         if (page.kind === "graphs") page.editing = nextFree(page, takenFns);
+        // An opened .tns's Graphs & Geometry Settings are every page's, as on the handheld.
+        if (d.tnsDocument && (page.kind === "graphs" || page.kind === "geometry")) page.gsettings = { ...page.gsettings, ...pageGgSettings(d.tnsDocument, current.current.settings) };
         if (target) return fillRegion(d, target.group, target.slot, page);
         // After the whole of a page laid out with several apps, not between them.
         const u = units(d)[unitOf(d, d.active)];
@@ -3269,8 +3271,7 @@ export function CasApp() {
       if (id === "zoomFit") return void zoomToFit();
       if (id.startsWith("zoom")) {
         // The page's Graphing Angle, or the document's when it's Auto.
-        const angle = (g: GraphsPage) => ({ Radian: "rad", Degree: "deg", Gradian: "grad" } as const)[g.gsettings?.graphAngle ?? ""] ?? settings.angle ?? "rad";
-        setGraphs((g) => ({ ...g, window: zoomed(id, g.window, samples.current, 1.5, fitPoints.current, angle(g)), marks: [] }));
+        setGraphs((g) => ({ ...g, window: zoomed(id, g.window, samples.current, 1.5, fitPoints.current, graphAngleOf(g, settings.angle)), marks: [] }));
       } else if (id === "windowSettings" && page?.kind === "graphs") {
         const w = page.window;
         // As the handheld shows them: up to 13 decimal places (−6.6666666666667), or the text an end was set as (2*π).
@@ -4211,7 +4212,7 @@ export function CasApp() {
             // Plane Geometry is always square, so Zoom – Square leaves the view as it is.
             if (z === "square") return p;
             // Zoom – Fit and Zoom – Data: everything on the page in view.
-            const pts = [...resolveGeo(p.objects).values()].flatMap((sh) => (sh.t === "pt" ? [sh.p] : sh.t === "line" && sh.bound === "segment" ? [sh.p, sh.q] : sh.t === "circle" ? [{ x: sh.c.x - sh.r, y: sh.c.y - sh.r }, { x: sh.c.x + sh.r, y: sh.c.y + sh.r }] : sh.t === "poly" ? sh.pts : sh.t === "value" ? [sh.at] : []));
+            const pts = [...resolveGeo(p.objects).values()].flatMap((sh) => (sh.t === "pt" ? [sh.p] : sh.t === "line" && sh.bound === "segment" ? [sh.p, sh.q] : sh.t === "circle" ? [{ x: sh.c.x - sh.r, y: sh.c.y - (sh.ry ?? sh.r) }, { x: sh.c.x + sh.r, y: sh.c.y + (sh.ry ?? sh.r) }] : sh.t === "poly" ? sh.pts : sh.t === "value" ? [sh.at] : []));
             if (!pts.length) return { ...p, view: v };
             const [x0, x1] = [Math.min(...pts.map((q) => q.x)), Math.max(...pts.map((q) => q.x))];
             const [y0, y1] = [Math.min(...pts.map((q) => q.y)), Math.max(...pts.map((q) => q.y))];
@@ -4224,7 +4225,7 @@ export function CasApp() {
         else if (id === "geoViewGraphing" || id === "geoView3d") {
           // Graphing and 3D Graphing: the page becomes a Graphs page in that view, its construction and texts kept.
           const g = newPage("graphs", problemOf(page)) as GraphsPage;
-          const next: GraphsPage = { ...g, id: page.id, problem: page.problem, editing: null, geo: { objects: page.objects, tool: null, sel: null }, ...(page.pathSeconds ? { pathSeconds: page.pathSeconds } : {}), ...(page.texts ? { texts: page.texts } : {}), ...(id === "geoView3d" ? { view: "3d" as const } : {}) };
+          const next: GraphsPage = { ...g, id: page.id, problem: page.problem, editing: null, geo: { objects: inOwnUnits(page.objects).objs, tool: null, sel: null }, ...(page.pathSeconds ? { pathSeconds: page.pathSeconds } : {}), ...(page.texts ? { texts: page.texts } : {}), ...(id === "geoView3d" ? { view: "3d" as const } : {}) };
           updatePage(page.id, () => next);
         }
         else if (id === "geoClear")
@@ -4242,6 +4243,8 @@ export function CasApp() {
         else if (id === "geoAnalytic") {
           // An older page with the analytic frame drawn on it: Hide takes it away.
           if (page.analytic) setGeo((p) => ({ ...p, analytic: undefined }));
+          // One from a file with figures in it comes back with them.
+          else if (windowUnits(page.objects).size) setGeo((p) => ({ ...p, analytic: true }));
           else {
             // Showing the analytic window makes the page Graphs in its Plane Geometry view, entry line open, so the
             // menu is Graphs' from then on, as the handheld's is (checked on a real CX II CAS); the construction stays.
@@ -4252,7 +4255,7 @@ export function CasApp() {
         else if (id === "geoGrid") setGeo((p) => ({ ...p, grid: !p.grid }));
         else if (id === "geoZoomIn") setGeo((p) => zoomedGeo(p, 0.8));
         else if (id === "geoZoomOut") setGeo((p) => zoomedGeo(p, 1.25));
-        else if (id === "geoZoomReset") setGeo((p) => ({ ...p, view: undefined, window: undefined }));
+        else if (id === "geoZoomReset") setGeo((p) => ({ ...p, view: undefined, ...(p.unit ? {} : { window: undefined }) }));
         else if (id === "geoHideShow") geoDialog("hide", page);
         else if (id === "geoAttrs") geoDialog("attrs", page);
         else if (id === "geoText") geoDialog("text", page);
@@ -4844,7 +4847,7 @@ export function CasApp() {
         const [xmin, xmax, , ymin, ymax] = built.slice(10).split(":").map((v) => Number(v.trim().replace(/−/g, "-")));
         if (![xmin, xmax, ymin, ymax].every(Number.isFinite) || !(xmax! > xmin!) || !(ymax! > ymin!)) return setError("Error: Invalid window settings");
         // The analytic window's range; the plane isn't moved, as on the handheld.
-        setGeo((p) => ({ ...p, window: { ...(p.window ?? STANDARD), xmin: xmin!, xmax: xmax!, ymin: ymin!, ymax: ymax! } }));
+        setGeo((p) => withWindow(p, { ...(p.window ?? STANDARD), xmin: xmin!, xmax: xmax!, ymin: ymin!, ymax: ymax! }));
         return;
       }
       if (built.startsWith("geostore:")) {
@@ -4869,7 +4872,7 @@ export function CasApp() {
             setTimeout(() => setError(`Error: ${r.error}`));
             return p;
           }
-          return { ...p, objects: r.objs! };
+          return { ...p, objects: p.gsettings?.labelPoints ? labelNewPoints(p.objects, r.objs!) : r.objs! };
         });
         return;
       }
@@ -4912,7 +4915,10 @@ export function CasApp() {
         const [xs = "", ys = ""] = built.slice(10).split(":");
         const [x, y] = [Number(xs.trim().replace("−", "-")), Number(ys.trim().replace("−", "-"))];
         if (![x, y].every(Number.isFinite)) return setError("Error: Type two numbers");
-        (page?.kind === "graphs" ? setGraphGeo : setGeo)((p) => ({ ...p, objects: [...p.objects, { id: nextGeoLabel(p.objects), kind: "point", x, y }] }));
+        (page?.kind === "graphs" ? setGraphGeo : setGeo)((p) => {
+          const id = nextGeoLabel(p.objects);
+          return { ...p, objects: [...p.objects, { id, kind: "point", x, y, ...(p.gsettings?.labelPoints ? { label: id } : {}) }] };
+        });
         return;
       }
       if (built.startsWith("saveas:")) {
@@ -5646,10 +5652,15 @@ export function CasApp() {
           showMenu(graph3dContextMenu(page, recentUsed.current.graphs ?? [], COLOUR_PALETTE));
           return;
         }
-        if (page?.kind === "graphs" && page.view !== "3d" && page.geo?.sel) {
-          // A selected point, line or shape: its own menu, as on a Geometry page (with axes unless the view is Plane Geometry).
-          const kind = page.geo.objects.find((o) => o.id === page.geo!.sel)?.kind ?? "";
-          showMenu(graphsObjectContextMenu(onGraphsPage(geometryContextMenu({ ...geoOfGraph(page), axes: page.view !== "plane" }, recentUsed.current.graphs ?? [], [...defined].sort())), kind));
+        // What's drawn on the graph: the object under the pointer, which becomes the selection as on a Geometry page, or the selected one.
+        const onGraph = page?.kind === "graphs" && page.view !== "3d" && page.geo ? page.geo : undefined;
+        const underGeo = onGraph?.objects.length ? geoPointer.current : undefined;
+        const drawn = (underGeo && "obj" in underGeo ? underGeo.obj : underGeo && "label" in underGeo ? underGeo.label : null) ?? onGraph?.sel;
+        if (page?.kind === "graphs" && onGraph && drawn && onGraph.objects.some((o) => o.id === drawn)) {
+          // A point, line or shape: its own menu, as on a Geometry page (with axes unless the view is Plane Geometry).
+          const kind = onGraph.objects.find((o) => o.id === drawn)!.kind;
+          if (onGraph.sel !== drawn) setGraphGeo((g) => ({ ...g, sel: drawn }));
+          showMenu(graphsObjectContextMenu(onGraphsPage(geometryContextMenu({ ...geoOfGraph(page), sel: drawn, axes: page.view !== "plane" }, recentUsed.current.graphs ?? [], [...defined].sort())), kind));
           return;
         }
         if (page?.kind === "graphs" && page.view !== "3d" && !page.geo?.sel) {
@@ -7241,8 +7252,11 @@ export function CasApp() {
    * The angle the top bar shows: a Graphs page's Graphing Angle and a Geometry page's Geometry
    * Angle (Degree unless changed) when they aren't Auto, else the document's. Checked on a real
    * CX II CAS: a new Geometry page in a Radian document shows DEG, and RAD once its angle is Auto.
+   * With an opened file's analytic window showing it's the Graphing Angle, as on a Graphs page, whose
+   * Plane Geometry view has the Geometry Angle.
    */
-  const ownAngle = page?.kind === "geometry" ? (page.gsettings?.geoAngle ?? "Degree") : page?.kind === "graphs" ? page.gsettings?.graphAngle : undefined;
+  const inPlane = page?.kind === "geometry" ? !(page.unit && page.analytic) : page?.kind === "graphs" && page.view === "plane" && page.hideAnalytic !== false;
+  const ownAngle = page?.kind === "graphs" || page?.kind === "geometry" ? (inPlane ? (page.gsettings?.geoAngle ?? "Degree") : page.gsettings?.graphAngle) : undefined;
   const shownAngle = ({ Radian: "RAD", Degree: "DEG", Gradian: "GRAD" } as const)[ownAngle ?? ""] ?? (settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD");
   const infoDirty = !isScratch && dirty;
   const infoSaved = !isScratch && Boolean(openPath);
@@ -7867,6 +7881,7 @@ export function CasApp() {
                   onError={setError}
                   onAsk={askGeoAmount}
                   env={geoEnv}
+                  angle={settings.angle}
                   onConditions={geoConditions}
                   pointer={geoPointer}
                   onCtxMenu={() => handleKey({ k: "ctxmenu" })}
@@ -8011,7 +8026,7 @@ export function CasApp() {
               {view === "doc" && page?.kind === "graphs" && page.view !== "3d" && !page.table && (page.geo?.objects.length || page.geo?.tool) ? (
                 <GeometryApp
                   key={`graphgeo${page.id}`}
-                  page={geoOfGraph(page, graphMeasures(page, settings.angle).radians)}
+                  page={geoOfGraph(page, settings.angle)}
                   env={{ ...geoEnv, ...Object.fromEntries((page.sliders ?? []).map((sl) => [sl.name, sl.value])) }}
                   overlay={{
                     // The figure follows both axes, but for the plane with none showing: a circle there is round, a cm the same both ways.
@@ -8022,6 +8037,7 @@ export function CasApp() {
                       ...(page.view === "plane" && page.hideAnalytic !== false ? {} : { h: page.window.ymax - page.window.ymin }),
                     },
                     unit: graphMeasures(page, settings.angle).unit,
+                    idle: !page.tool && !page.zoomBox && !page.mathDraw,
                     onZoom: (about, out) => setGraphs((g) => ({ ...g, window: wheelZoom(g.window, about.x, about.y, out) })),
                     onView: (v) =>
                       setGraphs((g) => {
@@ -8030,6 +8046,8 @@ export function CasApp() {
                       }),
                   }}
                   onChange={setGraphGeo}
+                  pointer={geoPointer}
+                  onCtxMenu={() => handleKey({ k: "ctxmenu" })}
                   onError={setError}
                   onAsk={askGeoAmount}
                 />
@@ -8457,11 +8475,11 @@ function pageTakesEsc(page: Page | undefined, py: { status: PyStatus; canvas: Dr
   }
 }
 
-/** A Graphs page's construction as the Geometry view and keys take it: no grid or axes of its own. Its angles are in the page's Graphing Angle, as on the handheld (radians). */
-const geoOfGraph = (g: GraphsPage, radians = false): GeometryPage => ({
+/** A Graphs page's construction as the Geometry view and keys take it: no grid or axes of its own. Its settings are the page's; given the document's angle, its own is what the figure is in (graphMeasures). */
+const geoOfGraph = (g: GraphsPage, angle?: Settings["angle"]): GeometryPage => ({
   kind: "geometry",
   id: g.id,
-  ...(radians ? { gsettings: { geoAngle: "Radian" } } : {}),
+  gsettings: { ...g.gsettings, ...(angle ? { geoAngle: ({ rad: "Radian", deg: "Degree", grad: "Gradian" } as const)[graphMeasures(g, angle).angle] } : {}) },
   objects: g.geo?.objects ?? [],
   tool: g.geo?.tool ?? null,
   sel: g.geo?.sel ?? null,

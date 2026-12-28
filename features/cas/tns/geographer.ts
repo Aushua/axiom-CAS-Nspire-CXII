@@ -15,11 +15,12 @@
  * Objects built in ways Axiom has no match for are counted in `lost`, so
  * the student is told; labels, tick numbers and other decoration are not.
  */
-import { meet, paramAt, resolve, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
+import { meet, paramAt, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { autoScale, windowInput, type GraphWindow } from "../graphs/model";
 import { DE_DEFAULTS, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
 import { textWidth } from "./geographer-write";
+import { HELPER_COLOUR } from "./geometry-write";
 import { read3d, type Read3d, unshaded } from "./graph3d";
 
 /** One object of <gg:objs>: its element name and its children's text by name. */
@@ -32,6 +33,8 @@ export type GeoGrapherPage = Read3d & {
   axes: boolean;
   /** Geometry: its axes run right across the page rather than being its analytic window. */
   pageAxes?: boolean;
+  /** Geometry: the analytic window's units in a centimetre, across and up, when it isn't Axiom's own (1 cm units) and is shown, holds something or has a range of its own. */
+  unit?: Pt;
   grid: boolean;
   /** In graph coordinates on a Graphs page, cm on a Geometry page. */
   objects: GeoObj[];
@@ -80,8 +83,8 @@ const chrsText = (chrs: string) => fromTiChars(chrs.replace(/^(?:\S+(?: |$)){6}/
 const VAR = /^[A-Za-z][A-Za-z0-9_]*$/;
 const SLIDER_NAME = /^\p{L}[\p{L}\p{N}_]*$/u;
 
-/** onLost: told of each object left out (for checking a file by hand). degree: what a degree is in the file's Graphing Angle, which a Graphs page turns by (1, or π/180 in radians). */
-export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degree = 1): GeoGrapherPage {
+/** onLost: told of each object left out (for checking a file by hand). degree: what a degree is in the file's Graphing Angle, which a Graphs page turns by (1, or π/180 in radians); geo: in its Geometry Angle. */
+export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degree = 1, geo = 1): GeoGrapherPage {
   const axesSys = raw.find((o) => o.type === "axes_system");
   const f = axesSys?.fields ?? {};
   const [umin, umax, vmin, vmax] = [num(f.umin), num(f.umax), num(f.vmin), num(f.vmax)];
@@ -100,15 +103,24 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   // The axes system's fsmo is 1 on a plane Geometry page (its axes, when shown, are the
   // analytic window) and 0 on Graphs; a file without it is Graphs if it graphs anything.
   const app = f.fsmo !== undefined ? (f.fsmo === "1" && !graphs.length ? "geometry" : "graphs") : graphs.length || axisShown ? "graphs" : "geometry";
+  // What's in a Geometry page's analytic window stands on points of its axes, and is in the window's
+  // units, its lengths and directions too, as on a Graphs page (checked on a real CX II CAS). One of 1 cm units is Axiom's own (geometry-write.ts), read as cm.
+  const inWindow = new Set<string>();
+  if (app === "geometry" && Math.abs(kx - 1) + Math.abs(ky - 1) > 1e-9) {
+    const typeOf = new Map(raw.map((o) => [o.fields.id, o.type]));
+    for (const o of raw)
+      if (o.fields.id && o.type !== "label" && o.type !== "text" && (o.fields["pton_axes.x"] !== undefined || (o.fields.par ?? "").split(/\s+/).some((x) => inWindow.has(x) && typeOf.get(x) !== "number"))) inWindow.add(o.fields.id);
+  }
   // A Graphs page's construction is in graph coordinates; a Geometry page's in cm about the origin.
   const at = (o: RawObj): Pt | null => {
+    const graph = app === "graphs" || inWindow.has(o.fields.id ?? "");
     // A point of the axes says where it is on them, in full.
-    const on = app === "graphs" ? { x: num(o.fields["pton_axes.x"]), y: num(o.fields["pton_axes.y"]) } : null;
+    const on = graph ? { x: num(o.fields["pton_axes.x"]), y: num(o.fields["pton_axes.y"]) } : null;
     if (on && Number.isFinite(on.x) && Number.isFinite(on.y)) return on;
     const x = num(o.fields.x);
     const y = num(o.fields.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return app === "graphs" ? { x: (x - x0) * kx, y: (y - y0) * ky } : { x: x - x0, y: y - y0 };
+    return graph ? { x: (x - x0) * kx, y: (y - y0) * ky } : { x: x - x0, y: y - y0 };
   };
 
   const byId = new Map<string, RawObj>();
@@ -167,13 +179,25 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     const cond = conditions(src) ?? conditions(textOf.get(ti));
     // asho 0 on an object with a Show When is what that made it as the file was saved, not Hide/Show.
     const obj = { ...o, ...(shown(src) || cond?.show ? {} : { hidden: true }), ...(attrs ? { attrs } : {}), ...(label ? { label } : {}), ...(cond ? { cond } : {}) } as GeoObj;
+    if (attrs?.colour === HELPER_COLOUR) {
+      const { colour: _colour, ...rest } = attrs;
+      if (Object.keys(rest).length) obj.attrs = rest;
+      else delete obj.attrs;
+      if (obj.hidden && !label && !cond) helpers.add(obj.id);
+    }
     objects.push(obj);
+    if (obj.kind === "point" && inWindow.has(ti)) windowPoints.add(obj.id);
     ids.set(ti, obj.id);
     shapes = null;
   };
+  /** The hidden objects Axiom's own export put in for the handheld, by Axiom id. */
+  const helpers = new Set<string>();
+  /** The points of the analytic window, by Axiom id: in its units until everything's read. */
+  const windowPoints = new Set<string>();
   /** A hidden point Axiom needs where TI keeps a direction or a size instead (line_p's direction, rect_pp's width). */
-  const helperAt = (q: Pt) => {
+  const helperAt = (q: Pt, ti: string) => {
     const h = nextId(objects, "point");
+    if (inWindow.has(ti)) windowPoints.add(h);
     objects.push({ id: h, kind: "point", x: q.x, y: q.y, hidden: true });
     shapes = null;
     return h;
@@ -340,7 +364,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
           if (d.length === 2 && d.every(Number.isFinite) && s?.t === "pt") {
             const step = { x: d[0]!, y: d[1]! };
             const kind = ctor === "ray_p" ? "ray" : "line";
-            add({ id: id(kind), kind, a: p[0]!, b: helperAt({ x: s.p.x + step.x, y: s.p.y + step.y }) }, ti, o);
+            add({ id: id(kind), kind, a: p[0]!, b: helperAt({ x: s.p.x + step.x, y: s.p.y + step.y }, ti) }, ti, o);
           } else lose(o);
         } else if (ctor === "perpbis_s" || ctor === "perpbis_pp") {
           // The perpendicular bisector of a segment, or of two points.
@@ -372,7 +396,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
           const thirdAt = third && !(third.fields.x === "0" && third.fields.y === "0") ? at(third) : null;
           if ([d, ux, uy].every(Number.isFinite) && all && p.length === 2) {
             const step = { x: d * ux, y: d * uy };
-            const c = helperAt(b?.t === "pt" ? { x: b.p.x + step.x, y: b.p.y + step.y } : (thirdAt ?? step));
+            const c = helperAt(b?.t === "pt" ? { x: b.p.x + step.x, y: b.p.y + step.y } : (thirdAt ?? step), ti);
             add({ id: id("rectangle"), kind: "rectangle", a: p[0]!, b: p[1]!, c }, ti, o);
             vertices.set(ids.get(ti)!, [p[0], p[1], c]);
           } else lose(o);
@@ -622,7 +646,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
       else if (Number.isFinite(numbers.get(par[1] ?? "") ?? NaN)) {
         by = [p[2]];
         amount = numbers.get(par[1]!)!;
-        if (app === "graphs" && op === "rotation" && degree !== 1) amount = Number((amount / degree).toFixed(9));
+        const turn = app === "graphs" || inWindow.has(o.fields.id ?? "") ? degree : geo;
+        if (op === "rotation" && turn !== 1) amount = Number((amount / turn).toFixed(9));
       }
     }
     if (!of || !by) return lose(o);
@@ -714,6 +739,16 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     }
     return null;
   }
+
+  if (helpers.size) objects.splice(0, objects.length, ...withoutHelpers(objects, helpers));
+
+  // The window's figures are all read: their points go where they are on the page, as Axiom keeps them.
+  if (windowPoints.size)
+    for (let k = 0; k < objects.length; k++) {
+      const o = objects[k]!;
+      if (o.kind === "point" && windowPoints.has(o.id)) objects[k] = { ...o, x: o.x / kx, y: o.y / ky, unit: { x: kx, y: ky } };
+    }
+  shapes = null;
 
   // A value stays beside what it measures, as on the handheld; but two that Axiom would write in
   // the same place (a circle's area and circumference both go at its centre) go where TI had them.
@@ -815,6 +850,9 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     else delete s.colour;
   }
   const hideEndValues = axesSys?.fields.aalh === "1";
+  // The analytic window as the file has it: nothing to say of one that's hidden, empty and as the handheld starts it (−10 to 10 across).
+  const usual = Math.abs(umin + 10) + Math.abs(umax - 10) < 1e-6;
+  let unit = app === "geometry" && ok && Math.abs(kx - 1) + Math.abs(ky - 1) > 1e-9 && (axes || inWindow.size || !usual) ? { x: kx, y: ky } : undefined;
   if (app === "geometry") {
     // geos: the page's lengths are its cm over geos (0.5 shows a side 8 cm long on the page as
     // 16 cm, checked on a real CX II CAS). Axiom's cm are the ones measured, so the whole page,
@@ -823,21 +861,34 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     if (Number.isFinite(geos) && geos > 0 && geos !== 1) {
       const k = 1 / geos;
       const sc = (q: Pt): Pt => ({ x: q.x * k, y: q.y * k });
-      for (let i = 0; i < objects.length; i++) objects[i] = scaled(objects[i]!, k);
+      const units = windowUnits(objects);
+      // A radius in the analytic window is in its units, which geos leaves alone.
+      for (let i = 0; i < objects.length; i++) {
+        const o = objects[i]!;
+        objects[i] = o.kind === "circle" && units.has(o.id) ? o : scaled(o, k);
+      }
+      if (unit) unit = { x: unit.x / k, y: unit.y / k };
       for (const t of texts) Object.assign(t, sc(t));
       view = { x: view.x * k, y: view.y * k, w: view.w * k };
     }
   }
+  if (unit) {
+    // Its ticks are further apart than a graph's; the first one's number says how far.
+    for (const [ty, scl] of [["0", "xscl"], ["1", "yscl"]] as const) {
+      const tick = num(raw.find((o) => o.fields["axistic.ty"] === ty)?.fields.num);
+      if (tick > 0) window[scl] = tick;
+    }
+  }
   // An analytic window of 1 cm units with no end values is how Axiom's own axes, right across the page, are written (geometry-write.ts).
   const pageAxes = app === "geometry" && axes && hideEndValues && Math.abs(kx - 1) < 1e-9 && Math.abs(ky - 1) < 1e-9;
-  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost };
+  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */
 export function scaled(o: GeoObj, k: number): GeoObj {
   const sc = (q: Pt): Pt => ({ x: q.x * k, y: q.y * k });
   const out = { ...o, ...(o.labelAt ? { labelAt: sc(o.labelAt) } : {}) } as GeoObj;
-  if (out.kind === "point") return { ...out, x: out.x * k, y: out.y * k };
+  if (out.kind === "point") return { ...out, x: out.x * k, y: out.y * k, ...(out.unit ? { unit: { x: out.unit.x / k, y: out.unit.y / k } } : {}) };
   if (out.kind === "circle" && out.r !== undefined) return { ...out, r: out.r * k };
   if ((out.kind === "measure" || out.kind === "calc") && out.at) return { ...out, at: sc(out.at) } as GeoObj;
   return out;
@@ -1048,6 +1099,62 @@ function geoAttrs(o: RawObj): GeoAttrs | undefined {
   const fill = Number.isInteger(f) && f >= 0 && f <= 0xffffff ? hex(f ^ 0x000100) : undefined;
   const attrs = { ...(weight ? { weight } : {}), ...(style ? { style } : {}), ...(colour ? { colour } : {}), ...(fill ? { fill } : {}) };
   return Object.keys(attrs).length ? attrs : undefined;
+}
+
+/**
+ * What Axiom's export built with hidden helpers (geometry-write.ts), as it was before: a transfer along
+ * what it was laid on, a tangent at its own point, a compass of two points, an image of a locus. Then the
+ * helpers nothing stands on go. One the student has shown, or built on, on the handheld stays.
+ */
+function withoutHelpers(objects: GeoObj[], helpers: Set<string>): GeoObj[] {
+  const byId = new Map(objects.map((o) => [o.id, o]));
+  const helper = <K extends GeoObj["kind"]>(id: string, kind: K) => {
+    const o = helpers.has(id) ? byId.get(id) : undefined;
+    return o?.kind === kind ? (o as GeoObj & { kind: K }) : undefined;
+  };
+  /** The point a helper line from a circle's centre goes through, for where that line meets the circle. */
+  const through = (foot: string) => {
+    const at = helper(foot, "intersection");
+    return at && (helper(at.of[0], "line") ?? helper(at.of[1], "line"))?.b;
+  };
+  /** What a helper ray runs along: the object its two points are on, or the one through them. */
+  const along = (ray: GeoObj & { kind: "ray" }): string | undefined => {
+    const step = helper(ray.b, "transform");
+    const [a, b] = step?.op === "translation" ? step.by : [ray.a, ray.b];
+    const [u, v] = [helper(a!, "pointon"), helper(b!, "pointon")];
+    if (u && u.on === v?.on) return u.on;
+    return objects.find((o) => !helpers.has(o.id) && (o.kind === "segment" || o.kind === "line" || o.kind === "ray" || o.kind === "vector") && o.a === a && o.b === b)?.id;
+  };
+  for (const o of objects) {
+    let was = o;
+    if (o.kind === "transfer") {
+      const ray = helper(o.onto, "ray");
+      const [onto, from] = [ray ? along(ray) : o.onto, through(o.from) ?? o.from];
+      if (onto) was = { ...o, onto, from };
+    } else if (o.kind === "perpendicular") {
+      const foot = helper(o.to, "line") && helper(o.through, "intersection");
+      const at = through(o.through);
+      const circle = foot && foot.of.find((id) => id !== o.to);
+      if (at && circle) {
+        const { through: _through, ...rest } = o;
+        was = { ...rest, kind: "tangent", to: circle, at };
+      }
+    } else if (o.kind === "compass" && o.r.length === 1) {
+      const width = helper(o.r[0]!, "segment");
+      if (width) was = { ...o, r: [width.a, width.b] };
+    } else if (o.kind === "locus") {
+      const image = helper(o.of, "transform");
+      const of = image && objects.find((x) => x.kind === "locus" && x.id !== o.id && x.driver === o.driver && x.of === image.of);
+      if (image && of) {
+        const { driver: _driver, ...rest } = o;
+        was = { ...rest, kind: "transform", op: image.op, of: of.id, by: image.by, ...(image.amount !== undefined ? { amount: image.amount } : {}) };
+      }
+    }
+    byId.set(o.id, was);
+  }
+  const out = objects.map((o) => byId.get(o.id)!);
+  for (let i = out.length - 1; i >= 0; i--) if (helpers.has(out[i]!.id) && !out.some((o) => refsOf(o).includes(out[i]!.id))) out.splice(i, 1);
+  return out;
 }
 
 /**

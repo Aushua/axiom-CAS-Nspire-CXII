@@ -14,7 +14,7 @@
  */
 import { parse } from "../math/ast";
 import { astToRow, chars, rowToLinear, type Row } from "../math/tree";
-import { newId, newPage, type CasDocument, type GraphsPage, type HistoryEntry, type ListsColumn, type Page } from "../state/document";
+import { newId, newPage, type CasDocument, type GeoSettings, type GraphsPage, type HistoryEntry, type ListsColumn, type Page } from "../state/document";
 import { readNotesCard } from "../notes/tns";
 import { toBase64, type TnsContents } from "./decode";
 import { drawable } from "./picture";
@@ -29,13 +29,14 @@ import { axiomLine } from "./program-text";
 import { WARNINGS, type WarningCode } from "../engine/warnings";
 import { sourceOf } from "../program/model";
 import { LAYOUTS, type PageGroup } from "../state/layout";
+import { DEGREE } from "../geometry/numeric";
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
 import { typedNumberShown } from "../lists/sheet";
 import { seqDefinition } from "../graphs/sequence";
 import type { Look3D } from "../graphs/view3d";
 import { translate } from "../engine/translate";
 import { readTiColour } from "./lists-colour";
-import { settingsFields, settingsFrom } from "../state/doc-settings";
+import { digitsValue, settingsFields, settingsFrom } from "../state/doc-settings";
 
 /** TI's block text (lines joined by a carriage return and ":") as lines the editor and engine read. */
 const blockLines = (v: string) => v.replace(/\r\n?/g, "\n").replace(/\n:/g, "\n");
@@ -429,8 +430,8 @@ export function pythonSource(file: string, files: Map<string, Uint8Array>): stri
   return src ? utf8.decode(src).replace(/\r\n?/g, "\n") : "";
 }
 
-/** One card's page: an app built here, or an "unsupported" page that keeps its XML. degree: a degree in the file's Graphing Angle. */
-function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: Map<string, SymEntry>, lost: { n: number }, degree: number): Page {
+/** One card's page: an app built here, or an "unsupported" page that keeps its XML. degree and geo: a degree in the file's Graphing and Geometry Angles. */
+function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: Map<string, SymEntry>, lost: { n: number }, degree: number, geo: number): Page {
   const w = kids(c, "wdgt")[0];
   const type = w?.getAttribute("type") ?? "";
   if (!w) return { kind: "unsupported", id: newId(), problem, app: "Unknown" };
@@ -477,7 +478,7 @@ function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: 
   }
   if (type === "TI.PythonShell") return { kind: "pyshell", id: newId(), problem, lines: [], input: "" };
   if (type === "TI.DataGrapher") return { kind: "datastats", id: newId(), problem, ...readDataGrapher(dataGrapherFields(w)), xml: cardXml(c) };
-  if (type === "TI.GeoGrapher") return geoGrapher(c, w, problem, sym, lost, files, degree);
+  if (type === "TI.GeoGrapher") return geoGrapher(c, w, problem, sym, lost, files, degree, geo);
   // A Lua program can carry its title (a widget such as the Stopwatch does), which names it better than "Lua program".
   const title = type === "TI.ScriptApp" ? all(w, "mde").find((m) => m.getAttribute("name") === "TITLE")?.textContent?.trim() : undefined;
   const app = title ? `${title} (Lua)` : (APP_NAMES[type] ?? type.replace(/^TI\./, ""));
@@ -525,7 +526,7 @@ export function graphsImage(f: Record<string, string>, files: Map<string, Uint8A
  * has graphs or shows axes, else a Geometry page. Either keeps the card's XML,
  * written back on export until the page is edited.
  */
-function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, SymEntry>, lost: { n: number }, files: Map<string, Uint8Array>, degree: number): Page {
+function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, SymEntry>, lost: { n: number }, files: Map<string, Uint8Array>, degree: number, geo: number): Page {
   const objs = first(w, "objs");
   // Each child's text by name; a child with children of its own (graphp_e's tmin, axisval's ty) also gives them as parent.child, after it.
   const raw: RawObj[] = objs
@@ -545,7 +546,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   // The problem's system of differential equations, which the card only names: de1, and each y1p, as one more object.
   const de = sym.get("de1");
   if (de?.x) raw.push({ type: "system", fields: { x: de.x, ...Object.fromEntries([...sym].filter(([name, e]) => name.endsWith("p") && e.t === "6").map(([name, e]) => [name, e.v])) } });
-  const g = readGeoGrapher(raw, undefined, degree);
+  const g = readGeoGrapher(raw, undefined, degree, geo);
   lost.n += g.lost;
   const xml = cardXml(c);
   // Sliders are widgets of their own inside the card, on a Graphs or a Geometry page.
@@ -563,6 +564,10 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       // A plane Geometry page's axes are its analytic window.
       ...(g.pageAxes ? { axes: true } : g.axes ? { analytic: true } : {}),
       grid: g.grid,
+      // The window as the file has it, its grid inside it; hidden, it keeps what's in it for when it's shown.
+      ...(g.unit
+        ? { analytic: g.axes, unit: g.unit, window: g.window, grid: false, ...(g.grid ? { gsettings: { grid: g.gridLines ? ("line" as const) : ("dot" as const) } } : {}), ...(g.hideEndValues ? { hideEndValues: true } : {}) }
+        : {}),
       view: g.view,
       ...(g.texts.length ? { texts: g.texts } : {}),
       ...(sliders.length ? { sliders } : {}),
@@ -712,13 +717,38 @@ export function readSettings(documentXml: string | undefined): Settings {
 }
 
 /**
- * What a degree is in the angle a file graphs in: its own Graphing Angle
- * (gg_graphang: 0 Auto, 1 Radian, 2 Degree, 3 Gradian), Auto being the document's.
+ * Graphs & Geometry Settings in Document.xml, one set for every page of the document: each its
+ * value's place in the dialog's list, from 0 (Display Digits: Auto, Float, Float 1–12, Fix 0–12;
+ * the angles: Auto, Radian, Degree, Gradian). All checked on a real CX II CAS.
  */
-export function graphDegree(settings: Settings, documentXml: string | undefined): number {
-  const own = /<gg_graphang>\s*(\d+)\s*<\/gg_graphang>/.exec(documentXml ?? "")?.[1] ?? "0";
-  const angle = ({ "1": "rad", "2": "deg", "3": "grad" } as const)[own] ?? settings.angle;
-  return angle === "deg" ? 1 : angle === "grad" ? 10 / 9 : Math.PI / 180;
+export const GG_TAGS = { digits: "gg_ddig", graphAngle: "gg_graphang", geoAngle: "gg_geomang" } as const;
+export type GgSettings = Record<keyof typeof GG_TAGS, number>;
+/** A new document's: Float 4, Auto and Degree. */
+export const GG_NEW: GgSettings = { digits: 5, graphAngle: 0, geoAngle: 2 };
+const GG_ANGLES = ["Auto", "Radian", "Degree", "Gradian"];
+export const GG_NAMES = { digits: ["Auto", "Float", ...Array.from({ length: 12 }, (_, i) => `Float ${i + 1}`), ...Array.from({ length: 13 }, (_, i) => `Fix ${i}`)], graphAngle: GG_ANGLES, geoAngle: GG_ANGLES.slice(0, 3) } as const;
+
+/** The file's, a new document's where it says nothing. */
+export function ggSettings(documentXml: string | undefined): GgSettings {
+  const read = (k: keyof GgSettings) => {
+    const n = Number(new RegExp(`<${GG_TAGS[k]}>\\s*(\\d+)\\s*</${GG_TAGS[k]}>`).exec(documentXml ?? "")?.[1] ?? NaN);
+    return GG_NAMES[k][n] === undefined ? GG_NEW[k] : n;
+  };
+  return { digits: read("digits"), graphAngle: read("graphAngle"), geoAngle: read("geoAngle") };
+}
+
+/** The same as a page of the document has them, where they aren't what a page has anyway. Display Digits Auto is the document's own digits. */
+export function pageGgSettings(documentXml: string | undefined, settings: Settings): GeoSettings {
+  const gg = ggSettings(documentXml);
+  return Object.fromEntries(
+    (Object.keys(GG_TAGS) as (keyof GgSettings)[]).flatMap((k) => (gg[k] === GG_NEW[k] ? [] : [[k, k === "digits" && gg[k] === 0 ? digitsValue(settings) : GG_NAMES[k][gg[k]]!]])),
+  );
+}
+
+/** What a degree is in a Graphing or Geometry Angle (its place in the list), Auto being the document's. */
+export function degreeIn(settings: Settings, angleAt: number): number {
+  const angle = (["", "rad", "deg", "grad"] as const)[angleAt] || settings.angle;
+  return DEGREE[angle];
 }
 
 /**
@@ -752,7 +782,8 @@ export function importTns(contents: TnsContents, title: string): Imported {
   let skipped = 0;
   const lost = { n: 0 };
   const settings = readSettings(contents.xml.get("Document.xml"));
-  const degree = graphDegree(settings, contents.xml.get("Document.xml"));
+  const gg = ggSettings(contents.xml.get("Document.xml"));
+  const [degree, geo] = [degreeIn(settings, gg.graphAngle), degreeIn(settings, gg.geoAngle)];
   const problems = [...contents.xml.keys()]
     .map((k) => /^Problem(\d+)\.xml$/.exec(k))
     .filter((m): m is RegExpExecArray => m !== null)
@@ -801,7 +832,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
       if (text(c, "isDummyCard") === "1") continue;
       const apps = kids(c, "wdgt");
       if (apps.length < 2) {
-        pages.push(card(c, n, contents.files, sym, lost, degree));
+        pages.push(card(c, n, contents.files, sym, lost, degree, geo));
         continue;
       }
       // A page with several apps (Page Layout): each is a page of its own, grouped as the
@@ -811,7 +842,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
         for (const k of Array.from(c.children)) if (k.localName !== "wdgt") single.appendChild(k.cloneNode(true));
         single.appendChild(w.cloneNode(true));
         for (const [a, v] of [["clay", "0"], ["h1", "10000"], ["h2", "10000"], ["w1", "10000"], ["w2", "10000"]]) single.setAttribute(a!, v!);
-        return card(single, n, contents.files, sym, lost, degree);
+        return card(single, n, contents.files, sym, lost, degree, geo);
       });
       pages.push(...here);
       const group = layoutGroup((a) => c.getAttribute(a), here.map((p) => p.id));
@@ -828,6 +859,8 @@ export function importTns(contents: TnsContents, title: string): Imported {
   if (!pages.length) pages.push(newPage("calculator"));
   // A typed number shows in the document's mode (1/2 as 0.5 in Approximate), as the handheld shows it.
   for (const p of pages) if (p.kind === "lists") p.cols = shownInMode(p.cols, settings, p.colModes);
+  const pageSettings = pageGgSettings(contents.xml.get("Document.xml"), settings);
+  if (Object.keys(pageSettings).length) for (const p of pages) if (p.kind === "graphs" || p.kind === "geometry") p.gsettings = { ...p.gsettings, ...pageSettings };
   // The entries no page reads (pictures, compiled Python modules), kept for export.
   // A program's .py is the page's text, unless the editor's text was never stored (its .pyt): then the
   // stored .py differs from what the page shows, and stays to be written back as it came.

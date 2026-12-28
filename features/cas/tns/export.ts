@@ -30,11 +30,11 @@ import { accessFlags, blockText, definedVars, symType, toSymChars, typedLines, t
 import { tiLine, tiText, tiTree } from "./program-text";
 import { notesCardFields } from "../notes/tns";
 import { graphsCard, graphsSym, graphsUnwritten, otherSystems, sequenceSym, tiExpression, type UnwrittenKind } from "./geographer-write";
-import { geometryCard, geometryRegion, geometrySym, geometryUnwritten } from "./geometry-write";
+import { geometryCard, geometryRegion, geometrySym, geometryUnwritten, isAngle } from "./geometry-write";
 import { dataGrapherCard, type DataLists } from "./datagrapher";
 import { parseValues } from "../data/plot";
-import { settingsFields } from "../state/doc-settings";
-import { columnList, graphDegree, SETTING_TAGS, textHash, TI_WIDTH_CQW } from "./import";
+import { digitsValue, settingsFields } from "../state/doc-settings";
+import { columnList, degreeIn, GG_NAMES, GG_NEW, GG_TAGS, ggSettings, SETTING_TAGS, textHash, TI_WIDTH_CQW, type GgSettings } from "./import";
 import { DEFAULT_WIDTH } from "../lists/sheet";
 import { readTiColour, tiColourXml } from "./lists-colour";
 import { LAYOUTS } from "../state/layout";
@@ -90,15 +90,44 @@ function settingsXml(settings: Settings, theirs?: string): string {
   return order.map((i) => `<${SETTING_TAGS[i]}>${at(i)}</${SETTING_TAGS[i]}>`).join("");
 }
 
-/** Whether the file graphs in degrees. */
-const graphsInDegrees = (settings: Settings, original?: string) => graphDegree(settings, original) === 1;
+/**
+ * The Graphs & Geometry Settings to write, and how many pages have others. A page has its own here; the
+ * handheld keeps one set for the document (checked on a real CX II CAS), so each setting is the one most
+ * of the pages it shows on have, the file's own if that's as many.
+ */
+function pagesSettings(doc: CasDocument, settings: Settings): { gg: GgSettings; others: number } {
+  const theirs = ggSettings(doc.tnsDocument);
+  const gg = { ...theirs };
+  const others = new Set<number>();
+  const pages = doc.pages.filter((p) => p.kind === "graphs" || p.kind === "geometry");
+  for (const k of Object.keys(gg) as (keyof GgSettings)[]) {
+    const of = (p: (typeof pages)[number]) => {
+      const name = p.gsettings?.[k]?.replace(/^Float(\d)/, "Float $1");
+      const at = name === undefined ? -1 : (GG_NAMES[k] as readonly string[]).indexOf(name);
+      // Auto digits were read as the document's own.
+      return at < 0 || (k === "digits" && theirs[k] === 0 && name === digitsValue(settings)) ? theirs[k] : at;
+    };
+    const shows = (p: (typeof pages)[number]) => {
+      if (p.kind === "graphs") return k !== "geoAngle";
+      if (k === "digits") return p.objects.some((o) => o.kind === "measure" || o.kind === "calc" || o.kind === "coords");
+      return k === "geoAngle" ? p.objects.some((o) => isAngle(o) || o.kind === "calc") : Boolean(p.unit && p.analytic) || p.objects.some((o) => o.kind === "coords");
+    };
+    const shown = pages.filter(shows);
+    const votes = new Map([[theirs[k], 0]]);
+    for (const p of shown.length ? shown : pages) votes.set(of(p), (votes.get(of(p)) ?? 0) + 1);
+    gg[k] = [...votes].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+    for (const p of shown) if (of(p) !== gg[k]) others.add(p.id);
+  }
+  return { gg, others: others.size };
+}
 
 /**
  * Document.xml. An opened file's own settings that Axiom doesn't have (a
- * read-only lock, Graphs & Geometry's settings …) and its rights (author,
- * licence) stay as they came; the Document Settings are this document's.
+ * read-only lock, Graphs & Geometry's Grid …) and its rights (author,
+ * licence) stay as they came; the Document Settings and Graphs & Geometry's
+ * digits and angles (gg) are this document's.
  */
-function documentXml(problems: number, settings: Settings, original?: string): string {
+function documentXml(problems: number, settings: Settings, gg: GgSettings, original?: string): string {
   const d = new Date();
   let block = `<assessmentMode>0</assessmentMode><lastview>1</lastview><readOnlyMode>0</readOnlyMode><lang>en</lang><dfmt>0</dfmt><tfmt>0</tfmt><curr>0</curr>${settingsXml(settings)}`;
   const theirs = original ? /<settings>([\s\S]*?)<\/settings>/.exec(original)?.[1] : undefined;
@@ -109,6 +138,12 @@ function documentXml(problems: number, settings: Settings, original?: string): s
     const rest = theirs.replace(tag, "");
     const cut = at < 0 ? rest.length : at;
     block = rest.slice(0, cut) + settingsXml(settings, theirs) + rest.slice(cut);
+  }
+  for (const k of Object.keys(gg) as (keyof GgSettings)[]) {
+    const tag = new RegExp(`(<${GG_TAGS[k]}>)[^<]*(?=</)`);
+    if (tag.test(block)) block = block.replace(tag, `$1${gg[k]}`);
+    // A file with none takes the handheld's own, which its last document may have changed (checked on a real CX II CAS).
+    else if (!original || gg[k] !== GG_NEW[k]) block += `<${GG_TAGS[k]}>${gg[k]}</${GG_TAGS[k]}>`;
   }
   const rights = (original && /<rights>[\s\S]*?<\/rights>|<rights\/>/.exec(original)?.[0]) || "<rights></rights>";
   // The file's own imgsize (its pictures' size, as TI counts it), kept as it came.
@@ -435,7 +470,7 @@ export function pendingVar(s: string): [string, SymVar] | null {
  * functions, and imported variables never opened here. Each name once: a
  * column or a graph over the engine's copy of it, either over an imported one.
  */
-function symXml(pages: Page[], pending: string[], definitions: string[] = [], attrs: Record<string, [number, number]> = {}, consts: string[] = [], degree?: number): string {
+function symXml(pages: Page[], pending: string[], definitions: string[] = [], attrs: Record<string, [number, number]> = {}, consts: string[] = [], degree?: number, geo?: number): string {
   const vars = definedVars(definitions);
   const fromPages = new Set<string>();
   for (const p of pages) {
@@ -472,7 +507,7 @@ function symXml(pages: Page[], pending: string[], definitions: string[] = [], at
       }
     // A Geometry page's sliders' and stored values' variables too, for the same reason.
     if (p.kind === "geometry" && !p.xml)
-      for (const s of geometrySym(p)) {
+      for (const s of geometrySym(p, geo, degree)) {
         if (fromPages.has(s.name)) continue;
         fromPages.add(s.name);
         vars.set(s.name, { t: 3, value: s.value });
@@ -564,12 +599,14 @@ const UNWRITTEN_NAMES: Record<UnwrittenKind, [one: string, many: string]> = {
   customPlot: ["a custom plot of a sequence that isn't in the file", "custom plots of sequences that aren't in the file"],
   surface: ["a 3D graph with a condition in its definition", "3D graphs with conditions in their definitions"],
   coords: ["an object's coordinates or equation", "objects' coordinates and equations"],
+  locusImage: ["an image of a locus in something that moves with it", "images of loci in things that move with them"],
   pointon: ["a point on an image of a locus", "points on images of loci"],
   parabola: ["a parabola with a slanting directrix", "parabolas with slanting directrices"],
   arc: ["a circle arc", "circle arcs"],
   cond: ["a hidden object's condition", "hidden objects' conditions"],
   mark: ["a result Analyze Graph marked", "results Analyze Graph marked"],
   picture: ["a picture behind a graph", "pictures behind graphs"],
+  settings: ["a page's own Graphs & Geometry Settings", "pages' own Graphs & Geometry Settings"],
 };
 /** Left out of the file altogether (the rest are written as they stand). */
 const LEFT_OUT: UnwrittenKind[] = ["de", "deMany", "system", "sequence", "customPlot", "coords", "mark", "picture"];
@@ -614,8 +651,8 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
     );
   const left = count(LEFT_OUT);
   if (left) parts.push(`${named(LEFT_OUT)} can't be written to .tns yet, so ${left === 1 ? "it's" : "they're"} left out.`);
-  // Only in a part of the figure with an angle in it, in a document that doesn't graph in degrees (geometry-write.ts's coordsLeftOut).
-  if (count(["coords"])) parts.push("Coordinates on a figure with angles in it are kept when Document Settings ▸ Angle is Degree.");
+  // Only in a part of the figure with an angle in it, in a document that graphs in other angles than its geometry's (geometry-write.ts's coordsLeftOut).
+  if (count(["coords"])) parts.push("Coordinates on a figure with angles in it are kept when the page's Settings give the same Graphing Angle and Geometry Angle.");
   const loose = count(["pointon"]);
   if (loose)
     parts.push(
@@ -625,6 +662,8 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
     );
   const surface = count(["surface"]);
   if (surface) parts.push(`${named(["surface"])} ${surface === 1 ? "is" : "are"} in the file, but the handheld can't draw ${surface === 1 ? "it" : "them"}.`);
+  const images = count(["locusImage"]);
+  if (images) parts.push(`${named(["locusImage"])} ${images === 1 ? "is" : "are"} in the file, but the handheld can't draw ${images === 1 ? "it" : "them"}.`);
   const turned = count(["parabola"]);
   if (turned) parts.push(`${named(["parabola"])} ${turned === 1 ? "is" : "are"} drawn turned on the handheld, unless you use Zoom – Square first.`);
   const arcs = count(["arc"]);
@@ -635,6 +674,11 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
       cond === 1
         ? "A hidden object is written without its Show When condition, so it stays hidden on the handheld."
         : `${cond} hidden objects are written without their Show When conditions, so they stay hidden on the handheld.`,
+    );
+  const own = count(["settings"]);
+  if (own)
+    parts.push(
+      `${own === 1 ? "One page has" : `${own} pages have`} a Display Digits, Graphing Angle or Geometry Angle of ${own === 1 ? "its" : "their"} own: the handheld keeps one for all a document's Graphs and Geometry pages, so ${own === 1 ? "that page uses" : "those pages use"} the others' there.`,
     );
   if (!parts.length) return null;
   if (rest && (r.dropped || left)) parts.push("The rest is in the file.");
@@ -671,6 +715,19 @@ export function pythonFileNames(pages: Page[]): Map<number, string> {
     names.set(p.id, `${name}.py`);
   }
   return names;
+}
+
+/**
+ * A Graphs page showing its Plane Geometry view with nothing graphed, as the Geometry page it looks like:
+ * the same part of the plane, in cm. On the handheld what's drawn on a graph isn't in that view, and in a
+ * window whose scales differ it would be stretched as well (checked on a real CX II CAS). One with graphs is written as its Graphing view.
+ */
+function asPlane(p: Page): Page {
+  if (p.kind !== "graphs" || p.view !== "plane" || p.hideAnalytic === false || p.xml || p.image || p.marks.length || !p.geo?.objects.length) return p;
+  if ([p.functions, p.relations, p.parametrics, p.des, p.sequences, p.customPlots, p.scatters, p.surfaces, p.psurfaces].some((l) => l?.length)) return p;
+  const { xmin, xmax, ymin, ymax } = p.window;
+  const { id, problem, texts, sliders, gsettings, hideScale, window } = p;
+  return { kind: "geometry", id, problem, objects: p.geo.objects, texts, sliders, gsettings, hideScale, window, view: { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, w: xmax - xmin } };
 }
 
 /**
@@ -747,6 +804,9 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
   const count = (kinds: UnwrittenKind[]) => {
     for (const k of kinds) unwritten[k] = (unwritten[k] ?? 0) + 1;
   };
+  const { gg, others } = pagesSettings(doc, settings);
+  const [degree, geo] = [degreeIn(settings, gg.graphAngle), degreeIn(settings, gg.geoAngle)];
+  count(Array<UnwrittenKind>(others).fill("settings"));
   const pyNames = pythonFileNames(doc.pages);
   /** The original file's entries a page written afresh replaces (an edited program's .pyt). */
   const leaveOut = new Set<string>();
@@ -755,7 +815,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
     // The problem's other variables, which a renamed curve mustn't take (the engine's own copies of the curves among them).
     const reserved = new Set([...definedVars(defs ?? []).keys(), ...(doc.pendingSym?.[String(n)] ?? []).flatMap((s) => pendingVar(s)?.[0] ?? [])]);
     const renamed = problemCurveNames(doc.pages.filter((p) => problemOf(p) === n), reserved);
-    const curves = doc.pages.filter((p) => problemOf(p) === n).map((p) => renamed.get(p.id) ?? p);
+    const curves = doc.pages.filter((p) => problemOf(p) === n).map((p) => asPlane(renamed.get(p.id) ?? p));
     // The handheld solves one system of differential equations a problem: another page's go without.
     const others = otherSystems(curves.filter((p) => p.kind === "graphs"));
     const pages = curves.map((p) => {
@@ -812,13 +872,12 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
         );
       else if ((p.kind === "notes" || p.kind === "unsupported" || p.kind === "graphs" || p.kind === "datastats" || p.kind === "geometry") && p.xml) cards.push(p.xml);
       else if (p.kind === "graphs") {
-        cards.push(graphsCard(p, graphDegree(settings, doc.tnsDocument)));
+        cards.push(graphsCard(p, degree));
         count(graphsUnwritten(p));
       } else if (p.kind === "geometry") {
         // In a Page Layout, the view is the region's, so the same part of the plane is in the middle.
-        const degrees = graphsInDegrees(settings, doc.tnsDocument);
-        cards.push(geometryCard(p, geometryRegion(doc.groups, p.id), degrees));
-        count(geometryUnwritten(p, degrees));
+        cards.push(geometryCard(p, geometryRegion(doc.groups, p.id), degree, geo));
+        count(geometryUnwritten(p, degree, geo));
       }
       else if (p.kind === "datastats") cards.push(dataGrapherCard(p, lists));
       else if (p.kind === "notes")
@@ -833,7 +892,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
     }
     // What the opened file's problem held that no page writes, as it came (CasDocument.tnsProblems).
     const kept = doc.tnsProblems?.[String(n)];
-    const vars = symXml(pages, doc.pendingSym?.[String(n)] ?? [], defs, kept?.attrs, kept?.consts, graphDegree(settings, doc.tnsDocument));
+    const vars = symXml(pages, doc.pendingSym?.[String(n)] ?? [], defs, kept?.attrs, kept?.consts, degree, geo);
     xml.set(
       `Problem${i + 1}.xml`,
       `${DECL}<prob xmlns="urn:TI.Problem" ver="1.0" pbname="${esc(doc.problemNames?.[String(n)] ?? "")}">${vars.replace(/<\/sym>$/, () => `${keptEntries(kept?.sym ?? "", vars, pages)}</sym>`)}${kept?.extra ?? ""}${cards.join("")}</prob>`,
@@ -841,6 +900,6 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
   });
   // The original file's entries no page wrote (a Notes page's picture, a Python library's module), as they came.
   for (const [name, b64] of Object.entries(doc.tnsFiles ?? {})) if (!files.has(name) && !leaveOut.has(name)) files.set(name, fromBase64(b64));
-  xml.set("Document.xml", documentXml(problems.length, settings, doc.tnsDocument));
+  xml.set("Document.xml", documentXml(problems.length, settings, gg, doc.tnsDocument));
   return { bytes: buildTns(xml, files), dropped, droppedKinds: [...droppedKinds], unwritten };
 }

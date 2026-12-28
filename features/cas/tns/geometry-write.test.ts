@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Geometry card writer, read back with the card reader: Axiom-made pages only (no TI document's content).
 import { describe, expect, it } from "vitest";
-import { resolve, type GeoObj, type Shape } from "../geometry/model";
+import { refsOf, resolve, type GeoObj, type Shape } from "../geometry/model";
 import type { GeometryPage } from "../state/document";
 import type { PageGroup } from "../state/layout";
 import { readGeoGrapher, regionView, type RawObj } from "./geographer";
-import { geometryCard, geometryRegion, geometrySym, geometryUnwritten, ORIGIN } from "./geometry-write";
+import { GgObjects } from "./geographer-write";
+import { geometryCard, geometryRegion, graphConstruction, geometrySym, geometryUnwritten, ORIGIN } from "./geometry-write";
 
 type Node = { name: string; kids: Node[]; text: string };
 
@@ -151,9 +152,12 @@ describe("geometryCard", () => {
 
   it("writes a compass from two points with a hidden segment between them", () => {
     const objects: GeoObj[] = [A, B, C, { id: "c1", kind: "compass", centre: "C", r: ["A", "B"] }];
-    const g = read(geo(objects));
+    const page = geo(objects);
+    const g = read(page);
     expect(drawn(g.objects)).toEqual(drawn(objects));
-    expect(g.objects.find((o) => o.kind === "segment")?.hidden).toBe(true);
+    expect(geometryCard(page, { w: 20, h: 13 }).match(/<gg:segment>.*?<\/gg:segment>/s)?.[0]).toContain("<gg:asho>0</gg:asho>");
+    // Read back it's the two points again, with no segment left over.
+    expect(g.objects.map((o) => o.kind)).toEqual(["point", "point", "point", "compass"]);
   });
 
   it("keeps points on objects where they are", () => {
@@ -343,7 +347,91 @@ describe("geometryCard", () => {
     expect(geometryCard(geo([], { view: { x: 0, y: 0, w: 20 } }))).toContain("<gg:scle>1</gg:scle><gg:rscl>1.6</gg:rscl>");
   });
 
-  it("counts what it can't write as it is: a point on a locus's image, a hidden object's condition", () => {
+  it("writes an image of a locus as the locus of its point's image, which the handheld draws, and a point on it too", () => {
+    const objects: GeoObj[] = [
+      A,
+      B,
+      C,
+      { id: "l1", kind: "line", a: "B", b: "C" },
+      { id: "c1", kind: "circle", centre: "A", r: 2 },
+      { id: "D", kind: "pointon", on: "c1", t: 1 },
+      { id: "M", kind: "midpoint", of: ["D", "B"] },
+      { id: "lo1", kind: "locus", of: "M", driver: "D" },
+      { id: "r1", kind: "transform", op: "reflection", of: "lo1", by: ["l1"], attrs: { weight: "Thick" } },
+      { id: "r2", kind: "transform", op: "rotation", of: "r1", by: ["C"], amount: 60 },
+      { id: "E", kind: "pointon", on: "r1", t: 0.3 },
+    ];
+    expect(geometryUnwritten(geo(objects))).toEqual([]);
+    const raw = rawObjects(geometryCard(geo(objects)));
+    expect(raw.filter((o) => o.fields.locus_pt !== undefined)).toHaveLength(3);
+    const g = readGeoGrapher(raw);
+    expect(g.lost).toBe(0);
+    const curves = (objs: GeoObj[]) => [...resolve(objs).values()].flatMap((s) => (s.t === "curve" ? [s.pieces[0]!.map((q) => [q.x.toFixed(3), q.y.toFixed(3)])] : []));
+    expect(curves(g.objects)).toEqual(curves(objects));
+    expect(drawn(g.objects)).toEqual(drawn(objects));
+    // On a graph as on a Geometry page.
+    const on = new GgObjects();
+    graphConstruction(on, 1, { xmin: -10, xmax: 10, ymin: -6, ymax: 6, xscl: 1, yscl: 1 }, geo(objects), 1);
+    expect(on.xml().match(/<gg:locus_pt>/g)).toHaveLength(3);
+  });
+
+  it("reads its own hidden helpers back as what they were for, and leaves a hidden object of the student's", () => {
+    const objects: GeoObj[] = [
+      A,
+      B,
+      C,
+      { id: "s1", kind: "segment", a: "A", b: "B" },
+      { id: "m1", kind: "measure", what: "length", of: ["s1"] },
+      { id: "l1", kind: "line", a: "B", b: "C" },
+      { id: "l2", kind: "perpendicular", through: "A", to: "l1" },
+      { id: "D", kind: "point", x: 8, y: 8 },
+      { id: "c1", kind: "circle", centre: "D", r: 2 },
+      { id: "E", kind: "pointon", on: "c1", t: 1 },
+      { id: "M", kind: "midpoint", of: ["E", "B"] },
+      { id: "lo1", kind: "locus", of: "M", driver: "E" },
+      // Along a line from its own point, from another, along one with no two points, and round a circle from a point off it.
+      { id: "F", kind: "transfer", measure: "m1", onto: "l1", from: "B" },
+      { id: "G", kind: "transfer", measure: "m1", onto: "l1", from: "C" },
+      { id: "H", kind: "transfer", measure: "m1", onto: "l2", from: "A" },
+      { id: "I", kind: "transfer", measure: "m1", onto: "c1", from: "C" },
+      { id: "t1", kind: "tangent", to: "c1", at: "B" },
+      { id: "k1", kind: "compass", centre: "C", r: ["A", "D"] },
+      { id: "r1", kind: "transform", op: "reflection", of: "lo1", by: ["l1"] },
+      { id: "r2", kind: "transform", op: "rotation", of: "r1", by: ["C"], amount: 40 },
+      // The student's own hidden ray and point.
+      { id: "h1", kind: "ray", a: "C", b: "A", hidden: true },
+      { id: "J", kind: "midpoint", of: ["A", "D"], hidden: true },
+    ];
+    const g = read(geo(objects));
+    expect(g.lost).toBe(0);
+    // The same objects of the same parents, in the same order (a length of a segment is one either way).
+    const shape = (objs: GeoObj[]) => {
+      const n = new Map(objs.map((o, i) => [o.id, i]));
+      return objs.map((o) => [o.kind, o.hidden ?? false, refsOf(o).map((r) => n.get(r))]);
+    };
+    expect(shape(g.objects)).toEqual(shape(objects));
+    expect(drawn(g.objects)).toEqual(drawn(objects));
+    // Shown on the handheld, a helper is the student's too, and what was laid along it stays there.
+    const raw = rawObjects(geometryCard(geo(objects.slice(0, 13))));
+    const ray = raw.find((o) => o.fields.ray_pp !== undefined)!;
+    ray.fields.asho = "1";
+    expect(readGeoGrapher(raw).objects.filter((o) => o.kind === "ray")).toMatchObject([{ kind: "ray" }]);
+  });
+
+  it("turns by the same angle whatever the Geometry Angle", () => {
+    const objects: GeoObj[] = [A, B, { id: "R", kind: "transform", op: "rotation", of: "B", by: ["A"], amount: 90 }];
+    const radian = Math.PI / 180;
+    const raw = rawObjects(geometryCard(geo(objects), undefined, radian, radian));
+    expect(readGeoGrapher(raw, undefined, radian, radian).objects.find((o) => o.kind === "transform")).toMatchObject({ op: "rotation", amount: 90 });
+  });
+
+  it("shows a page's axes with no coordinates on it, and reads them back", () => {
+    const raw = rawObjects(geometryCard(geo([A, B], { axes: true })));
+    expect(raw.at(-1)!.fields.mode).toBe("0");
+    expect(readGeoGrapher(raw).pageAxes).toBe(true);
+  });
+
+  it("counts what it can't write as it is: an image of a locus in what moves with it, a point on one, a hidden object's condition", () => {
     const objects: GeoObj[] = [
       A,
       B,
@@ -352,11 +440,11 @@ describe("geometryCard", () => {
       { id: "D", kind: "pointon", on: "c1", t: 1 },
       { id: "M", kind: "midpoint", of: ["D", "B"] },
       { id: "lo1", kind: "locus", of: "M", driver: "D" },
-      { id: "a1", kind: "transform", op: "symmetry", of: "lo1", by: ["C"] },
+      { id: "a1", kind: "transform", op: "symmetry", of: "lo1", by: ["D"] },
       { id: "E", kind: "pointon", on: "a1", t: 0.5 },
       { id: "F", kind: "point", x: 2, y: 5, hidden: true, cond: { show: "k>1", line: "7" } },
     ];
-    expect(geometryUnwritten(geo(objects))).toEqual(["pointon", "cond"]);
+    expect(geometryUnwritten(geo(objects))).toEqual(["locusImage", "pointon", "cond"]);
     const raw = rawObjects(geometryCard(geo(objects)));
     // Written where it stands, so the picture is the same; and still hidden.
     const e = resolve(objects).get("E");
@@ -461,6 +549,41 @@ describe("geometryCard", () => {
     expect(back.w).toBeCloseTo(32);
   });
 
+  describe("an opened file's analytic window", () => {
+    const unit = { x: 4, y: 3 };
+    const window = { xmin: -10, xmax: 10, ymin: -5, ymax: 10, xscl: 2, yscl: 5 };
+    const inside: GeoObj[] = [
+      { id: "P", kind: "point", x: 0.5, y: 1, unit },
+      { id: "Q", kind: "point", x: 1, y: -0.5, unit },
+      { id: "s1", kind: "segment", a: "P", b: "Q" },
+      { id: "c1", kind: "circle", centre: "P", r: 2 },
+      { id: "e1", kind: "coords", of: "P" },
+      { id: "R", kind: "transform", op: "rotation", of: "Q", by: ["P"], amount: 90 },
+      { id: "m1", kind: "measure", what: "length", of: ["s1"], store: "len" },
+    ];
+    const page = geo([...inside, A, B, { id: "s2", kind: "segment", a: "A", b: "B" }], { analytic: true, unit, window });
+
+    it("goes back in its own units, in its own place, whatever else on the page changed", () => {
+      expect(geometryUnwritten(page)).toEqual([]);
+      const raw = rawObjects(geometryCard(page));
+      const sys = raw.find((o) => o.type === "axes_system")!.fields;
+      expect([sys.umin, sys.umax, sys.vmin, sys.vmax, sys.srfw, sys.srfh]).toEqual(["−10", "10", "−5", "10", "5", "5"]);
+      expect(raw.filter((o) => o.fields.pton_axes !== undefined).map((o) => [o.fields["pton_axes.x"], o.fields["pton_axes.y"]])).toEqual([["2", "3"], ["4", "−1.5"]]);
+      // Turned in the Graphing Angle (Radian here), as the handheld turns what's in the window.
+      const g = readGeoGrapher(raw, undefined, Math.PI / 180);
+      expect(g).toMatchObject({ axes: true, unit, window, lost: 0 });
+      expect(drawn(g.objects)).toEqual(drawn(page.objects));
+      expect(geometrySym(page)).toEqual([{ name: "len", value: String(Math.hypot(2, 4.5).toPrecision(14)).replace("-", "−") }]);
+    });
+
+    it("stays hidden with what's in it, and a page object's coordinates there are named as left out", () => {
+      const g = read({ ...page, analytic: false });
+      expect(g.axes).toBe(false);
+      expect(g.unit).toEqual(unit);
+      expect(geometryUnwritten({ ...page, objects: [...page.objects, { id: "e2", kind: "coords", of: "A" }] })).toEqual(["coords"]);
+    });
+  });
+
   describe("Coordinates and Equations", () => {
     const labelled: GeoObj[] = [
       A,
@@ -488,7 +611,7 @@ describe("geometryCard", () => {
       expect(raw.filter((o) => o.fields.coord_p !== undefined).map((o) => [o.fields["coord_p.ty"], o.fields.num])).toEqual([["0", "−3"], ["1", "1"], ["0", "0.5"], ["1", "1.5"]]);
       expect(raw.filter((o) => o.fields.an_text_ !== undefined)).toHaveLength(2);
       expect(raw.find((o) => o.fields.equa_l !== undefined)?.fields.chrs).toMatch(/ y=0\.14x\+1\.43$/);
-      expect(raw.find((o) => o.fields.equa_c !== undefined)?.fields.chrs).toMatch(/ \(x-12\)\^2\+\(y-5\)\^2=4$/);
+      expect(raw.find((o) => o.fields.equa_c !== undefined)?.fields.chrs).toMatch(/ \(x-12\)\^2\+\(y-5\)\^2=2\^2$/);
       // The window grows to hold the circle: outside it, the handheld shows no equation.
       expect(window(raw)).toEqual([-6, 14, -4, 7]);
       const g = readGeoGrapher(raw);
@@ -506,12 +629,12 @@ describe("geometryCard", () => {
       expect(readGeoGrapher(raw).pageAxes).toBe(true);
     });
 
-    it("leaves coordinates out of a part with an angle in it unless the document graphs in degrees", () => {
+    it("leaves coordinates out of a part with an angle in it unless its angles there are the page's own", () => {
       const angled: GeoObj[] = [A, B, C, { id: "m1", kind: "measure", what: "angle", of: ["A", "B", "C"] }, { id: "e1", kind: "coords", of: "A" }, { id: "D", kind: "point", x: 9, y: 9 }, { id: "e2", kind: "coords", of: "D" }];
       expect(geometryUnwritten(geo(angled))).toEqual(["coords"]);
-      expect(geometryUnwritten(geo(angled), true)).toEqual([]);
-      const count = (degrees: boolean) => readGeoGrapher(rawObjects(geometryCard(geo(angled), undefined, degrees))).objects.filter((o) => o.kind === "coords").length;
-      expect([count(false), count(true)]).toEqual([1, 2]);
+      expect(geometryUnwritten(geo(angled), 1)).toEqual([]);
+      const count = (graph?: number) => readGeoGrapher(rawObjects(geometryCard(geo(angled), undefined, graph))).objects.filter((o) => o.kind === "coords").length;
+      expect([count(), count(1)]).toEqual([1, 2]);
     });
 
     it("puts a part wholly in the analytic window in it, but not one with a measurement (the window has its own units)", () => {

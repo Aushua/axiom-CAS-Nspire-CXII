@@ -2,7 +2,7 @@
 // Tests for running the assistant's tools.
 import { describe, expect, it } from "vitest";
 import { newPage, type Page } from "../../state/document";
-import { pageContent, runTool, type AgentHost } from "./tools";
+import { describeScreen, pageContent, runTool, type AgentHost, type AgentSnapshot } from "./tools";
 
 describe("runTool", () => {
   it("runs tools called at once one after another, in order", async () => {
@@ -41,6 +41,13 @@ describe("pageContent", () => {
     expect(shown(graph, "construction", "deg")).toEqual(["5 u", "90°", "lengths in u, angles in degrees"]);
     expect(shown({ ...graph, gsettings: { graphAngle: "Degree" } }, "construction", "rad")).toEqual(["5 u", "90°", "lengths in u, angles in degrees"]);
     expect(shown({ ...graph, gsettings: { graphAngle: "Auto" } }, "construction", "rad")[1]).toBe("1.571 rad");
+  });
+
+  it("gives a graph's to its Display Digits, and look_at_screen's words list it", () => {
+    const graph = { ...newPage("graphs"), gsettings: { digits: "Fix 2", graphAngle: "Gradian" }, geo: { objects: [...corner], tool: null, sel: null } } as unknown as Page;
+    expect(shown(graph, "construction", "rad")).toEqual(["5.00 u", "100.00 grad", "lengths in u, angles in gradians"]);
+    const said = describeScreen({ view: "doc", doc: { title: "t", pages: [graph], active: 0 }, settings: { angle: "rad" }, geoValues: {}, highlights: [], variables: [], files: [] } as unknown as AgentSnapshot);
+    expect(said).toMatch(/Drawn on the graph: .*"id":"s1","kind":"segment".*"shown":"5.00 u".*"shown":"100.00 grad"/);
   });
 
   it("gives a Geometry page's in cm and its own Geometry Angle", () => {

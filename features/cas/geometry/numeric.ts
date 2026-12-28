@@ -8,6 +8,10 @@
  */
 import { parse, type Ast } from "../math/ast";
 
+export type AngleUnit = "rad" | "deg" | "grad";
+/** What a degree is in each unit. */
+export const DEGREE: Record<AngleUnit, number> = { rad: Math.PI / 180, deg: 1, grad: 10 / 9 };
+
 const FNS: Record<string, (x: number) => number> = {
   "√": Math.sqrt,
   sqrt: Math.sqrt,
@@ -64,11 +68,11 @@ export function freeNames(src: string): string[] {
   return out;
 }
 
-/** The expression's value with these variables, NaN when it can't be worked out (an unknown name, a syntax error). deg: trig in degrees. */
-export function evalNumber(src: string, vars: Record<string, number>, deg = true): number {
+/** The expression's value with these variables, NaN when it can't be worked out (an unknown name, a syntax error). angle: what trig is in. */
+export function evalNumber(src: string, vars: Record<string, number>, angle: AngleUnit = "deg"): number {
   const a = parsed(src);
   if (!a) return NaN;
-  const toRad = deg ? Math.PI / 180 : 1;
+  const toRad = DEGREE.rad / DEGREE[angle];
   const ev = (x: Ast): number => {
     switch (x.k) {
       case "num":
@@ -90,7 +94,7 @@ export function evalNumber(src: string, vars: Record<string, number>, deg = true
           for (let i = 2; i <= n; i++) f *= i;
           return Number.isInteger(n) && n >= 0 ? f : NaN;
         }
-        if (x.op === "°") return ev(x.a) * (deg ? 1 : Math.PI / 180);
+        if (x.op === "°") return ev(x.a) * DEGREE[angle];
         if (x.op === "%") return ev(x.a) / 100;
         return NaN;
       case "bin": {

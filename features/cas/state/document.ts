@@ -3,7 +3,8 @@
 import { emptyEdit, type EditState } from "../math/editor";
 import type { Row } from "../math/tree";
 import { STANDARD, type GraphWindow, type Mark, type Tool } from "../graphs/model";
-import type { GeoObj, GeoTool } from "../geometry/model";
+import { geoAngleOf, graphAngleOf, type GeoObj, type GeoTool } from "../geometry/model";
+import type { AngleUnit } from "../geometry/numeric";
 import type { Look3D, View3D } from "../graphs/view3d";
 import type { PageGroup } from "./layout";
 import type { FnTableState } from "../table/fn-table";
@@ -553,6 +554,13 @@ export type GeometryPage = {
    * Analytic Window graphs in. The plane itself isn't moved by it, as on the handheld.
    */
   window?: GraphWindow;
+  /**
+   * The analytic window of a page from a .tns: `window`'s units in a centimetre, across and up, about the
+   * origin. analytic says whether it shows; what's in it goes with it. Unset, the window is Axiom's own.
+   */
+  unit?: GeoPt;
+  /** View ▸ Hide Axes End Values, for that window. */
+  hideEndValues?: boolean;
   /** The imported card, written back unchanged on export while the page is unedited. */
   xml?: string;
 };
@@ -646,11 +654,12 @@ export function newDocument(first: AppKind = "calculator", title = "Untitled"): 
 export const problemOf = (p: Page | undefined): number => p?.problem ?? 1;
 
 /**
- * What a figure on a graph is measured in: angles in the page's Graphing Angle (Auto, or not set: the
- * document's angle), lengths in u, the axes' units. Its Plane Geometry view is in cm (both checked on a real CX II CAS).
+ * What a figure on a graph is measured in: angles in the page's Graphing Angle, lengths in u, the axes'
+ * units; in its Plane Geometry view the Geometry Angle (Degree unless changed), and cm. Auto, and a Graphing
+ * Angle not set, is the document's angle (`angle`). All checked on a real CX II CAS.
  */
-export const graphMeasures = (p: GraphsPage, angle: "rad" | "deg" | "grad"): { radians: boolean; unit: "cm" | "u" } => ({
-  radians: p.gsettings?.graphAngle && p.gsettings.graphAngle !== "Auto" ? p.gsettings.graphAngle === "Radian" : angle === "rad",
+export const graphMeasures = (p: GraphsPage, angle: AngleUnit): { angle: AngleUnit; unit: "cm" | "u" } => ({
+  angle: p.view === "plane" ? geoAngleOf(p, angle) : graphAngleOf(p, angle),
   unit: p.view === "plane" ? "cm" : "u",
 });
 

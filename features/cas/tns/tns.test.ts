@@ -171,15 +171,35 @@ describe("export", () => {
     );
     // Only something written as it stands: a warning, but nothing is missing from the file.
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { coords: 1 } })).toBe(
-      "An object's coordinates or equation can't be written to .tns yet, so it's left out. Coordinates on a figure with angles in it are kept when Document Settings ▸ Angle is Degree. The rest is in the file.",
+      "An object's coordinates or equation can't be written to .tns yet, so it's left out. Coordinates on a figure with angles in it are kept when the page's Settings give the same Graphing Angle and Geometry Angle. The rest is in the file.",
     );
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { pointon: 2 } })).toBe("2 points on images of loci are written where they stand: on the handheld they don't move with what they're built on.");
     expect(leftOut({ dropped: 0, droppedKinds: [], unwritten: { pointon: 2 } })).toBe(0);
+    expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { locusImage: 1 } })).toBe("An image of a locus in something that moves with it is in the file, but the handheld can't draw it.");
     // What Analyze Graph marked is named, but doesn't stop the document going back to its file.
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { mark: 2 } })).toBe("2 results Analyze Graph marked can't be written to .tns yet, so they're left out. The rest is in the file.");
     expect(leftOut({ dropped: 0, droppedKinds: [], unwritten: { mark: 2 } })).toBe(0);
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { parabola: 1 } })).toBe("A parabola with a slanting directrix is drawn turned on the handheld, unless you use Zoom – Square first.");
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { arc: 2 } })).toBe("2 circle arcs are drawn past or short of their ends on the handheld, unless you use Zoom – Square first.");
+  });
+
+  it("writes a graph's Plane Geometry view as the plane it shows, in cm and not stretched, and its Graphing view as a graph", () => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const objects: GeoObj[] = [{ id: "A", kind: "point", x: 3, y: 4 }, { id: "B", kind: "point", x: 0, y: 0 }, { id: "m1", kind: "measure", what: "length", of: ["A", "B"] }];
+    const written = (p: Partial<GraphsPage>) => {
+      const page = { ...graphs, editing: null, window: { ...graphs.window, xmin: -10, xmax: 10, ymin: -20, ymax: 20 }, geo: { objects }, ...p };
+      return decodeTns(exportTns({ title: "t", active: 0, pages: [page] }, DEFAULT_SETTINGS).bytes).xml.get("Problem1.xml")!;
+    };
+    const plane = written({ view: "plane", hideAnalytic: true, axes: false });
+    expect(plane).toContain("<gg:fsmo>1</gg:fsmo>");
+    expect(plane).toContain("5 cm");
+    expect(plane).toContain("<gg:x>53</gg:x><gg:y>54</gg:y>");
+    // With something graphed it's the graph that's written, as its Graphing view has it.
+    for (const p of [{}, { view: "plane" as const, hideAnalytic: true, functions: [{ n: 1, text: "x", row: [] }] }]) {
+      expect(written(p)).toContain("<gg:fsmo>0</gg:fsmo>");
+      expect(written(p)).toContain("5 u");
+    }
   });
 
   it("writes a Program Editor page's text in TI's characters", () => {

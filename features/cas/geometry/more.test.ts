@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
+import { graphMeasures, newPage, type GraphsPage } from "../state/document";
 import { click, resolve, transformWith, type GeoObj } from "./model";
 
 const pts = (...xy: [string, number, number][]): GeoObj[] => xy.map(([id, x, y]) => ({ id, kind: "point", x, y }));
@@ -83,7 +84,7 @@ describe("more constructions", () => {
       { id: "U", kind: "transform", op: "rotation", of: "T", by: ["O", "m1"] },
       { id: "lo", kind: "locus", of: "U", driver: "T" },
     ];
-    const s = resolve(objs, { radians: true }).get("lo");
+    const s = resolve(objs, { angle: "rad" }).get("lo");
     const end = s?.t === "curve" ? s.pieces[0]!.at(-1)! : { x: NaN, y: NaN };
     expect([end.x, end.y]).toEqual([expect.closeTo(0, 9), expect.closeTo(3, 9)]);
   });
@@ -96,4 +97,36 @@ describe("more constructions", () => {
     });
     expect(placed).toEqual([-3, 3]);
   });
+});
+
+describe("a graph's own angle", () => {
+  const corner: GeoObj[] = [...pts(["O", 0, 0], ["P", 1, 0], ["Q", 0, 1]), { id: "m", kind: "measure", what: "angle", of: ["P", "O", "Q"] }];
+  it("in gradians a right angle is 100 grad, what turns by it turns a quarter, and trig takes it", () => {
+    const objs: GeoObj[] = [...corner, { id: "R", kind: "transform", op: "rotation", of: "P", by: ["O", "m"] }, { id: "n", kind: "calc", expr: "sin(a)", vars: { a: "m" }, at: { x: 0, y: 0 } }];
+    const s = resolve(objs, { angle: "grad" });
+    expect(s.get("m")).toMatchObject({ value: 100, text: "100 grad" });
+    expect(s.get("R")).toEqual({ t: "pt", p: { x: expect.closeTo(0), y: expect.closeTo(1) } });
+    expect(s.get("n")).toMatchObject({ value: expect.closeTo(1) });
+  });
+  it("is the Graphing Angle, and in Plane Geometry the Geometry Angle, Auto being the document's", () => {
+    const graph = (view?: "plane", gsettings = {}) => ({ ...(newPage("graphs") as GraphsPage), view, gsettings });
+    const [rad, deg, grad] = [{ angle: "rad" }, { angle: "deg" }, { angle: "grad" }];
+    expect(graphMeasures(graph(), "grad")).toEqual({ ...grad, unit: "u" });
+    expect(graphMeasures(graph(undefined, { graphAngle: "Gradian", geoAngle: "Radian" }), "rad")).toEqual({ ...grad, unit: "u" });
+    expect(graphMeasures(graph("plane", { graphAngle: "Gradian" }), "rad")).toEqual({ ...deg, unit: "cm" });
+    expect(graphMeasures(graph("plane", { geoAngle: "Auto" }), "rad")).toEqual({ ...rad, unit: "cm" });
+  });
+});
+
+it("a parabola is smooth at its vertex, however sharp or wide", () => {
+  for (const gap of [0.5, 2, 20]) {
+    const s = resolve([...pts(["F", 0, gap], ["A", -1, -gap], ["B", 1, -gap]), { id: "l", kind: "line", a: "A", b: "B" }, { id: "k", kind: "conic", type: "parabola", of: ["F", "l"] }]).get("k");
+    const p = s?.t === "curve" ? s.pieces[0]! : [];
+    // Halfway along each joining line, how far it is from the curve y = x²/4gap, where it bends most.
+    const off = p.slice(1).map((q, i) => ({ x: (q.x + p[i]!.x) / 2, y: (q.y + p[i]!.y) / 2 })).filter((m) => Math.abs(m.x) < 4 * gap).map((m) => Math.abs(m.y - (m.x * m.x) / (4 * gap)));
+    expect(off.length).toBeGreaterThan(40);
+    expect(Math.max(...off)).toBeLessThan(gap / 200);
+    // As far out as before.
+    expect(Math.max(...p.map((q) => q.x))).toBeCloseTo(Math.max(40, 40 * gap));
+  }
 });

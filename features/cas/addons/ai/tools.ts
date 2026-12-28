@@ -11,8 +11,8 @@ import type { Key } from "../../keys";
 import { rowToLinear } from "../../math/tree";
 import type { Menu, MenuAction, MenuItem } from "../../menus/types";
 import { letter } from "../../lists/sheet";
-import { graphMeasures, pageLabel, type AppKind, type CasDocument, type GeometryPage, type Page } from "../../state/document";
-import { addSpec, describe as describeGeometry, remove as removeGeometry, type GeoSpec } from "../../geometry/model";
+import { graphMeasures, pageLabel, type AppKind, type CasDocument, type GeometryPage, type GraphsPage, type Page } from "../../state/document";
+import { addSpec, describe as describeGeometry, geoAngleOf, graphAngleOf, remove as removeGeometry, type GeoSpec } from "../../geometry/model";
 import { sameMark, type AnalyzeKind, type Mark } from "../../graphs/model";
 import { runText } from "../../notes/model";
 import { badge, highlightsSaid, resolveHighlights, targetSaid, type Highlight, type HighlightInput } from "../../screen/highlights";
@@ -185,6 +185,8 @@ const short = (v: unknown) => (typeof v === "string" && v.length > 4000 ? `${v.s
 /** A coordinate as the assistant reads it. */
 const num = (v: number) => Number(v.toFixed(4));
 
+const ANGLE_WORDS = { rad: "radians", deg: "degrees", grad: "gradians" };
+
 /** angle: the document's, which a graph's figure is measured in unless its Graphing Angle says otherwise. */
 export function pageContent(doc: CasDocument, i: number, values: Record<string, number> = {}, angle: Settings["angle"] = "rad"): Record<string, unknown> {
   const p = doc.pages[i]!;
@@ -221,8 +223,8 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         // Geometry tools used on the graph: the construction over it, in the graph's coordinates.
         ...(p.geo?.objects.length
           ? {
-              constructionUnits: `lengths in ${graphMeasures(p, angle).unit}, angles in ${graphMeasures(p, angle).radians ? "radians" : "degrees"}`,
-              construction: describeGeometry(p.geo.objects, { vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, ...graphMeasures(p, angle) }),
+              constructionUnits: `lengths in ${graphMeasures(p, angle).unit}, angles in ${ANGLE_WORDS[graphMeasures(p, angle).angle]}`,
+              construction: describeGeometry(p.geo.objects, graphEnvOf(p, values, angle)),
             }
           : {}),
         ...(p.geo?.sel ? { selectedObject: p.geo.sel } : {}),
@@ -258,8 +260,9 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
     case "geometry":
       return {
         ...base,
-        units: `lengths in cm, angles in ${p.gsettings?.geoAngle === "Radian" ? "radians (Geometry Angle setting)" : "degrees"}; the page shows x from ${num((p.view?.x ?? 0) - (p.view?.w ?? 20) / 2)} to ${num((p.view?.x ?? 0) + (p.view?.w ?? 20) / 2)}, centred on y = ${num(p.view?.y ?? 0)}`,
-        objects: describeGeometry(p.objects, geoEnvOf(p, values)),
+        units: `lengths in cm, angles in ${ANGLE_WORDS[geoAngleOf(p, angle)]}; the page shows x from ${num((p.view?.x ?? 0) - (p.view?.w ?? 20) / 2)} to ${num((p.view?.x ?? 0) + (p.view?.w ?? 20) / 2)}, centred on y = ${num(p.view?.y ?? 0)}`,
+        ...(p.unit ? { analyticWindow: `${p.analytic ? "shown" : "hidden, with what's in it"}; an object with inAnalyticWindow is in its units, not cm (${num(p.unit.x)} units to a cm across, ${num(p.unit.y)} up)` } : {}),
+        objects: describeGeometry(p.objects, geoEnvOf(p, values, angle)),
         ...(p.texts?.length ? { texts: p.texts } : {}),
         ...(p.tool ? { tool: p.tool } : {}),
         ...(p.mode ? { mode: p.mode.kind } : {}),
@@ -274,7 +277,10 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
 }
 
 /** What a Geometry page's values are worked out with: the problem's variables, its own sliders over them, and its settings. */
-const geoEnvOf = (p: GeometryPage, values: Record<string, number>) => ({ vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, digits: p.gsettings?.digits, radians: p.gsettings?.geoAngle === "Radian" });
+const geoEnvOf = (p: GeometryPage, values: Record<string, number>, angle?: Settings["angle"]) => ({ vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, digits: p.gsettings?.digits, angle: geoAngleOf(p, angle), graphAngle: graphAngleOf(p, angle) });
+
+/** The same for what's drawn on a graph. */
+const graphEnvOf = (p: GraphsPage, values: Record<string, number>, angle: Settings["angle"]) => ({ vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, digits: p.gsettings?.digits, ...graphMeasures(p, angle) });
 
 export function stateOf(s: AgentSnapshot) {
   const d = s.doc;
@@ -341,6 +347,10 @@ export function describeScreen(s: AgentSnapshot): string {
         if (p.marks.length)
           out.push(`Marked: ${p.marks.map((m) => (m.kind === "area" ? `area ${said(m.value)} under f${m.fn} on [${said(m.a)}, ${said(m.b)}]` : m.kind === "line" ? `${m.title} ${said(m.a)}x+${said(m.b)}y=${said(m.c)}` : m.kind === "value" ? `${m.title} ${said(m.value)}` : `${m.title ?? "point"} (${said(m.x)}, ${said(m.y)})`)).join("; ")}.`);
         if (p.sliders?.length) out.push(`Sliders: ${p.sliders.map((x) => `${x.name} = ${x.value}`).join(", ")}.`);
+        if (p.geo?.objects.length && p.view !== "3d" && !p.table) {
+          const objs = describeGeometry(p.geo.objects, graphEnvOf(p, s.geoValues, s.settings.angle));
+          out.push(`Drawn on the graph: ${objs.slice(0, 20).map((o) => JSON.stringify(o)).join("; ")}${objs.length > 20 ? "; …" : ""}`);
+        }
         break;
       }
       case "lists": {
@@ -356,7 +366,7 @@ export function describeScreen(s: AgentSnapshot): string {
       case "geometry": {
         const v = p.view ?? { x: 0, y: 0, w: 20 };
         out.push(`Showing x from ${said(v.x - v.w / 2)} to ${said(v.x + v.w / 2)} cm.${p.axes ? " Axes on." : ""}`);
-        const objs = describeGeometry(p.objects, geoEnvOf(p, s.geoValues));
+        const objs = describeGeometry(p.objects, geoEnvOf(p, s.geoValues, s.settings.angle));
         out.push(objs.length ? `Objects: ${objs.slice(0, 20).map((o) => JSON.stringify(o)).join("; ")}${objs.length > 20 ? "; …" : ""}` : "The page is empty.");
         if (p.texts?.length) out.push(`Texts: ${p.texts.map((t) => `"${t.text}" at (${said(t.x)}, ${said(t.y)})`).join("; ")}`);
         if (p.sliders?.length) out.push(`Sliders: ${p.sliders.map((x) => `${x.name} = ${x.value}`).join(", ")}.`);

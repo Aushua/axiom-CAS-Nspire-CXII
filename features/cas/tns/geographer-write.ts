@@ -419,8 +419,9 @@ const NAMED = 8208;
  * for the student's message (export.ts's droppedMessage): left out of the file
  * (a sequence starting before n=0, a 3D graph …), or written as it
  * stands without what makes it follow its parents (a point on a locus's image).
+ * settings: a page whose Graphs & Geometry Settings aren't the ones the file has for all its pages.
  */
-export type UnwrittenKind = "de" | "deMany" | "system" | "sequence" | "surface" | "customPlot" | "coords" | "pointon" | "parabola" | "arc" | "cond" | "mark" | "picture";
+export type UnwrittenKind = "de" | "deMany" | "system" | "sequence" | "surface" | "customPlot" | "coords" | "locusImage" | "pointon" | "parabola" | "arc" | "cond" | "mark" | "picture" | "settings";
 
 /** What's drawn on a Graphs page as the Geometry page it's written like, with the page's sliders, which its values and conditions read. */
 const drawn = (p: GraphsPage): GeometryPage => ({ kind: "geometry", id: p.id, problem: p.problem, objects: p.geo?.objects ?? [], sliders: p.sliders });
@@ -464,7 +465,7 @@ export function graphsUnwritten(p: GraphsPage): UnwrittenKind[] {
     ...n("sequence", (p.sequences ?? []).filter((s) => !fitsSequence(s)).length),
     ...n("customPlot", (p.customPlots ?? []).filter((c) => !plotted(p, c)).length),
     // What's drawn on it is written as a Geometry page's is, so it leaves out the same.
-    ...geometryUnwritten(drawn(p), true),
+    ...geometryUnwritten(drawn(p), 1),
     ...n("parabola", turnedParabolas(p).length),
     ...n("arc", brokenArcs(p).length),
     ...unwritten3d(p),

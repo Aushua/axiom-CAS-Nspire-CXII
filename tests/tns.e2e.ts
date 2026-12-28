@@ -185,6 +185,68 @@ describe("tns files", () => {
     await expect(screen.getByText(/^402$/)).toHaveCount(0);
   });
 
+  test("a Geometry page's analytic window from a .tns measures in its units, and hides with what's in it", async ({ app, screen }) => {
+    const geometry = newPage("geometry");
+    if (geometry.kind !== "geometry") throw new Error("unreachable");
+    // As the handheld makes one: −10 to 10 across and ±20/3 up in a frame 9.6 cm by 7.104.
+    const unit = { x: 20 / 9.6, y: 40 / 3 / 7.104 };
+    const doc: CasDocument = {
+      title: "window",
+      active: 0,
+      pages: [
+        {
+          ...geometry,
+          analytic: true,
+          unit,
+          window: { xmin: -10, xmax: 10, ymin: -20 / 3, ymax: 20 / 3, xscl: 2, yscl: 2 },
+          objects: [
+            { id: "A", kind: "point", x: 3 / unit.x, y: 4 / unit.y, unit },
+            { id: "c1", kind: "circle", centre: "A", r: 2 },
+            { id: "m1", kind: "measure", what: "area", of: ["c1"], at: { x: 10, y: 6 } },
+            { id: "B", kind: "point", x: 8, y: 0 },
+            { id: "C", kind: "point", x: 12, y: 3 },
+            { id: "m2", kind: "measure", what: "length", of: ["B", "C"] },
+          ],
+        },
+      ],
+    };
+    const calculator = await openTns(app, screen, "window", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+    await expect(screen.getByText("12.57 u²")).toBeVisible();
+
+    // menu ▸ View ▸ Hide Analytic Window.
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await calculator.press("2");
+    await screen.getByRole("menuitem", /Hide Analytic Window$/).tap();
+
+    await expect(screen.getByText("12.57 u²")).toHaveCount(0);
+    await expect(screen.getByText("5 cm")).toBeVisible();
+  });
+
+  test("a .tns's Graphs & Geometry Settings are its pages': the angle in radians, to two places", async ({ app, screen }) => {
+    const geometry = newPage("geometry");
+    if (geometry.kind !== "geometry") throw new Error("unreachable");
+    const doc: CasDocument = {
+      title: "angles",
+      active: 0,
+      pages: [
+        {
+          ...geometry,
+          gsettings: { digits: "Fix 2", geoAngle: "Radian" },
+          objects: [
+            { id: "A", kind: "point", x: 0, y: 0 },
+            { id: "B", kind: "point", x: 5, y: 0 },
+            { id: "R", kind: "transform", op: "rotation", of: "B", by: ["A"], amount: 60 },
+            { id: "m1", kind: "measure", what: "angle", of: ["B", "A", "R"] },
+          ],
+        },
+      ],
+    };
+
+    await openTns(app, screen, "angles", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+
+    await expect(screen.getByText("1.05 rad")).toBeVisible();
+  });
+
   test("a Graphs page whose functions come as the file's variables draws them on opening, one undefined for x≤0 too", async ({ app, screen }) => {
     await openTns(app, screen, "twoproblems", twoProblemsTns());
 

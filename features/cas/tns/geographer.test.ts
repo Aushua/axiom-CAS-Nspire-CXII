@@ -388,6 +388,50 @@ describe("readGeoGrapher on a Geometry page", () => {
   });
 });
 
+describe("readGeoGrapher on an analytic window of its own units", () => {
+  // −10…10 by −5…10 on a frame 5 cm by 5 cm: 4 units a cm across and 3 up, the origin at page (50, 50).
+  const frame = (mode: string) => [
+    o("axes_system", { id: "1", axes: "", umin: "−10", umax: "10", vmin: "−5", vmax: "10", srfx: "47.5", srfy: "48.333333333333", srfw: "5", srfh: "5", fsmo: "1", asho: "1" }),
+    o("axis", { id: "2", par: "1", xaxis: "", asho: "1" }),
+    o("axis", { id: "3", par: "1", yaxis: "", asho: "1" }),
+    o("number", { id: "4", par: "1", "axistic.ty": "0", num: "2" }),
+    o("number", { id: "5", par: "1", "axistic.ty": "1", num: "5" }),
+    o("fig", { mode }),
+  ];
+  const figure = [
+    o("point", { id: "10", par: "1", pton_axes: "", "pton_axes.x": "2", "pton_axes.y": "3", x: "50.5", y: "51", lbl: "P" }),
+    o("number", { id: "11", calc: "", num: "2" }),
+    o("circle", { id: "12", par: "10 11", circle_pr: "" }),
+    o("number", { id: "13", par: "12", area_c: "", num: "12.566370614359" }),
+    o("number", { id: "15", par: "10 1", coord_p: "", "coord_p.ty": "0", num: "2" }),
+    o("number", { id: "16", par: "10 1", coord_p: "", "coord_p.ty": "1", num: "3" }),
+    o("text", { id: "14", par: "15 16 1", an_text_: "" }),
+    // On the page, in cm.
+    o("point", { id: "20", point_: "", x: "60", y: "50", lbl: "Q" }),
+    o("point", { id: "21", point_: "", x: "63", y: "54", lbl: "R" }),
+    o("segment", { id: "22", par: "20 21", seg_pp: "" }),
+    o("number", { id: "23", par: "22", length_s: "", num: "5" }),
+  ];
+  const texts = (g: ReturnType<typeof readGeoGrapher>) => [...resolve(g.objects, { graphAngle: "rad" }).values()].flatMap((s) => (s.t === "value" ? [s.text] : []));
+
+  it("measures and labels what's in the window in its units, a typed radius too, and the page's own in cm", () => {
+    const g = readGeoGrapher([...frame("0"), ...figure]);
+    expect(g).toMatchObject({ app: "geometry", axes: true, lost: 0, unit: { x: 4, y: 3 }, window: { xmin: -10, xmax: 10, ymin: -5, ymax: 10, xscl: 2, yscl: 5 } });
+    expect(texts(g).sort()).toEqual(["(2, 3)", "12.57 u²", "5 cm"]);
+    const shapes = resolve(g.objects);
+    // Drawn where the file has it, in cm: 2 units is 0.5 cm across and 0.667 up.
+    expect(shapes.get("P")).toEqual({ t: "pt", p: { x: 0.5, y: 1 } });
+    expect(shapes.get("c1")).toEqual({ t: "circle", c: { x: 0.5, y: 1 }, r: 0.5, ry: 2 / 3 });
+  });
+
+  it("keeps a hidden window's figure as it was, for when it's shown", () => {
+    const g = readGeoGrapher([...frame("2"), ...figure]);
+    expect(g.axes).toBe(false);
+    expect(g.unit).toEqual({ x: 4, y: 3 });
+    expect(texts(g)).toContain("12.57 u²");
+  });
+});
+
 describe("readGeoGrapher on a Graphs page", () => {
   /** An axes system with the given window fields over the shared surface. */
   const win = (extra: Record<string, string>) => [
