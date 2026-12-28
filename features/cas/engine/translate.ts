@@ -805,7 +805,8 @@ export function listy(a: Ast, s: Ctx): boolean {
     case "bin":
       return POINTWISE.has(a.op) && (listy(a.a, s) || listy(a.b, s));
     case "call":
-      return LIST_FNS.has(a.f) || (ELEMENTWISE.has(a.f) && !!a.args[0] && listy(a.args[0], s));
+      // s.lists has a function too where it's known to give a list (h(x):={x,x+1}, graphs/definitions.ts).
+      return LIST_FNS.has(a.f) || !!s.lists?.has(RENAME_IN[a.f] ?? a.f) || (ELEMENTWISE.has(a.f) && !!a.args[0] && listy(a.args[0], s));
     default:
       return false;
   }

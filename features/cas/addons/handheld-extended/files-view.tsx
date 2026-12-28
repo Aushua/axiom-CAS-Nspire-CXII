@@ -190,7 +190,7 @@ export function FilesTab({ api, link, setBusy }: { api: HandheldApi; link: Handh
   };
 
   const sendOpen = async () => {
-    const out = api.outgoing();
+    const out = await api.outgoing();
     if (!out) return toast("Open a document first.");
     await send(out.name, out.bytes, out.warn, out.path);
   };

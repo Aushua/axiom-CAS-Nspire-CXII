@@ -14,3 +14,21 @@ export async function openGraphs(app: App, screen: Screen) {
   await screen.getByRole("button", "New Graphs document").tap();
   await screen.getByRole("img", /^Graph of no functions/).waitFor();
 }
+
+export type Tools = Record<string, { execute(args: object): Promise<unknown> }>;
+/** A stand-in for the browser's WebMCP, which the Assistant offers its tools to as it's installed. */
+function takeTools() {
+  const tools: Tools = {};
+  Object.assign(window, { tools });
+  Object.assign(document, { modelContext: { registerTool: (t: { name: string } & Tools[string]) => void (tools[t.name] = t) } });
+}
+
+/** Install the Assistant from the add-on store, its tools left in window.tools. */
+export async function installAssistant(browser: { evaluate(fn: () => void): Promise<unknown> }, screen: Screen) {
+  await browser.evaluate(takeTools);
+  await screen.getByRole("button", "Browse add-ons").first().tap();
+  const store = screen.getByRole("dialog", "Add-ons");
+  await store.getByRole("button", "Install Assistant").first().tap();
+  await store.getByRole("button", "Open Assistant").first().waitFor();
+  await store.getByRole("button", "Close modal").tap();
+}

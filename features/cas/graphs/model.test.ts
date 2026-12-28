@@ -2,7 +2,7 @@
 // Tests for the Graphs model's pure helpers.
 import { describe, expect, it } from "vitest";
 import { chars } from "../math/tree";
-import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, labelRow, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, tickNumber, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
+import { autoScale, belowOthers, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, labelRow, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, tickNumber, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
 
 describe("placePointLabels", () => {
   type Box = { left: number; top: number; w: number };
@@ -50,12 +50,57 @@ describe("placePointLabels with labels as wide as a tilted conic's", () => {
     expect(at.some((a) => a.far)).toBe(true);
   });
 
+  describe("with more of them than there's room for (everything about a tilted hyperbola)", () => {
+    const name = { left: 366, top: 8, w: 274, h: 28, must: true };
+    const line = (y1: number, y2: number, w: number) => ({ x: 0, y: 0, w, h: 60, along: [0, y1, 640, y2] as [number, number, number, number] });
+    const crowd = [
+      { x: 316, y: 206, w: 88, h: 48 },
+      ...pts,
+      line(77, 340, 260), line(424, 0, 270), line(424, 40, 470), line(380, 0, 470), line(380, 30, 230), line(300, 60, 230),
+      { x: 410, y: 167, w: 214, h: 60 }, { x: 222, y: 244, w: 214, h: 60 },
+    ].map((p, i) => ({ ...p, i, drop: i > 10 ? "latus rectum" : `${i}` }));
+    const at = placePointLabels(crowd, 640, 424, 4.5, [name]);
+    const boxes = at.flatMap((a, i) => (a.hidden ? [] : [{ left: a.left, top: a.top, w: crowd[i]!.w, h: crowd[i]!.h }]));
+
+    it("leaves some out, so the rest can be read, and none covers the graph's name", () => {
+      const over = (a: Box, b: Box) => Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
+      expect(boxes.length).toBeGreaterThan(5);
+      boxes.forEach((b, i) => {
+        for (const c of [name, ...boxes.slice(i + 1)]) expect(over(b, c)).toBeLessThanOrEqual(0.05 * Math.min(b.w * b.h, c.w * c.h));
+      });
+    });
+
+    it("leaves out a length said twice first, then what was marked longest ago", () => {
+      // Room for two of these three.
+      const left = (drops: string[]) => placePointLabels(drops.map((drop, i) => ({ x: 110, y: 65, w: 214, h: 60, i, drop })), 222, 130, 1).map((a) => !!a.hidden);
+      expect(left(["focus", "latus rectum", "latus rectum"])).toEqual([false, true, false]);
+      expect(left(["focus", "axis", "latus rectum"])).toEqual([true, false, false]);
+    });
+
+    it("leaves nothing out that has room, nor a label that may not be", () => {
+      expect(placePointLabels(crowd.slice(0, 3), 640, 424, 4.5, [name]).some((a) => a.hidden)).toBe(false);
+      expect(placePointLabels(crowd.map(({ drop: _, ...p }) => p), 640, 424, 4.5, [name]).some((a) => a.hidden)).toBe(false);
+    });
+  });
+
   it("writes a line's equation beside the line, somewhere clear", () => {
     const lines = [[0, 140, 640, 290], [270, 424, 370, 0]].map((e) => ({ x: 0, y: 0, w: 130, h: 30, along: e as [number, number, number, number] }));
     const at = placePointLabels(lines, 640, 424, 4.5, [{ left: 340, top: 90, w: 300, h: 60 }]);
     const [a, b] = at.map((p) => ({ ...p, w: 130, h: 30 }));
     expect(apart(a!, b!)).toBe(true);
     expect(apart(b!, { left: 340, top: 90, w: 300, h: 60 })).toBe(true);
+  });
+});
+
+describe("belowOthers (a relation's or a curve's label where a function's already is)", () => {
+  const f3 = { left: 397, top: 40, w: 130, h: 50 };
+  it("goes below what's there, and what's below that", () => {
+    const f4 = { left: 420, top: 95, w: 80, h: 20 };
+    expect(belowOthers({ left: 397, top: 10, w: 160, h: 50 }, [f4, f3], 424)).toEqual({ left: 397, top: 115 });
+  });
+  it("stays put where it's clear, or where there's no room below", () => {
+    expect(belowOthers({ left: 200, top: 10, w: 160, h: 50 }, [f3], 424)).toEqual({ left: 200, top: 10 });
+    expect(belowOthers({ left: 397, top: 10, w: 160, h: 50 }, [f3], 120)).toEqual({ left: 397, top: 10 });
   });
 });
 

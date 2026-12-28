@@ -42,7 +42,7 @@ export function HandheldPanel({
   /** Keep a copy in My Documents. */
   onCopyDoc: (path: string, bytes: Uint8Array) => Promise<void>;
   /** The open document as a .tns, to send; null when there's none. */
-  current: () => Outgoing | null;
+  current: () => Promise<Outgoing | null>;
 }) {
   const link = useLink();
   const h = link.status === "connected" ? link.handheld : null;
@@ -322,8 +322,8 @@ export function HandheldPanel({
                 size="sm"
                 variant="secondary"
                 disabled={Boolean(busy)}
-                onClick={() => {
-                  const c = current();
+                onClick={async () => {
+                  const c = await current();
                   if (!c) return toast("Open a document first.");
                   void send(c.name, c.bytes, c.warn, c.path);
                 }}

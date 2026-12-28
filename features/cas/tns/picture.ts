@@ -175,18 +175,25 @@ const inset = (b: Box, by: number, r: Region): Box => {
 };
 export const seenBox = (card: Box, region: Region = { w: 1, h: 1 }): Box => inset(card, INSET, region);
 export const cardBox = (seen: Box, region: Region = { w: 1, h: 1 }): Box => inset(seen, -INSET, region);
+/** A page's height over its width: a box's h for a picture's own shape (its height over its width) is w · shape / this. */
+export const pageShape = (region: Region = { w: 1, h: 1 }) => (212 * region.h) / (318 * region.w);
 
-/** The card's Image widget (Insert ▸ Image in TI's software), and the settings it stands with: without those the handheld draws it 10 pixels across. */
-export function pictureXml(name: string, px: { width: number; height: number }, image: Box, region: Region = { w: 1, h: 1 }): string {
+/**
+ * The card's Image widget (Insert ▸ Image in TI's software). A Graphs or Geometry card (gg) has
+ * settings beside it, without which the handheld draws it 10 pixels across; a Data & Statistics
+ * card (dg) has it in an element of its own, and draws nothing with it anywhere else (each
+ * checked on a real CX II CAS).
+ */
+export function pictureXml(ns: "gg" | "dg", name: string, px: { width: number; height: number }, image: Box, region: Region = { w: 1, h: 1 }): string {
   const b = cardBox(image, region);
   const [w, h] = [318 * region.w, 212 * region.h];
   const n = (v: number) => v.toFixed(6);
-  return (
-    "<gg:icmode>1</gg:icmode><gg:isx>0</gg:isx><gg:isy>0</gg:isy><gg:isw>0</gg:isw><gg:ish>0</gg:ish>" +
-    `<gg:imgx>${Math.round(b.x * w)}</gg:imgx><gg:imgy>${Math.round(b.y * h)}</gg:imgy>` +
-    `<gg:wdgt type="Image"><gg:path></gg:path><gg:name>${name}</gg:name><gg:width>${px.width}</gg:width><gg:height>${px.height}</gg:height>` +
-    `<gg:crop x="0" y="0" w="${px.width}" h="${px.height}"/><gg:scfactorw>${n((b.w * w) / px.width)}</gg:scfactorw><gg:scfactorh>${n((b.h * h) / px.height)}</gg:scfactorh>` +
-    `<gg:ratiox>${n(b.x)}</gg:ratiox><gg:ratioy>${n(b.y)}</gg:ratioy><gg:ratiow>${n(b.w)}</gg:ratiow><gg:ratioh>${n(b.h)}</gg:ratioh>` +
-    "<gg:transp>0</gg:transp><gg:appstate>-1</gg:appstate><gg:ispinned>0</gg:ispinned><gg:bg>1</gg:bg></gg:wdgt>"
-  );
+  const t = (tag: string, v: string | number) => `<${ns}:${tag}>${v}</${ns}:${tag}>`;
+  const widget =
+    `<${ns}:wdgt type="Image">${t("path", "")}${t("name", name)}${t("width", px.width)}${t("height", px.height)}` +
+    `<${ns}:crop x="0" y="0" w="${px.width}" h="${px.height}"/>${t("scfactorw", n((b.w * w) / px.width))}${t("scfactorh", n((b.h * h) / px.height))}` +
+    `${t("ratiox", n(b.x))}${t("ratioy", n(b.y))}${t("ratiow", n(b.w))}${t("ratioh", n(b.h))}` +
+    `${t("transp", 0)}${t("appstate", -1)}${t("ispinned", 0)}${t("bg", 1)}</${ns}:wdgt>`;
+  if (ns === "dg") return t("Image", widget);
+  return `${t("icmode", 1)}${t("isx", 0)}${t("isy", 0)}${t("isw", 0)}${t("ish", 0)}${t("imgx", Math.round(b.x * w))}${t("imgy", Math.round(b.y * h))}${widget}`;
 }

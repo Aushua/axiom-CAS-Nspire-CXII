@@ -455,15 +455,20 @@ export function fmt3(v: number): string {
  * conic's coordinates are as wide as half the page) it goes to the nearest place that is, `far`
  * from its point. along: a line's equation, written beside the line from (x1, y1) to
  * (x2, y2) wherever it's clear, two thirds of the way along first.
+ *
+ * A page can be asked for more writing than it has room for (everything about a tilted hyperbola). The handheld
+ * piles it up, unreadable. Here a label that may be left out (`drop`) is, one at a time until the rest are clear:
+ * one that says what another says, then the one marked longest ago (the lowest `i`), so what was just asked for
+ * stays. It comes back `hidden`, placed beside its point for when the pointer is on that.
  */
 export function placePointLabels(
-  pts: { x: number; y: number; w: number; h: number; along?: [number, number, number, number] }[],
+  pts: { x: number; y: number; w: number; h: number; along?: [number, number, number, number]; i?: number; drop?: string }[],
   W: number,
   H: number,
   dot: number,
-  /** Other writing on the graph to keep clear of (the axes' numbers). */
-  avoid: { left: number; top: number; w: number; h: number }[] = [],
-): { left: number; top: number; far?: boolean }[] {
+  /** Other writing on the graph to keep clear of (the axes' numbers); must: a label is left out rather than cover it (a graph's name). */
+  avoid: { left: number; top: number; w: number; h: number; must?: boolean }[] = [],
+): { left: number; top: number; far?: boolean; hidden?: boolean }[] {
   type Box = { left: number; top: number; w: number; h: number };
   const overlap = (a: Box, b: Box) =>
     Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
@@ -485,25 +490,86 @@ export function placePointLabels(
     const far: Box[] = [];
     for (let k = 1; k <= 6; k++)
       for (const dy of [k * 0.7 * p.h, -(k * 0.7 + 1) * p.h]) for (const dx of [0, -0.5, -1]) far.push({ left: within(p.x + dx * p.w, p.w, W), top: within(p.y + dy, p.h, H), w: p.w, h: p.h });
+    // And the whole page, for one with nothing clear near its point.
+    if (p.drop !== undefined) for (let top = 2; top < H - p.h - 2; top += p.h * 0.6) for (const t of [0, 0.25, 0.5, 0.75, 1]) far.push({ left: within(t * (W - p.w), p.w, W), top, w: p.w, h: p.h });
     away[i] = [...near.map(() => 0), ...far.map((b) => p.h * (0.2 * p.h + 0.05 * Math.hypot(b.left + b.w / 2 - p.x, b.top + b.h / 2 - p.y)))];
     return [...near, ...far];
   });
-  const pick = spots.map(() => 0);
+  const hidden = new Set<number>();
+  /** What a spot costs whatever the other labels do. */
+  const alone = spots.map((options, i) =>
+    options.map((box, k) => {
+      let c = (box.w * box.h - overlap(box, { left: 0, top: 0, w: W, h: H })) * 4 + away[i]![k]!;
+      // A dot covered is a place lost, small as it is.
+      for (const d of dots) c += overlap(box, d) * 8;
+      for (const a of avoid) c += overlap(box, a);
+      return c;
+    }),
+  );
+  const cost = (i: number, k: number, pick: number[]) => {
+    let c = alone[i]![k]!;
+    for (let j = 0; j < pick.length; j++) if (j !== i && pick[j]! >= 0 && !hidden.has(j)) c += overlap(spots[i]![k]!, spots[j]![pick[j]!]!);
+    return c;
+  };
   // A few rounds in which each label takes its best spot given where the others are now: one greedy pass can't
   // move an earlier label out of a later one's way.
-  for (let round = 0; round < 4; round++)
-    spots.forEach((options, i) => {
-      let bestCost = Infinity;
-      options.forEach((box, k) => {
-        let cost = (box.w * box.h - overlap(box, { left: 0, top: 0, w: W, h: H })) * 4 + away[i]![k]!;
-        pick.forEach((o, j) => j !== i && (cost += overlap(box, spots[j]![o]!)));
-        // A dot covered is a place lost, small as it is.
-        for (const d of dots) cost += overlap(box, d) * 8;
-        for (const a of avoid) cost += overlap(box, a);
-        if (cost < bestCost - 0.5) [pick[i], bestCost] = [k, cost];
-      });
-    });
-  return spots.map((options, i) => ({ left: options[pick[i]!]!.left, top: options[pick[i]!]!.top, ...(!pts[i]!.along && pick[i]! > 3 ? { far: true } : {}) }));
+  const settle = (start: number[], order: number[]) => {
+    const pick = [...start];
+    for (let round = 0, was = ""; round < 4 && was !== (was = pick.join()); round++)
+      for (const i of order) {
+        if (hidden.has(i)) continue;
+        let best = Infinity;
+        spots[i]!.forEach((_, k) => {
+          const c = alone[i]![k]! < best ? cost(i, k, pick) : Infinity;
+          if (c < best - 0.5) [pick[i], best] = [k, c];
+        });
+      }
+    return pick;
+  };
+  /** The labels over another's writing, or a name's, by more than their edges. */
+  const clashing = (pick: number[]) => {
+    const boxes = pick.map((k, i) => (hidden.has(i) ? null : spots[i]![k]!));
+    const over = (a: Box, b: Box) => overlap(a, b) > 0.05 * Math.min(a.w * a.h, b.w * b.h);
+    return pts.flatMap((_, i) => (boxes[i] && (boxes.some((b, j) => b && j !== i && over(boxes[i]!, b)) || avoid.some((a) => a.must && over(boxes[i]!, a))) ? [i] : []));
+  };
+  const all = pts.map((_, i) => i);
+  const age = (i: number) => pts[i]!.i ?? i;
+  const repeated = (i: number) => all.some((j) => j !== i && !hidden.has(j) && pts[j]!.drop === pts[i]!.drop);
+  let pick = settle(all.map(() => 0), all);
+  for (;;) {
+    let clash = clashing(pick);
+    if (!clash.some((i) => pts[i]!.drop !== undefined)) break;
+    // The widest placed first, into an empty page, can fit where moving them about one at a time didn't.
+    const again = settle(all.map(() => -1), [...all].sort((a, b) => pts[b]!.w * pts[b]!.h - pts[a]!.w * pts[a]!.h));
+    const left = clashing(again);
+    if (left.length < clash.length) [pick, clash] = [again, left];
+    const may = clash.filter((i) => pts[i]!.drop !== undefined);
+    if (!may.length) break;
+    const said = may.filter(repeated);
+    hidden.add((said.length ? said : may).reduce((a, b) => (age(b) < age(a) ? b : a)));
+    pick = settle(pick, all);
+  }
+  // One left out early that has room now the others are gone (a short one) comes back, one that repeats another last.
+  for (const i of [...hidden].sort((a, b) => Number(repeated(a)) - Number(repeated(b)) || age(b) - age(a))) {
+    const before = clashing(pick).length;
+    hidden.delete(i);
+    const costs = spots[i]!.map((_, k) => cost(i, k, pick));
+    const back = pick.map((k, j) => (j === i ? costs.indexOf(Math.min(...costs)) : k));
+    if (clashing(back).length > before) hidden.add(i);
+    else pick = back;
+  }
+  return spots.map((options, i) => {
+    if (hidden.has(i)) return { left: within(options[0]!.left, pts[i]!.w, W), top: within(options[0]!.top, pts[i]!.h, H), hidden: true };
+    return { left: options[pick[i]!]!.left, top: options[pick[i]!]!.top, ...(!pts[i]!.along && pick[i]! > 3 ? { far: true } : {}) };
+  });
+}
+
+/** A label's place moved down past the ones already there, while that keeps it on the page. */
+export function belowOthers<B extends { left: number; top: number; w: number; h: number }>(at: B, others: B[], H: number): { left: number; top: number } {
+  const clash = (top: number) => others.find((o) => o.left < at.left + at.w && at.left < o.left + o.w && o.top < top + at.h && top < o.top + o.h);
+  let top = at.top;
+  for (let o = clash(top); o; o = clash(top)) top = o.top + o.h;
+  return { left: at.left, top: top + at.h <= H ? top : at.top };
 }
 
 /** A number in a page's Display Digits (Graphs ▸ Settings), as geoFormat writes it, with a plain minus; what's left of a curve's 0 (1E−16) is 0. */

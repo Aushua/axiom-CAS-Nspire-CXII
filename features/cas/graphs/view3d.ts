@@ -241,7 +241,9 @@ const TAKEN_STORED = new Set(
     ["sin", "cos", "tan", "csc", "sec", "cot"].flatMap((f) => [f, `a${f}`, `${f}h`, `a${f}h`]),
   ),
 );
-/** What has no name and isn't taken either: x!, a list, a matrix, text, an integral, 5%, 30° and x and true. */
+/** true or false in a graph: taken, and nothing is drawn. */
+const LOGIC = /(?<![\p{L}\p{N}_])(?:true|false)(?![\p{L}\p{N}_(])/iu;
+/** What has no name and isn't taken either: x!, a list, a matrix, text, an integral, 5%, 30° and x and y. */
 const SIGNS = /[!{["∫%°]|(?<![\p{L}\p{N}_])(?:and|or|not|xor|nand|nor)(?![\p{L}\p{N}_(])/u;
 /** 5% and (x+1)° as the engine keeps them in a function: ((5)/100), brackets only a % writes, and (x+1)*acos(-1)/180. */
 const STORED_SIGNS = /\(\([\w.]+\)\/100\)|\)\*acos\(-1\)\/180/;
@@ -255,7 +257,8 @@ const ROUND = "(1+10^(-13))";
  * written. 3D Graphing works its graphs out with a few functions of its own:
  * max(x,y), Σ and a derivative are "Syntax" when typed, and so are a function
  * using one, a Func block, and k(x+1), which calls k. In a file it draws
- * nothing for them (checked on a real CX II CAS). `functions` are the problem's
+ * nothing for them. true and false it takes when typed, a function's own too,
+ * and draws nothing (undrawn3d; each checked on a real CX II CAS). `functions` are the problem's
  * own, as engine/client.ts's definedFunctions gives them: what was typed is
  * read where it's kept, and else the engine's working (given: a | was typed,
  * and its value has gone into the body).
@@ -264,6 +267,7 @@ export function refused3d(text: string, functions: ReadonlyMap<string, { body: s
   const seen = new Map<string, string | null>();
   const refused = (t: string, taken: ReadonlySet<string>): string | null => {
     if (CONDITION.test(t)) return "condition";
+    let logic = LOGIC.exec(t)?.[0].toLowerCase() ?? null;
     for (const [, name] of t.matchAll(/([\p{L}_√][\p{L}\p{N}_.]*(?:⁻¹)?)\(/gu)) {
       const f = functions.get(name!);
       if (!f) {
@@ -275,16 +279,19 @@ export function refused3d(text: string, functions: ReadonlyMap<string, { body: s
         // A block ({return(…)}) and mod's and det's own working hold signs that aren't the student's condition.
         const working = /^\s*\{|->|ifte\(/.test(f.body) || f.body.includes(ROUND);
         const inside = f.source !== undefined ? refused(f.source, TAKEN) : f.given ? "condition" : working ? "" : refused(f.body, TAKEN_STORED);
-        seen.set(name!, inside === null || inside === "condition" ? inside : `${name}(`);
+        seen.set(name!, inside === null || inside === "condition" || undrawn3d(inside) ? inside : `${name}(`);
       }
       const why = seen.get(name!);
-      if (why) return why;
+      if (why && !undrawn3d(why)) return why;
+      logic ??= why ?? null;
     }
     if (taken === TAKEN_STORED && STORED_SIGNS.test(t)) return "°%";
-    return SIGNS.exec(t)?.[0] ?? null;
+    return SIGNS.exec(t)?.[0] ?? logic;
   };
   return refused(text, TAKEN);
 }
+/** Whether what refused3d found is only left undrawn: the handheld takes it when it's typed. */
+export const undrawn3d = (what: string) => what === "true" || what === "false";
 
 /** A page's graphs in 3D by name: z1 …, then xp1 … for the parametric ones. */
 export function surfaceList(p: GraphsPage): { name: string; hidden?: boolean; look?: Look3D }[] {

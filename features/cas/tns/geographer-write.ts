@@ -28,7 +28,7 @@
 import { resolve, type GeoObj } from "../geometry/model";
 import { evalNumber, freeNames } from "../geometry/numeric";
 import { autoColour } from "../graphs/colours";
-import { familyMembers, memberFn } from "../graphs/family";
+import { FAMILY_SIZE, memberFn, membersOf } from "../graphs/family";
 import { windowNumber, type GraphWindow } from "../graphs/model";
 import { bin, mapAst, num, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
@@ -858,24 +858,26 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   for (const f of [...p.functions].sort((a, b) => a.n - b.n)) {
     const colour = colourOf(p, "fn", f.n, f.attrs?.colour);
     const text = tiExpression(f.text, f.condition?.text);
-    const members = familyMembers(text);
+    const members = membersOf(p, { n: f.n, text });
     if (members) {
       // A function giving a list (a*x+{1,2,3}) is a family of graphs, one per element: the
       // expression, the family (its parents the expression, then the axes) and each member,
-      // f4_1, f4_2 …, as the handheld writes it (checked on a real CX II CAS).
+      // f4_1, f4_2 …, then empty places up to the most it can have: without them a list that gets longer there
+      // draws no more graphs than it had (checked on a real CX II CAS).
       const e = expression(text, "x", `f${f.n}`, colour, text, 0);
       const family = objs.add("funcfamily", "foc", [e, sys]);
-      members.forEach((m, i) => {
+      Array.from({ length: FAMILY_SIZE }, (_, i) => members[i] ?? "").forEach((m, i) => {
+        const name = m && `f${f.n}_${i + 1}`;
         const graph = objs.add("graph", ["obj_seq", `<gg:i>${i}</gg:i>`], [family], [
           ["expr", m],
-          ["pref", `f${f.n}_${i + 1}`],
+          ["pref", name],
           ["type", 0],
           ["alco", colour],
           ...look(f.attrs),
           ["asho", f.hidden ? 0 : 1],
         ]);
-        graphs.set(memberFn(f.n, i), graph);
-        label(onFunction, graph, `f${f.n}_${i + 1}`, colour, `f${f.n}`, f.hidden, 1);
+        if (m) graphs.set(memberFn(f.n, i), graph);
+        label(onFunction, graph, name, colour, `f${f.n}`, f.hidden, 1);
       });
       continue;
     }

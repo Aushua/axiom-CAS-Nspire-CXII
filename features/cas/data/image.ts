@@ -11,7 +11,7 @@
  * A Graphs or a Geometry page takes one the same way (Actions ▸ Select ▸
  * Image); screen/page-picture.tsx draws it.
  */
-import type { DataStatsPage, GeometryPage, GraphsPage } from "../state/document";
+import type { CasDocument, DataStatsPage, GeometryPage, GraphsPage } from "../state/document";
 
 export type PageImage = NonNullable<DataStatsPage["image"]>;
 
@@ -27,29 +27,54 @@ export const PAGE_SIDE = 480;
 export async function shrinkImage(file: File, maxSide = MAX_SIDE, pngOnly = false): Promise<{ src: string; aspect: number }> {
   const url = URL.createObjectURL(file);
   try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("that file isn't a picture the browser can read"));
-      el.src = url;
-    });
-    const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(1, Math.round(img.naturalWidth * k));
-    const h = Math.max(1, Math.round(img.naturalHeight * k));
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const g = c.getContext("2d");
-    if (!g) throw new Error("the browser couldn't draw it");
-    g.drawImage(img, 0, 0, w, h);
+    const c = await drawn(url, maxSide);
+    const aspect = c.height / c.width;
     // PNG keeps transparency and sharp diagrams; a photo is far smaller as JPEG.
     const png = c.toDataURL("image/png");
-    if (pngOnly) return { src: png, aspect: h / w };
+    if (pngOnly) return { src: png, aspect };
     const jpeg = c.toDataURL("image/jpeg", 0.85);
-    return { src: png.length <= jpeg.length * 1.5 ? png : jpeg, aspect: h / w };
+    return { src: png.length <= jpeg.length * 1.5 ? png : jpeg, aspect };
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** The picture at a URL on a canvas, no bigger than maxSide on its long side. */
+async function drawn(url: string, maxSide: number): Promise<HTMLCanvasElement> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error("that file isn't a picture the browser can read"));
+    el.src = url;
+  });
+  const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext("2d");
+  if (!g) throw new Error("the browser couldn't draw it");
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+
+/** A document whose pages' pictures are all PNGs, for a .tns: a JPEG or a GIF is drawn again as one. A picture the browser can't draw stays as it is. */
+export async function pngPictures(doc: CasDocument): Promise<CasDocument> {
+  const pages = await Promise.all(
+    doc.pages.map(async (p) => {
+      if (!("image" in p) || !p.image || p.xml || p.image.src.startsWith("data:image/png")) return p;
+      const src = await drawn(p.image.src, PAGE_SIDE).then((c) => c.toDataURL("image/png"), () => null);
+      return src ? { ...p, image: { ...p.image, src } } as typeof p : p;
+    }),
+  );
+  return pages.every((p, i) => p === doc.pages[i]) ? doc : { ...doc, pages };
+}
+
+/** A Data & Statistics page's picture as fractions of the whole page. One from before was measured on the plot, whose axes take about this much of the handheld's 318 by 212. */
+export function onPage(p: DataStatsPage): PageImage | undefined {
+  const im = p.image;
+  if (!im || im.page) return im;
+  const [left, foot] = [(p.y ? 53 : 20) / 318, (p.x ? 42 : 20) / 212];
+  return { ...im, x: left + im.x * (1 - left), y: im.y * (1 - foot), w: im.w * (1 - left), page: true };
 }
 
 /** A new picture's place: centred, half the page across (less when it's tall). */

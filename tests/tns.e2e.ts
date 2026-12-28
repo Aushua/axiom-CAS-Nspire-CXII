@@ -11,6 +11,7 @@ import { DEFAULT_SETTINGS } from "../features/cas/engine/evaluate";
 import { DE_DEFAULTS, newPage, type CasDocument } from "../features/cas/state/document";
 import { parse } from "../features/cas/math/ast";
 import { astToRow } from "../features/cas/math/tree";
+import { shareFragment } from "../features/cas/files/share";
 
 /** A .tns of one Graphs page graphing f1(x)=x^2-3, written by Axiom's own export (never a TI file). */
 function parabolaTns(): Buffer {
@@ -557,6 +558,39 @@ describe("tns files", () => {
     expect([bmp.width, bmp.height, ...bmp.rgba.slice(0, 3), ...bmp.rgba.slice(-4, -1)]).toEqual([60, 30, 255, 0, 0, 0, 0, 255]);
     // Half the page across and centred, one step right, in the handheld's box 5 of its pixels round it.
     expect(tns.xml.get("Problem1.xml")).toMatch(/<gg:ratiox>0.254277<\/gg:ratiox>.*<gg:ratiow>0.531447<\/gg:ratiow>/);
+  });
+
+  test("a picture behind a plot goes into the .tns and comes back, a photo's JPEG as the handheld's bitmap", async ({ app, screen, browser }) => {
+    // 16 × 16, red over blue.
+    const jpeg =
+      "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAQABADAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAAAAcI/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/EABYBAQEBAAAAAAAAAAAAAAAAAAAJB//EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AM6MMVTAQJcZHQB//9k=";
+    const data = newPage("datastats");
+    if (data.kind !== "datastats") throw new Error("unreachable");
+    const page = { ...data, image: { src: `data:image/jpeg;base64,${jpeg}`, x: 0.25, y: 0.2, w: 0.5, aspect: 1, page: true as const } };
+    const keypad = screen.getByRole("group", "Keypad");
+    const download = async () => {
+      await keypad.getByRole("button", /^doc/).tap();
+      await screen.getByRole("menuitem", /File$/).tap();
+      const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+      return readFileSync(file.absolutePath);
+    };
+    await app.open(`/${shareFragment({ doc: { title: "photo", pages: [page], active: 0 }, settings: DEFAULT_SETTINGS, definitions: [] })}`);
+    await keypad.getByRole("button", /^doc/).waitFor();
+    const first = await download();
+    const calculator = await openTns(app, screen, "photo", first);
+    await screen.getByRole("button", "Add x variable").waitFor();
+
+    // Moved one step right, so its card is written afresh from what was read.
+    await keypad.getByRole("button", "menu").tap();
+    for (const item of [/Actions$/, /Select Image/]) await screen.getByRole("menuitem", item).tap();
+    await calculator.press("ArrowRight");
+    await calculator.press("Escape");
+    const tns = decodeTns(new Uint8Array(await download()));
+
+    const bmp = bmp565(tns.files.get("IMAGE1.BMP")!)!;
+    const [top, bottom] = [bmp.rgba.slice(0, 3), bmp.rgba.slice(-4, -1)];
+    expect([bmp.width, bmp.height, top[0]! > 240, top[2]! < 15, bottom[0]! < 15, bottom[2]! > 240]).toEqual([16, 16, true, true, true, true]);
+    expect(tns.xml.get("Problem1.xml")).toMatch(/<\/dg:DG_GRAPH><dg:Image><dg:wdgt type="Image">.*<dg:ratiox>0.254277<\/dg:ratiox><dg:ratioy>0.176415<\/dg:ratioy><dg:ratiow>0.531447<\/dg:ratiow><dg:ratioh>0.797170<\/dg:ratioh>/);
   });
 
   test("Analyze Graph ▸ Analyze Conics ▸ Vertices marks an ellipse's two, exactly, and they go into the .tns", async ({ app, screen, browser }) => {

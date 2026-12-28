@@ -48,7 +48,7 @@ const PAIRS: Record<string, string> = {
 const TEXT_H = 2.2138364779874;
 
 /** The graphs a card draws of a page's functions, each of a family's its own (graphs/family.ts). */
-const curves = (p: GraphsPage) => new Set(graphsIn(p.functions));
+const curves = (p: GraphsPage) => new Set(graphsIn(p));
 
 /** Which of its pair a conic's mark is: as it says, or for one from before they were numbered, by its place among them. */
 const pairIndex = (p: GraphsPage, m: Extract<Mark, { rel?: number }>) =>
@@ -222,7 +222,7 @@ export function markObjects(
       const value = number(m.other === undefined ? "intg_g" : "area_gg", [...on, ...ends], m.value, 0);
       // The handheld writes the value halfway along, down from the (first) graph.
       const mid = (m.a + m.b) / 2;
-      const y = evalNumber(graphText(p.functions, m.fn)!, { x: mid }, angleOf(degree));
+      const y = evalNumber(graphText(p, m.fn)!, { x: mid }, angleOf(degree));
       const words = geoFormat(m.value);
       text(["text_", "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0.5</gg:t>"], [value], `1 1 1 0 0 1 ${words}\n`, textWidth(words), mid, Number.isFinite(y) ? y : 0);
       objs.add(m.other === undefined ? "integral_hint" : "area_hint", m.other === undefined ? "intg_hint" : "area_gg_hint", [...on, ...ends, value], [
@@ -455,7 +455,7 @@ function lineOf(equation: string): { a: number; b: number; c: number } | null {
 export function onItsGraph(m: Mark, functions: GraphsPage["functions"], degree: number): boolean {
   if ((m.kind !== "point" && m.kind !== "slope") || ("rel" in m && m.rel !== undefined)) return true;
   return [m.fn, "other" in m ? m.other : undefined].every((n) => {
-    const text = n === undefined ? undefined : graphText(functions, n);
+    const text = n === undefined ? undefined : graphText({ functions }, n);
     const y = text !== undefined ? evalNumber(text, { x: m.x }, angleOf(degree)) : NaN;
     return !Number.isFinite(y) || Math.abs(y - m.y) <= 1e-4 * Math.max(1, Math.abs(y));
   });

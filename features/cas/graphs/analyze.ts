@@ -3,7 +3,7 @@
 import type { Giac } from "../engine/evaluate";
 import { exactConic, feature, type ConicFeature, type ExactConic } from "./conics";
 import type { GraphsPage } from "../state/document";
-import { graphsIn, memberFn } from "./family";
+import { FAMILY_SIZE, familyMembers, graphsIn, memberFn, memberIndex, ownerFn } from "./family";
 import { fnName, relName, type AnalyzeKind, type GraphWindow, type Mark, type Samples, type TraceStop } from "./model";
 import { readSurd } from "./surd";
 
@@ -45,7 +45,7 @@ export async function sample(giac: Giac, f: string, n: number, w: GraphWindow, c
   }
   // A list at each x, or one undef where a condition (|x>0) rules it out.
   const rows = (body.match(/\[[^\]]*\]|[^,[\]]+/g) ?? []).map(parseNumbers);
-  return Array.from({ length: Math.max(...rows.map((r) => r.length)) }, (_, i) => {
+  return Array.from({ length: Math.min(FAMILY_SIZE, Math.max(...rows.map((r) => r.length))) }, (_, i) => {
     const ys = rows.map((r) => r[i] ?? NaN);
     return { n: memberFn(n, i), xs: at(ys), ys };
   });
@@ -355,7 +355,16 @@ const POINT_KIND: Record<string, AnalyzeKind> = { zero: "zero", minimum: "min", 
 export async function followMarks(giac: Giac, p: Pick<GraphsPage, "id" | "window" | "marks" | "functions">, approx: boolean, decimal: (v: number) => string): Promise<Map<Mark, Mark>> {
   const w = p.window;
   const conics = new Map<number, Promise<ExactConic | null>>();
-  const graphs = new Set(graphsIn(p.functions));
+  const graphs = new Set(graphsIn({ functions: p.functions }));
+  const sizes = new Map<number, Promise<number>>();
+  /** Whether the page has this graph now. A family whose list isn't in its text is asked how long it is: a place it hasn't got would stop the engine. */
+  const drawn = async (fn: number) => {
+    const n = ownerFn(fn);
+    const f = p.functions.find((g) => g.n === n);
+    if (graphs.has(fn) || !f || familyMembers(f.text)) return graphs.has(fn);
+    if (!sizes.has(n)) sizes.set(n, sample(giac, fnName(p.id, n), n, w, 8).then((s) => s.filter((g) => memberIndex(g.n) >= 0).length));
+    return memberIndex(fn) < (await sizes.get(n)!);
+  };
   const now = async (m: Mark): Promise<Mark | null> => {
     if ("rel" in m && m.rel !== undefined) {
       const item = CONIC_ITEM[m.title ?? ""];
@@ -371,8 +380,7 @@ export async function followMarks(giac: Giac, p: Pick<GraphsPage, "id" | "window
     if (!("fn" in m)) return m;
     const name = fnName(p.id, m.fn);
     const other = "other" in m ? m.other : undefined;
-    // A graph its family no longer has: asking for that place in the list would stop the engine.
-    if (![m.fn, other ?? m.fn].every((n) => graphs.has(n))) return null;
+    if (!(await drawn(m.fn)) || (other !== undefined && !(await drawn(other)))) return null;
     const again = (kind: AnalyzeKind, a: number, b: number) => analyze(giac, kind, m.fn, name, other === undefined ? undefined : fnName(p.id, other), a, b, other);
     if (m.kind === "slope") return slopeMark(giac, m.fn, name, m.x);
     if (m.kind === "area") return again(other === undefined ? "integral" : "bounded", m.a, m.b);

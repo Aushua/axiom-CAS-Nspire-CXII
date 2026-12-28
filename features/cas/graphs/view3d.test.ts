@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { graph3dContextMenu } from "../menus/graphs-menu";
 import { newPage, type GraphsPage } from "../state/document";
 import { editPicked3d } from "./graph-keys";
-import { basis, clipToRange, defaultFill, graph3dDone, graph3dKey, graph3dView, graph3dWizard, lit, picked3d, projector, refused3d, resolve3d, tickStep, turn3d } from "./view3d";
+import { basis, clipToRange, defaultFill, graph3dDone, graph3dKey, graph3dView, graph3dWizard, lit, picked3d, projector, refused3d, resolve3d, tickStep, turn3d, undrawn3d } from "./view3d";
 
 const PALETTE: [string, string][] = [
   ["Navy", "#000080"],
@@ -328,6 +328,10 @@ describe("what a 3D graph can't have, which the handheld refuses", () => {
     // k(x+1) calls k, and a function that isn't there is no use either.
     expect([refused3d("k(x+1)", own), refused3d("x(y+1)", own)]).toEqual(["k(", "x("]);
     for (const [t, sign] of [["x!", "!"], ["{1,x}", "{"], ["∫(t,t,0,x)", "∫"], ["x%*y", "%"], ["30°*x", "°"], ["x and true", "and"], ["x or y", "or"], ["not x", "not"], ["x xor y", "xor"]] as const) expect(refused3d(t, own), t).toBe(sign);
+    // true and false are taken, and nothing is drawn; anything the handheld refuses comes first.
+    const logic = new Map([["t", { body: "x", source: "true*x" }], ["u", { body: "x!", source: "x!" }]]);
+    expect(["true*x", "x+FALSE", "t(x)+y", "t(x)+u(x)", "true*x!", "x>true", "true(x)", "trues*x"].map((t) => refused3d(t, logic))).toEqual(["true", "false", "true", "u(", "!", "condition", "true(", null]);
+    expect(["true", "false", "true(", "!"].map(undrawn3d)).toEqual([true, true, false, false]);
     for (const t of ["abs(x)-sign(y)", "int(x)+floor(y)+ceiling(x)", "ℯ^(x)*ln(y)+log(x,2)", "√(x)+root(y,3)", "real(x)+imag(y)+conj(x)", "sin⁻¹(x/5)+tanh(y)+coth⁻¹(x)", "fine(x)", "cent(x)", "android*x+nor2"]) expect(refused3d(t, own), t).toBeNull();
   });
 });

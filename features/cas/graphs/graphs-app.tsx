@@ -33,7 +33,7 @@ import { placingValue } from "./graph-keys";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { autoColour, dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { acrossWindow, autoScale, deName, endNumber, fnName, isPar, isStandardWindow, labelRow, pageNumber, parNames, placePointLabels, relName, stopAt, tickNumber, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
+import { acrossWindow, autoScale, belowOthers, deName, endNumber, fnName, isPar, isStandardWindow, labelRow, pageNumber, parNames, placePointLabels, relName, stopAt, tickNumber, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphTarget, type Labelled } from "./targets";
 import { seqTerms, type SeqTerms } from "./sequence";
@@ -42,7 +42,7 @@ import { FlagBadge, flagHex } from "../screen/flag";
 import { PagePicture } from "../screen/page-picture";
 import { RENAME_IN } from "../engine/translate";
 import { FunctionTable } from "../table/function-table";
-import { graphName, graphsOf, memberIndex, ownerFn } from "./family";
+import { familySizes, graphName, graphsOf, memberIndex, ownerFn } from "./family";
 import { openTable, sortFns, type TableFn } from "../table/fn-table";
 
 /** The colour a graph is drawn in: the one it has of its own (a palette name, or a hex from the context menu's Color ▸ or a handheld file), or its number's. */
@@ -74,6 +74,8 @@ export function GraphsApp({
   ready,
   onSamples,
   onPoints,
+  onLists,
+  onFamilies,
   onFollow,
   onPlace,
   onWindow,
@@ -117,6 +119,10 @@ export function GraphsApp({
   /** The parametric and polar curves' and scatter plots' points, which Zoom – Fit fits as well. */
   onPoints?: (pts: [number, number][]) => void;
   /** The page's curves changed (an edit, a slider): what Analyze Graph marked on them is worked out again. */
+  /** Have the functions defined for the lists they name as they are now; whether any had to be. */
+  onLists?: () => Promise<boolean>;
+  /** How many graphs each family has whose list isn't in its text, as it was drawn. */
+  onFamilies?: (families: GraphsPage["families"]) => void;
   onFollow?: (giac: Giac, cancelled: () => boolean) => void;
   /** An eccentricity or a radius being put on the graph follows the pointer to (x, y); done: it was clicked there. */
   onPlace?: (x: number, y: number, done: boolean) => void;
@@ -209,6 +215,8 @@ export function GraphsApp({
    * and no curve on the page ever drew.
    */
   const crashed = useRef(new Set<string>());
+  /** Counts the times a list a function names came or went, for what's worked out from it again. */
+  const [relisted, setRelisted] = useState(0);
   /**
    * giac for a trace or a bound, once the page's curves are in the engine: a document can open with a tool in use,
    * and Trace's search on a curve not there yet stopped the engine, so the definitions still going in were lost and
@@ -229,6 +237,7 @@ export function GraphsApp({
     let cancelled = false;
     void (async () => {
       const out: Samples[] = [];
+      if (await onLists?.()) setRelisted((k) => k + 1);
       for (const f of page.functions) {
         if (f.hidden) continue;
         const key = `${fnName(page.id, f.n)}:${f.text}:${sliderKey}:${w.xmin},${w.xmax}`;
@@ -244,6 +253,8 @@ export function GraphsApp({
       if (!cancelled) {
         setSamples(out);
         onSamples(out);
+        const families = familySizes(page, out);
+        if (JSON.stringify(families) !== JSON.stringify(page.families)) onFamilies?.(families);
         // A graph let go after a drag is drawn from the engine again once its new definition is in.
         setShaped(null);
       }
@@ -281,7 +292,7 @@ export function GraphsApp({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- giac and ready stand for ask, the keys for the curves
-  }, [giac, ready, fnKey, relKey, page.marks.length]);
+  }, [giac, ready, fnKey, relKey, page.marks.length, relisted]);
 
   // Parametric curves: points at each t step, resampled when the curves change.
   const [pars, setPars] = useState<ParSamples[]>([]);
@@ -440,6 +451,8 @@ export function GraphsApp({
   const [hoverFn, setHoverFn] = useState<{ n: number; x: number; y: number; mode?: Grab["mode"] } | null>(null);
   // What else the pointer is over (an axis, a curve, a label, a text): its words beside the pointer, as the handheld writes them.
   const [hoverT, setHoverT] = useState<{ t: GraphTarget; x: number; y: number } | null>(null);
+  /** The mark under the pointer whose label was left out for want of room (`leftOutAt`), by its place in page.marks. */
+  const [pointed, setPointed] = useState<number>();
   /** A text being dragged: which, where the pointer took it, and whether it has moved. */
   const textDrag = useRef<{ i: number; dx: number; dy: number; moved: boolean; x0: number; y0: number } | null>(null);
   // Dragging a graph by hand: what was grabbed, and the shape it has now (drawn, and its label written, as it moves).
@@ -607,6 +620,7 @@ export function GraphsApp({
     const t = targetAt({ clientX: cx, clientY: cy, target: document.elementFromPoint(cx, cy) });
     onHover?.(t);
     setHoverT(t.kind === "page" ? null : { t, x: at.x * r.width, y: at.y * r.height });
+    setPointed(leftOutAt(at.x * r.width, at.y * r.height));
     setHoverFn(t.kind === "fn" ? { n: t.n, x: at.x * r.width, y: at.y * r.height } : null);
     // Only a move of the pointer looks again; the page's other changes leave what it's over alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -735,11 +749,13 @@ export function GraphsApp({
         const t = targetAt(e);
         onHover?.(t);
         setHoverT(t.kind === "page" ? null : { t, x: e.clientX - r.left, y: e.clientY - r.top });
+        setPointed(leftOutAt(e.clientX - r.left, e.clientY - r.top));
       }
     },
     onPointerLeave: () => {
       setHoverFn(null);
       setHoverT(null);
+      setPointed(undefined);
       onHover?.(null);
     },
     // A right-click is ctrl+menu with the pointer there, as on the handheld.
@@ -956,7 +972,7 @@ export function GraphsApp({
   const axisBoxes = axisNumberBoxes(page, size.w, size.h, size.sw);
   const pointText = (m: { x: number; y: number; text?: [string, string] }) => (m.text ? m.text.join() : `${pageNumber(page, m.x)},${pageNumber(page, m.y)}`);
   const points = page.marks.flatMap((m, i) =>
-    m.kind === "point" && !m.gone ? [{ i, x: px(m.x), y: py(m.y), ...(labelSize[`p${i}`] ?? { w: fs * 0.95 * (0.56 * pointText(m).length + 0.9), h: fs * 0.95 * 1.3 }) }] : [],
+    m.kind === "point" && !m.gone ? [{ i, x: px(m.x), y: py(m.y), drop: m.text?.join(), ...(labelSize[`p${i}`] ?? { w: fs * 0.95 * (0.56 * pointText(m).length + 0.9), h: fs * 0.95 * 1.3 }) }] : [],
   );
   const overlaps = (a: Box, b: Box) => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
   // The functions' labels first, kept off the curves, the axis numbers and the marked points; then the points' labels,
@@ -999,10 +1015,10 @@ export function GraphsApp({
   const sized = (i: number, text: string) => labelSize[`p${i}`] ?? { w: fs * 0.95 * (0.56 * text.length + 0.9), h: fs * 1.3 };
   const conics = page.marks.flatMap((m, i) => {
     if (m.gone) return [];
-    if (m.kind === "chord") return [{ i, x: px(m.from[0]), y: py(m.from[1]), ...sized(i, m.text) }];
+    if (m.kind === "chord") return [{ i, x: px(m.from[0]), y: py(m.from[1]), drop: m.text, ...sized(i, m.text) }];
     if (m.kind !== "line" || !m.text) return [];
     const e = acrossWindow(m, w);
-    return e ? [{ i, x: 0, y: 0, along: [px(e[0]), py(e[1]), px(e[2]), py(e[3])] as [number, number, number, number], ...sized(i, m.text) }] : [];
+    return e ? [{ i, x: 0, y: 0, along: [px(e[0]), py(e[1]), px(e[2]), py(e[3])] as [number, number, number, number], drop: m.text, ...sized(i, m.text) }] : [];
   });
   const values = page.marks.flatMap((m, i) => {
     if (m.gone || m.kind !== "value" || !m.at) return [];
@@ -1014,16 +1030,40 @@ export function GraphsApp({
     .map((r, k) => {
       const at = relLabelAt(grids.find((g) => g.n === r.n), size.w, size.h, fs, k);
       const box = labelSize[`rel${r.n}`] ?? { w: 0, h: 0 };
-      // Whole on the page, where it fits.
-      return { r, ...box, left: Math.max(0, Math.min(at.left, size.w - box.w)), top: at.top };
+      // Whole on the page, where it fits, and below a function's label already there.
+      return { r, ...box, ...belowOthers({ left: Math.max(0, Math.min(at.left, size.w - box.w)), top: at.top, ...box }, fnBoxes, size.h) };
     });
+  const relBoxes = showLabels ? relLabels.filter(({ r }) => !labelHidden(page, { kind: "rel", n: r.n })) : [];
+  const parLabels = parametrics
+    .filter((c) => !c.hidden)
+    .map((c, k) => {
+      const at = parLabelAt(
+        pars.find((p) => isPar(p, c.n, c.polar)),
+        w,
+        size.w,
+        size.h,
+        fs,
+        k + relations.length,
+      );
+      const box = labelSize[parId(c)] ?? { w: 0, h: 0 };
+      return { c, ...box, ...belowOthers({ ...at, ...box }, [...fnBoxes, ...relBoxes], size.h) };
+    });
+  const parBoxes = showLabels ? parLabels.filter(({ c }) => !labelHidden(page, { kind: "par", n: c.n, polar: c.polar })) : [];
   const placed = [...points, ...conics];
   const pointAt = new Map(
-    placePointLabels(placed, size.w, size.h, Math.max(2.5, size.sw * 0.007), [...axisBoxes, ...fnBoxes, ...(showLabels ? relLabels.filter(({ r }) => !labelHidden(page, { kind: "rel", n: r.n })) : []), ...values]).map((at, k) => {
+    placePointLabels(placed, size.w, size.h, Math.max(2.5, size.sw * 0.007), [...axisBoxes, ...[...fnBoxes, ...relBoxes, ...parBoxes, ...values].map(({ left, top, w, h }) => ({ left, top, w, h, must: true }))]).map((at, k) => {
       const { i, w, h } = placed[k]!;
       return [i, { ...at, w, h }];
     }),
   );
+  // A label left out for want of room shows while the pointer is on its mark.
+  const leftOutAt = (x: number, y: number) =>
+    [...pointAt].find(([i, at]) => {
+      const m = page.marks[i];
+      const e = !at.hidden || !m ? null : m.kind === "point" ? [m.x, m.y, m.x, m.y] : m.kind === "chord" ? [...m.from, ...m.to] : m.kind === "line" ? acrossWindow(m, w) : null;
+      return e && nearCurve([[e[0]!, e[1]!], [e[2]!, e[3]!]], px, py, x, y, fs * 0.5);
+    })?.[0];
+  const shown = (i: number) => (pointAt.get(i)?.hidden ? (i === pointed && !tool ? "z-10 bg-casScreen" : "invisible") : undefined);
   // Settings and View: plot labels and their tool tips can be hidden, as can the whole analytic window.
   const tips = page.gsettings?.tooltips !== false && !page.hideGuides;
   // While a tool runs, a click on a label goes to the graph under it (a bound
@@ -1049,7 +1089,7 @@ export function GraphsApp({
             <path d="M0.5 0.5v14.5l3.6-3.4 2.6 5.8 2.4-1.1-2.6-5.6h4.8z" fill="white" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
           </svg>
         )}
-        {hoverT && tips && !tool && !shaped && !moving && (
+        {hoverT && tips && (pointed === undefined || !pointAt.get(pointed)?.hidden) && !tool && !shaped && !moving && (
           <div
             aria-hidden
             className="pointer-events-none absolute flex items-center gap-[0.3em] whitespace-nowrap font-casui text-casInk"
@@ -1078,9 +1118,10 @@ export function GraphsApp({
             onDoubleClick={() => onEditFn(ownerFn(f.n))}
             // w-max: its own width, not what's left before the edge, so it's measured (and placed) whole.
             className={cn("absolute w-max cursor-pointer", labelLit({ kind: "fn", n: ownerFn(f.n) }), passThrough)}
-            style={{ left, top, color: fnColour(page, f.n), fontSize: fs }}
+            // A family's names are small and light, as on the handheld.
+            style={{ left, top, color: fnColour(page, f.n), fontSize: memberIndex(f.n) < 0 ? fs : fs * 0.8 }}
           >
-            <span className="inline-flex items-center font-bold">
+            <span className={cn("inline-flex items-center", memberIndex(f.n) < 0 && "font-bold")}>
               <span className="font-casmath">{graphName(f.n)}</span>
               {memberIndex(f.n) < 0 && <MathView row={[...chars("(x)="), ...labelRow(f.row, page.gsettings?.digits)]} />}
             </span>
@@ -1107,20 +1148,12 @@ export function GraphsApp({
               </div>
             );
           })}
-        {parametrics
-          .filter((c) => !c.hidden)
-          .map((c, k) => {
-            const at = parLabelAt(
-              pars.find((p) => isPar(p, c.n, c.polar)),
-              w,
-              size.w,
-              size.h,
-              fs,
-              k + relations.length,
-            );
+        {parLabels
+          .map(({ c, ...at }) => {
             return (
               <div
-                key={`${c.polar ? "pol" : "par"}${c.n}`}
+                key={parId(c)}
+                ref={measured(parId(c))}
                 title={tips ? "Double-click to edit" : undefined}
                 hidden={!showLabels || labelHidden(page, { kind: "par", n: c.n, polar: c.polar })}
                 data-gobj={objKey({ kind: "label", of: { kind: "par", n: c.n, polar: c.polar } })}
@@ -1246,7 +1279,7 @@ export function GraphsApp({
             onClose={() => setSliderMenu(null)}
           />
         )}
-        <ConicMarks page={page} px={px} py={py} fs={fs} at={new Map([...pointAt, ...values.map((v) => [v.i, v] as const)])} measured={measured} />
+        <ConicMarks page={page} px={px} py={py} fs={fs} at={new Map([...pointAt, ...values.map((v) => [v.i, v] as const)])} measured={measured} shown={shown} />
         {(page.texts ?? []).map((t, i) => (
           <div
             key={`text${i}`}
@@ -1294,7 +1327,7 @@ export function GraphsApp({
             <div
               key={i}
               ref={measured(`p${i}`)}
-              className={cn("pointer-events-none absolute flex w-max items-center whitespace-nowrap font-casui text-casInk", m.text ? "bg-casScreen/70" : "h-[1.3em]")}
+              className={cn("pointer-events-none absolute flex w-max items-center whitespace-nowrap font-casui text-casInk", m.text ? "bg-casScreen/70" : "h-[1.3em]", shown(i))}
               style={{ left: pointAt.get(i)?.left, top: pointAt.get(i)?.top, fontSize: fs * 0.95 }}
             >
               <span className="font-casmath text-[1.3em] leading-none">(</span>
@@ -1755,6 +1788,7 @@ function ConicMarks({
   fs,
   at,
   measured,
+  shown,
 }: {
   page: GraphsPage;
   px: (x: number) => number;
@@ -1763,6 +1797,8 @@ function ConicMarks({
   /** Where each mark's writing goes, by its place in page.marks. */
   at: Map<number, { left: number; top: number; w: number; h: number; far?: boolean }>;
   measured: (key: string) => (el: HTMLElement | null) => void;
+  /** What a label left out for want of room is drawn with. */
+  shown: (i: number) => string | undefined;
 }) {
   const w = page.window;
   const spot = (i: number) => ({ left: at.get(i)?.left, top: at.get(i)?.top });
@@ -1807,13 +1843,13 @@ function ConicMarks({
       {lines.map(
         ({ m, i }) =>
           m.text && (
-            <div key={`l${i}`} ref={measured(`p${i}`)} className={label} style={{ ...spot(i), color: relColour(page, m.rel), fontSize: fs }}>
+            <div key={`l${i}`} ref={measured(`p${i}`)} className={cn(label, shown(i))} style={{ ...spot(i), color: relColour(page, m.rel), fontSize: fs }}>
               <MathView row={rowFor(m.text)} />
             </div>
           ),
       )}
       {chords.map((m) => (
-        <div key={`d${m.at}`} ref={measured(`p${m.at}`)} className={cn(label, "gap-[0.3em] text-casInk")} style={{ ...spot(m.at), fontSize: fs * 0.95 }}>
+        <div key={`d${m.at}`} ref={measured(`p${m.at}`)} className={cn(label, "gap-[0.3em] text-casInk", shown(m.at))} style={{ ...spot(m.at), fontSize: fs * 0.95 }}>
           <MathView row={rowFor(m.text)} />
           <i className="font-casmath">u</i>
         </div>
@@ -2076,6 +2112,8 @@ export function SliderMenu({
     </div>
   );
 }
+
+const parId = (c: { n: number; polar?: boolean }) => `${c.polar ? "pol" : "par"}${c.n}`;
 
 /** Where a parametric curve's label goes: right of its rightmost point in the upper part of the window. */
 function parLabelAt(p: ParSamples | undefined, w: GraphWindow, W: number, H: number, fs: number, k: number) {

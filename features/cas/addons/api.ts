@@ -198,7 +198,7 @@ export type HandheldApi = {
   /** Keep a copy in My Documents. */
   copyDoc(path: string, bytes: Uint8Array): Promise<void>;
   /** The document open on the calculator now, as a .tns, to send; null when there's none. path: where it's saved here, when it holds nothing unsaved. */
-  outgoing(): { name: string; bytes: Uint8Array; warn?: string | null; path?: string } | null;
+  outgoing(): Promise<{ name: string; bytes: Uint8Array; warn?: string | null; path?: string } | null>;
 };
 
 /** A TI-Nspire on the cable, as an add-on works it. */

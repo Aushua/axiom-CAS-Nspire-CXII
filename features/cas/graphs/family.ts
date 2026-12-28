@@ -7,6 +7,8 @@
  */
 import type { GraphsPage } from "../state/document";
 
+/** The most graphs a family has: the handheld draws a longer list's first 16. */
+export const FAMILY_SIZE = 16;
 /** The number of a family's graph i (from 0). */
 export const memberFn = (n: number, i: number) => Number((n + (i + 1) / 1000).toFixed(3));
 /** The function a graph is of: f1's for f1_2. */
@@ -16,16 +18,38 @@ export const memberIndex = (fn: number) => Math.round((fn % 1) * 1000) - 1;
 /** A graph's name: f1, or f1_2 in a family. */
 export const graphName = (fn: number) => `f${ownerFn(fn)}${memberIndex(fn) < 0 ? "" : `_${memberIndex(fn) + 1}`}`;
 
-/** The numbers of some functions' graphs. A list kept in a variable (a·x) isn't seen in the text, so that function has one number. */
-export const graphsIn = (functions: GraphsPage["functions"]): number[] => functions.flatMap((f) => familyMembers(f.text)?.map((_, i) => memberFn(f.n, i)) ?? [f.n]);
-/** A page's, the hidden ones left out. */
-export const graphsOf = (p: Pick<GraphsPage, "functions">) => graphsIn(p.functions.filter((f) => !f.hidden && f.text.trim() !== ""));
+type Functions = Pick<GraphsPage, "functions" | "families">;
+
+/**
+ * What each of a function's graphs draws, or null for a function with one. A list
+ * its text doesn't write out (a kept in a variable in a·x, seq(k·x,k,1,3)) is
+ * counted once the engine has drawn it (page.families), and is taken an element at a time.
+ */
+export function membersOf(p: Functions, f: { n: number; text: string }): string[] | null {
+  const size = p.families?.[f.n];
+  return familyMembers(f.text) ?? (size ? Array.from({ length: size }, (_, i) => `(${f.text})[${i + 1}]`) : null);
+}
+
+/** The numbers of a page's graphs of functions. */
+export const graphsIn = (p: Functions): number[] => p.functions.flatMap((f) => membersOf(p, f)?.map((_, i) => memberFn(f.n, i)) ?? [f.n]);
+/** The same with the hidden ones left out. */
+export const graphsOf = (p: Functions) => graphsIn({ ...p, functions: p.functions.filter((f) => !f.hidden && f.text.trim() !== "") });
 
 /** What a graph draws: its function's text, or its own element of a family's. */
-export function graphText(functions: GraphsPage["functions"], fn: number): string | undefined {
-  const text = functions.find((f) => f.n === ownerFn(fn))?.text;
+export function graphText(p: Functions, fn: number): string | undefined {
+  const f = p.functions.find((g) => g.n === ownerFn(fn));
   const i = memberIndex(fn);
-  return text === undefined || i < 0 ? text : familyMembers(text)?.[i];
+  return !f || i < 0 ? f?.text : membersOf(p, f)?.[i];
+}
+
+/** How many graphs each family has whose list isn't in its function's text, from what the engine drew (one not drawn, being hidden, keeps its count); undefined for none. */
+export function familySizes(p: Functions, drawn: readonly { n: number }[]): GraphsPage["families"] {
+  const sizes = p.functions.flatMap((f) => {
+    const of = drawn.filter((s) => ownerFn(s.n) === f.n);
+    const size = of.length ? of.filter((s) => memberIndex(s.n) >= 0).length : (p.families?.[f.n] ?? 0);
+    return size && !familyMembers(f.text) ? [[f.n, size] as const] : [];
+  });
+  return sizes.length ? Object.fromEntries(sizes) : undefined;
 }
 
 /** Functions that take a list whole and give a number: one inside doesn't make a family. */
@@ -75,7 +99,7 @@ function listLiterals(s: string): { start: number; end: number; items: string[] 
 export function familyMembers(text: string): string[] | null {
   const lists = listLiterals(text).filter((l) => l.items.length && l.items.every(Boolean));
   if (!lists.length) return null;
-  const n = Math.min(...lists.map((l) => l.items.length));
+  const n = Math.min(FAMILY_SIZE, ...lists.map((l) => l.items.length));
   return Array.from({ length: n }, (_, k) => {
     let out = "";
     let at = 0;

@@ -74,11 +74,11 @@ import { FunctionTable } from "./table/function-table";
 import * as fnt from "./table/fn-table";
 import type { FnTableState, TableFn } from "./table/fn-table";
 import { columnMenu, tableContextMenu } from "./table/table-menu";
-import { curveDefinition, curveSettings, deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
+import { curveDefinition, curveSettings, deDefinition, fnBody, listDefinition, pageDefinitions, polarXY } from "./graphs/definitions";
 import { graphName, graphsOf } from "./graphs/family";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
-import { graph3dDone, graph3dView, graph3dWizard, refused3d, turn3d } from "./graphs/view3d";
+import { graph3dDone, graph3dView, graph3dWizard, refused3d, turn3d, undrawn3d } from "./graphs/view3d";
 import { feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { seqCalls, seqDefinition, seqFaulty } from "./graphs/sequence";
 import { autoScale, fitLastX, fitWindow, fnName, functionMarks, isPar, pageNumber, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
@@ -123,7 +123,7 @@ import { HOME_START, HomeScreen, homeKeyPress, type HomeAction, type HomeSel } f
 import * as files from "./files/store";
 import { addFiles, record } from "./files/upload";
 import { classify, decodeTns } from "./tns/decode";
-import { addLoss, droppedMessage, exportTns, leftOut, type ExportLoss } from "./tns/export";
+import { addLoss, droppedMessage, exportDocument, leftOut, type ExportLoss } from "./tns/export";
 import { writeToDisk } from "./files/disk";
 import { canBackUpToFolder, forgetFolder, scratchpadKept } from "./files/backup";
 import { isShareFragment, readShareFragment, AXIOM_EXT, axiomFile, shareFragment } from "./files/share";
@@ -171,6 +171,7 @@ import { setBlocked } from "./engine/restrict";
 import { PttPill } from "./screen/ptt-pill";
 import { PictureFrame } from "./screen/page-picture";
 import { geometryRegion } from "./tns/geometry-write";
+import { pageShape } from "./tns/picture";
 import { imageKey, PAGE_SIDE, placeImage, shrinkImage } from "./data/image";
 import { HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
@@ -366,6 +367,19 @@ const stem = (name: string) => name.replace(/\.tns$/i, "");
 const conicDecimal = (p: GraphsPage, settings: Settings) => (v: number) => (settings.mode === "approx" ? pageNumber(p, v) : formatFloat(v, settings.digits));
 const withDigits = <P extends GraphsPage | GeometryPage>(p: P, settings: Settings): P => (p.gsettings?.digits === "Auto" ? { ...p, gsettings: { ...p.gsettings, digits: digitsOf(p, settings) } } : p);
 
+/** A Graphs page's functions defined again where a list they name (a in a·x) has come or gone since. Whether any was. */
+async function defineLists(e: CasEngine, page: GraphsPage, settings: Settings): Promise<boolean> {
+  let any = false;
+  for (const f of page.functions) {
+    const d = await listDefinition(e.giac, e.saved, page.id, f, settings).catch(() => null);
+    if (!d) continue;
+    any = true;
+    await e.giac(d);
+    e.remember(d);
+  }
+  return any;
+}
+
 /**
  * A problem's Graphs pages' own copies of their curves (graphs/definitions.ts), in the engine
  * holding that problem's variables: on opening, and whenever the problem is shown again (an
@@ -380,6 +394,7 @@ async function definePages(e: CasEngine, pages: Page[], problem: number, setting
         await e.giac(d);
         e.remember(d);
       }
+  for (const pg of pages) if (pg.kind === "graphs" && problemOf(pg) === problem) await defineLists(e, pg, settings);
   // Its u1(n) for the rest of the problem, unless the name is already something (a student's own u1).
   const names = definedNames(e.saved);
   for (const pg of pages) {
@@ -1695,8 +1710,9 @@ export function CasApp() {
         // z1(x, y): a function of x and y for the 3D view.
         const { n, text } = effect.surface;
         let def: string;
+        const no = refused3d(text, definedFunctions(e.saved));
         try {
-          if (refused3d(text, definedFunctions(e.saved))) throw new Error("not in 3D");
+          if (no && !undrawn3d(no)) throw new Error("not in 3D");
           def = `${surfaceName(p.id, n)}(x,y):=${translate(parse(text), asCurve).giac}`;
         } catch {
           setError("Error: Syntax");
@@ -1705,7 +1721,7 @@ export function CasApp() {
         }
         if (/error/i.test(await e.giac(def))) return setError("Error: Invalid expression");
         e.remember(def);
-        say(`Plotted z${n}(x,y)=${text}`);
+        say(no ? `z${n}(x,y)=${text} isn't drawn: a 3D graph can't use ${no}` : `Plotted z${n}(x,y)=${text}`);
         const row = (() => {
           try {
             return astToRow(parse(text));
@@ -1728,9 +1744,10 @@ export function CasApp() {
         };
         let defs: string[];
         const nums: number[] = [];
+        const own = definedFunctions(e.saved);
+        const no = texts.map((t) => refused3d(t, own)).filter((w) => w !== null);
         try {
-          const own = definedFunctions(e.saved);
-          if (texts.some((t) => refused3d(t, own))) throw new Error("not in 3D");
+          if (!no.every(undrawn3d)) throw new Error("not in 3D");
           defs = psurfaceNames(p.id, n).map((name, i) => `${name}(t,u):=${translate(parse(texts[i]!), asCurve).giac}`);
           for (const r of range) nums.push(Number((await e.giac(`evalf(${translate(parse(r), settings).giac})`)).trim()));
         } catch {
@@ -1742,7 +1759,7 @@ export function CasApp() {
           if (/error/i.test(await e.giac(d))) return fail("Error: Invalid expression");
           e.remember(d);
         }
-        say(`Plotted xp${n}(t,u)=${texts[0]}, yp${n}(t,u)=${texts[1]}, zp${n}(t,u)=${texts[2]}`);
+        say(no.length ? `xp${n}, yp${n} and zp${n} aren't drawn: a 3D graph can't use ${no[0]}` : `Plotted xp${n}(t,u)=${texts[0]}, yp${n}(t,u)=${texts[1]}, zp${n}(t,u)=${texts[2]}`);
         const surface = { ...(p.psurfaces ?? []).find((s) => s.n === n), n, texts, rows: texts.map(rowOf), range: nums };
         setGraphs((g) => ({ ...g, psurfaces: [...(g.psurfaces ?? []).filter((s) => s.n !== n), surface].sort((a, b) => a.n - b.n), view3d: { ...g.view3d, pick: `xp${n}` } }));
       } else if ("scatter" in effect) {
@@ -1867,6 +1884,7 @@ export function CasApp() {
       } else if ("slope" in effect) {
         const { fn, x } = effect.slope;
         const mark = await slopeMark(e.giacIn(graphAngleOf(p, settings.angle)), fn, fnName(p.id, fn), x);
+        analyzed.current = mark;
         if (!mark) return setError(`Error: ${graphName(fn)}(x) has no slope at x = ${pageNumber(withDigits(p, settings), x)}`);
         setGraphs((g) => (g.marks.some((m) => sameMark(m, mark)) ? g : { ...g, marks: [...g.marks, mark] }));
         say(markSaid(mark));
@@ -2557,7 +2575,7 @@ export function CasApp() {
       if (!py) return;
       bytes = new TextEncoder().encode(py.source);
     } else {
-      const r = exportTns(saved.doc, saved.settings, saved.definitions);
+      const r = await exportDocument(saved.doc, saved.settings, saved.definitions);
       if (r.dropped || leftOut(r)) {
         toast(`Saved in My Documents. ${name} on the computer wasn't changed: ${droppedMessage(r, { rest: false })}`);
         return;
@@ -2614,7 +2632,7 @@ export function CasApp() {
       toast(`Saved in My Documents. Connect the handheld and save again to update ${name} on it.`);
       return;
     }
-    const r = exportTns(saved.doc, saved.settings, saved.definitions);
+    const r = await exportDocument(saved.doc, saved.settings, saved.definitions);
     if (r.dropped || leftOut(r)) {
       toast(`Saved in My Documents. ${name} on the handheld wasn't changed: ${droppedMessage(r, { rest: false })}`);
       return;
@@ -2831,8 +2849,8 @@ export function CasApp() {
   }, [closeDocument, writeNow]);
 
   /** A saved document as .tns bytes; pages that can't be written are added to `dropped` when it's given. */
-  const tnsOf = useCallback((saved: Saved, dropped?: ExportLoss): Uint8Array => {
-    const r = exportTns(saved.doc, saved.settings, saved.definitions);
+  const tnsOf = useCallback(async (saved: Saved, dropped?: ExportLoss): Promise<Uint8Array> => {
+    const r = await exportDocument(saved.doc, saved.settings, saved.definitions);
     if (dropped) addLoss(dropped, r);
     return r.bytes;
   }, []);
@@ -2843,7 +2861,7 @@ export function CasApp() {
       if (!rec || rec.type !== "file") return;
       const name = files.nameOf(path);
       const lost: ExportLoss = { dropped: 0, droppedKinds: [] };
-      const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? tnsOf(rec.doc, lost) : null;
+      const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? await tnsOf(rec.doc, lost) : null;
       if (!bytes) return;
       download(new Blob([bytes as BlobPart]), /\.\w+$/.test(name) ? name : `${name}.tns`);
       const warn = droppedMessage(lost);
@@ -3966,10 +3984,11 @@ export function CasApp() {
         setWizard(openWizard({ kind: "wizard", title: "Save As", arrows: false, fields: [{ label: "File Name:", value: isScratch || doc.title === "Untitled" ? "" : doc.title }], build: "saveas:{0}" }));
       }
       else if (action.id === "fileDownload") {
-        const r = exportTns(doc, settings, engineDefs());
-        download(new Blob([r.bytes as BlobPart]), `${doc.title}.tns`);
-        const warn = droppedMessage(r);
-        if (warn) toast(warn);
+        void exportDocument(doc, settings, engineDefs()).then((r) => {
+          download(new Blob([r.bytes as BlobPart]), `${doc.title}.tns`);
+          const warn = droppedMessage(r);
+          if (warn) toast(warn);
+        });
       } else if (action.id === "handheldSetup")
         setWizard(
           openWizard({
@@ -4101,7 +4120,7 @@ export function CasApp() {
             const rec = await files.getFile(r.path);
             if (!rec) return;
             const lost: ExportLoss = { dropped: 0, droppedKinds: [] };
-            const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? tnsOf(rec.doc, lost) : null;
+            const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? await tnsOf(rec.doc, lost) : null;
             if (!bytes) return;
             const name = /\.\w+$/.test(r.name) ? r.name : `${r.name}.${h.info.ext.file || "tns"}`;
             const ask = await replaceQuestion(h, `/${name}`, await files.all());
@@ -7007,9 +7026,9 @@ export function CasApp() {
     await addFiles(files.ROOT, [new File([bytes as BlobPart], name)]);
     await refreshFiles();
   };
-  const currentOutgoing = (): Outgoing | null => {
+  const currentOutgoing = async (): Promise<Outgoing | null> => {
     if (view !== "doc") return null;
-    const r = exportTns(doc, settings, engineDefs());
+    const r = await exportDocument(doc, settings, engineDefs());
     return { name: isScratch ? "Scratchpad" : doc.title, bytes: r.bytes, warn: droppedMessage(r), ...(!isScratch && openPath && !dirty ? { path: openPath } : {}) };
   };
   const dialogNow = (): AgentDialog | null => {
@@ -7208,7 +7227,7 @@ export function CasApp() {
       const d = latestDoc.current;
       const p = d.pages[d.active];
       analyzed.current = null;
-      if (p?.kind === "graphs") await runGraphEffect(p, { analyze: spec });
+      if (p?.kind === "graphs") await runGraphEffect(p, spec.type === "dydx" ? { slope: { fn: spec.fn, x: spec.x } } : { analyze: spec });
       return analyzed.current;
     },
     select: (t) => {
@@ -8107,6 +8126,8 @@ export function CasApp() {
                   ready={engineReady}
                   onSamples={(s) => (samples.current = s)}
                   onPoints={(p) => (fitPoints.current = p)}
+                  onLists={() => (engine.current ? defineLists(engine.current, page, settings) : Promise.resolve(false))}
+                  onFamilies={(families) => updatePage(page.id, (g) => (g.kind === "graphs" ? { ...g, families } : g))}
                   onFollow={(giac, cancelled) =>
                     void followMarks(giac, page, settings.mode === "approx", conicDecimal(page, settings)).then((now) => {
                       if (!cancelled() && now.size) updatePage(page.id, (g) => (g.kind === "graphs" ? { ...g, marks: g.marks.map((m) => now.get(m) ?? m) } : g));
@@ -8414,17 +8435,16 @@ export function CasApp() {
           const behind = page?.kind === "graphs" || page?.kind === "geometry";
           (behind ? shrinkImage(f, PAGE_SIDE, true) : shrinkImage(f))
             .then(({ src, aspect }) => {
+              if (!page) return;
+              // As tall as it should be for this page, which a Page Layout makes narrower or lower.
+              const pageAspect = pageShape(geometryRegion(doc.groups, page.id));
               if (behind) {
-                // As tall as it should be for this page, which a Page Layout makes narrower or lower (318 by 212 of the handheld's pixels whole).
-                const r = geometryRegion(doc.groups, page.id);
-                const pageAspect = (212 * r.h) / (318 * r.w);
                 const { aspect: _, ...at } = placeImage(aspect, pageAspect);
                 const image = { src, ...at, h: (at.w * aspect) / pageAspect };
                 setGraphs((p) => ({ ...p, image, imageSel: true, tool: null, editing: null }));
                 setGeo((p) => ({ ...p, image, imageSel: true, tool: null, mode: null, sel: null }));
               }
-              // The screen is 4:3; the page's height is about three quarters of its width.
-              setData((p) => ({ ...p, image: { src, ...placeImage(aspect, 0.7) }, imageSel: true }));
+              setData((p) => ({ ...p, image: { src, ...placeImage(aspect, pageAspect), page: true }, imageSel: true }));
               say("Image inserted and selected: the arrows move it, plus and minus size it, Esc lets it go.");
             })
             .catch((err: Error) => setError(`Error: Couldn't insert the image: ${err.message}`));

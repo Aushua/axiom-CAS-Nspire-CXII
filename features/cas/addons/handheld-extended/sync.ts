@@ -6,7 +6,7 @@
  */
 import * as files from "../../files/store";
 import { changedThere, hashBytes } from "../../link/seen";
-import { droppedMessage, exportTns, leftOut } from "../../tns/export";
+import { droppedMessage, exportDocument, leftOut } from "../../tns/export";
 import type { HandheldLink } from "../api";
 import { doubtful, localCopy, planSync, type RemoteCopy, type SyncRow } from "./logic";
 
@@ -71,7 +71,7 @@ export async function sendCopy(link: HandheldLink, row: SyncRow, progress?: Prog
   let bytes = rec.edited ? undefined : rec.bytes;
   let warn: string | null = null;
   if (!bytes && rec.doc) {
-    const r = exportTns(rec.doc.doc, rec.doc.settings, rec.doc.definitions);
+    const r = await exportDocument(rec.doc.doc, rec.doc.settings, rec.doc.definitions);
     if (r.dropped || leftOut(r)) throw new Error(`${row.name} on the handheld wasn't changed: ${droppedMessage(r, { rest: false })}`);
     bytes = r.bytes;
     warn = droppedMessage(r);

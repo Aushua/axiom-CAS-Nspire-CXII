@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Key } from "../keys";
 import { newPage, type GraphsPage } from "../state/document";
-import { graphName } from "./family";
+import { familySizes, graphName, graphText } from "./family";
 import { deY, graphKey, graphTableKey, openParametric, openPolar, openPSurface, openScatter, PLOT_PARAMS, startTool, traceMove } from "./graph-keys";
 import { parNames, STANDARD } from "./model";
 
@@ -144,6 +144,20 @@ describe("a family of graphs", () => {
     expect(graphKey(tool, { k: "down" }).page.tool).toMatchObject({ fn: 1.002 });
     expect(graphKey(tool, { k: "up" }).page.tool).toMatchObject({ fn: 1.003 });
     expect([1, 1.002, 12.013].map(graphName)).toEqual(["f1", "f1_2", "f12_13"]);
+  });
+  it("is known by what was drawn where the list is only named", () => {
+    const page = { ...graphs(), functions: [{ n: 1, text: "a*x", row: [] }, { n: 2, text: "{1,2}*x", row: [] }, { n: 3, text: "x", row: [] }] };
+    expect(startTool(page, "analyzeZero").tool).toMatchObject({ fn: 1 });
+    const families = familySizes(page, [{ n: 1.001 }, { n: 1.002 }, { n: 2.001 }, { n: 2.002 }, { n: 3 }]);
+    expect(families).toEqual({ 1: 2 });
+    const drawn = { ...page, families };
+    const tool = startTool(drawn, "analyzeZero");
+    expect(tool.tool).toMatchObject({ fn: 1.001 });
+    expect(graphKey(tool, { k: "down" }).page.tool).toMatchObject({ fn: 1.002 });
+    expect(graphText(drawn, 1.002)).toBe("(a*x)[2]");
+    // One hidden, so not drawn, keeps its count; one drawn as a single graph has none.
+    expect(familySizes(drawn, [{ n: 3 }])).toEqual({ 1: 2 });
+    expect(familySizes(drawn, [{ n: 1 }])).toBeUndefined();
   });
 });
 

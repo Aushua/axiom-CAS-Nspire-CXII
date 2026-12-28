@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** A Graphs page's curves as engine definitions, each page with its own names (graphs/model.ts). */
+import { definedFunctions } from "../engine/client";
 import { PICKS } from "../engine/eval-limit";
 import { workedDefinition, type Giac, type Settings } from "../engine/evaluate";
-import { HALF_TURN, handheldForms, translate } from "../engine/translate";
+import { HALF_TURN, handheldForms, RENAME_IN, translate, type Ctx } from "../engine/translate";
 import { bin, mapAst, parse, sym, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import type { GraphsPage } from "../state/document";
@@ -18,7 +19,7 @@ export const curveSettings = (settings: Settings) => ({ ...settings, halfTurn: H
  * restricts the domain, as Define does (x²|0≤x≤3 is drawn only from 0 to 3);
  * k=… after it puts k's value in.
  */
-export function fnBody(text: string, settings: Settings): string {
+export function fnBody(text: string, settings: Settings & Pick<Ctx, "lists">): string {
   const d = handheldForms({ k: "define", lhs: { k: "call", f: "f", args: [sym("x")] }, rhs: parse(text) });
   return translate(d.k === "define" ? d.rhs : d, curveSettings(settings)).giac;
 }
@@ -42,6 +43,35 @@ export async function curveDefinition(def: string, texts: string | Ast, giac: Gi
   } catch {
     return def;
   }
+}
+
+/**
+ * A page's function defined again where the lists its text only names aren't what
+ * its definition was written for, or null where it's as it should be. Giac takes
+ * a list as a vector, so in a·x−2 the − has to be written element by element while
+ * a holds a list, and as it was once a is a number again (translate.ts).
+ */
+export async function listDefinition(giac: Giac, saved: string[], page: number, f: { n: number; text: string }, settings: Settings): Promise<string | null> {
+  const name = `${fnName(page, f.n)}(x):=`;
+  const now = [...saved].reverse().find((d) => d.startsWith(name));
+  if (!now || !f.text.trim()) return null;
+  const names = new Map<string, string>();
+  const functions = definedFunctions(saved);
+  mapAst(parse(f.text), (a) => {
+    const id = a.k === "sym" ? (RENAME_IN[a.name] ?? a.name) : a.k === "call" && functions.get(a.f)?.params.length === 1 ? (RENAME_IN[a.f] ?? a.f) : "";
+    if (/^[A-Za-z]\w*$/.test(id) && a.k === "sym" && a.name !== "x" && a.name !== "i") names.set(id, id);
+    else if (/^[A-Za-z]\w*$/.test(id) && a.k === "call") names.set(id, `${id}(1.234)`);
+    return a;
+  });
+  const byList = / \.[-+*/^] |map\(/.test(now);
+  if (!names.size && !byList) return null;
+  // A list, but not of rows (a matrix).
+  const test = (v: string) => `((L_)->ifte(type(L_)!=DOM_LIST,0,ifte(size(L_)==0,1,ifte(type(L_[0])==DOM_LIST,0,1))))(${v})`;
+  const flags = names.size ? (await giac(`[${[...names.values()].map(test).join(",")}]`)).trim().replace(/^\[|\]$/g, "").split(",") : [];
+  const lists = new Set([...names.keys()].filter((_, i) => flags[i]?.trim() === "1"));
+  if (!lists.size && !byList) return null;
+  const def = await curveDefinition(`${name}${fnBody(f.text, { ...settings, lists })}`, f.text, giac, settings);
+  return def === now ? null : def;
 }
 
 /**

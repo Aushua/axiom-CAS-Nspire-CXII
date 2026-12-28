@@ -14,12 +14,13 @@
  */
 import { parse } from "../math/ast";
 import { astToRow, chars, rowToLinear, type Row } from "../math/tree";
-import { newId, newPage, type CasDocument, type GeoSettings, type GraphsPage, type HistoryEntry, type ListsColumn, type Page, type PagePicture } from "../state/document";
+import { newId, newPage, type CasDocument, type DataStatsPage, type GeoSettings, type GraphsPage, type HistoryEntry, type ListsColumn, type Page, type PagePicture } from "../state/document";
 import { readNotesCard } from "../notes/tns";
 import { toBase64, type TnsContents } from "./decode";
-import { cardBox, drawable, seenBox } from "./picture";
+import { cardBox, drawable, pageShape, seenBox } from "./picture";
 import { pageFunctions, readGeoGrapher, readSliders, regionView, type RawObj } from "./geographer";
 import { geometryRegion } from "./geometry-write";
+import { familySizes } from "../graphs/family";
 import { onItsGraph } from "./marks";
 import { readDataGrapher, type RawDataGrapher } from "./datagrapher";
 import { readDefinition } from "../engine/program";
@@ -478,7 +479,11 @@ function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: 
     return { kind: "program", id: newId(), problem, name, source, ...(stored ? { stored } : {}) };
   }
   if (type === "TI.PythonShell") return { kind: "pyshell", id: newId(), problem, lines: [], input: "" };
-  if (type === "TI.DataGrapher") return { kind: "datastats", id: newId(), problem, ...readDataGrapher(dataGrapherFields(w)), xml: cardXml(c) };
+  if (type === "TI.DataGrapher") {
+    const picture = first(w, "Image");
+    const image = picture && imageOf(kids(picture, "wdgt")[0], files);
+    return { kind: "datastats", id: newId(), problem, ...readDataGrapher(dataGrapherFields(w)), ...(image ? { image: onPlot(image) } : {}), xml: cardXml(c) };
+  }
   if (type === "TI.GeoGrapher") return geoGrapher(c, w, problem, sym, lost, files, degree, geo);
   // A Lua program can carry its title (a widget such as the Stopwatch does), which names it better than "Lua program".
   const title = type === "TI.ScriptApp" ? all(w, "mde").find((m) => m.getAttribute("name") === "TITLE")?.textContent?.trim() : undefined;
@@ -505,8 +510,13 @@ function dataGrapherFields(w: Element): RawDataGrapher {
   };
 }
 
+/** The picture an Image widget holds, or null. */
+const imageOf = (w: Element | undefined, files: Map<string, Uint8Array>) => (w ? graphsImage(Object.fromEntries(Array.from(w.children).map((k) => [k.localName, k.textContent?.trim() ?? ""])), files) : null);
+/** A picture's box as a Data & Statistics page keeps it: its shape instead of its height. */
+const onPlot = ({ h, ...at }: PagePicture, region?: { w: number; h: number }): NonNullable<DataStatsPage["image"]> => ({ ...at, aspect: (h * pageShape(region)) / at.w, page: true });
+
 /**
- * A Graphs or Geometry page's picture from its Image widget's fields: the file it names
+ * A page's picture from its Image widget's fields: the file it names
  * (a .BMP, as TI's software writes it) as a data URL the browser can draw, and its box from the
  * ratio fields, fractions of the page (seenBox). Null when the file isn't in
  * the document or the box is empty.
@@ -558,7 +568,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   );
   // A picture behind the page (Insert ▸ Image) is a widget of its own too; its file stays in the document for export.
   const picture = kids(w, "wdgt").find((s) => s.getAttribute("type") === "Image");
-  const image = picture && graphsImage(Object.fromEntries(Array.from(picture.children).map((k) => [k.localName, k.textContent?.trim() ?? ""])), files);
+  const image = imageOf(picture, files);
   if (g.app === "geometry")
     return {
       kind: "geometry",
@@ -644,6 +654,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
     });
   if (g.customPlots.length) page.customPlots = g.customPlots;
   if (g.hiddenLabels.length) page.hiddenLabels = g.hiddenLabels;
+  page.families = familySizes({ functions: page.functions, families: g.families }, []);
   page.marks = g.marks.map((m) => (onItsGraph(m, page.functions, degree) ? m : { ...m, gone: true }));
   if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));
   if (g.deSettings) page.deSettings = g.deSettings;
@@ -871,8 +882,13 @@ export function importTns(contents: TnsContents, title: string): Imported {
       groups.push(group);
       // A Geometry page's view is its region's, not the whole screen's.
       for (const p of here) if (p.kind === "geometry" && p.view) p.view = regionView(p.view, geometryRegion([group], p.id));
-      // Nor is the edge round a picture.
+      // Nor is the edge round a picture, nor the shape of a Data & Statistics page's.
       for (const p of here) if ((p.kind === "geometry" || p.kind === "graphs") && p.image) p.image = { src: p.image.src, ...seenBox(cardBox(p.image), geometryRegion([group], p.id)) };
+        else if (p.kind === "datastats" && p.image) {
+          const r = geometryRegion([group], p.id);
+          const { src, aspect, ...at } = p.image;
+          p.image = onPlot({ src, ...seenBox(cardBox({ ...at, h: (at.w * aspect) / pageShape() }), r) }, r);
+        }
     }
     // A named column whose list TI left out of <sym> (a long one): defined from the column's cells.
     const fromColumns = pages.flatMap((p) =>

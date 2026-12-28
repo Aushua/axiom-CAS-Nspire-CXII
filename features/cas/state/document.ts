@@ -210,6 +210,8 @@ export type GraphsPage = {
   hideScale?: boolean;
   /** The imported card, written back unchanged on export while the page is unedited. */
   xml?: string;
+  /** How many graphs a function has whose list isn't in its text (graphs/family.ts), by its number: worked out as it's drawn, not the student's. */
+  families?: Record<number, number>;
   /** Graphs take their colours by their own number, in the handheld's order (graphs/colours.ts); unset on pages from before, which keep theirs. */
   numbered?: true;
   image?: PagePicture;
@@ -459,9 +461,10 @@ export type DataStatsPage = {
   texts?: { text: string; x: number; y: number }[];
   /**
    * A picture behind the plot (doc ▸ Insert ▸ Image): its top left and width as
-   * fractions of the page, and its height over its width. imageSel: Select Image is moving it.
+   * fractions of the page, and its height over its width. page: unset on one from before,
+   * whose fractions are of the plot alone, without its axes. imageSel: Select Image is moving it.
    */
-  image?: { src: string; x: number; y: number; w: number; aspect: number };
+  image?: { src: string; x: number; y: number; w: number; aspect: number; page?: true };
   imageSel?: boolean;
   /** Actions ▸ Hide Text: the analyses' equations and values (regressions, the movable line, functions, plotted values) are hidden, the lines stay. */
   hideText?: boolean;
@@ -702,7 +705,7 @@ export const graphMeasures = (p: GraphsPage, angle: AngleUnit): { angle: AngleUn
  * an imported page's original card still true to it.
  */
 const VIEW_ONLY: Partial<Record<Page["kind"], ReadonlySet<string>>> = {
-  graphs: new Set(["tool", "editing", "entryKind", "edit", "parDraft", "zoomBox", "selected", "mathDraw", "pathPlot", "imageSel", "placing"]),
+  graphs: new Set(["tool", "editing", "entryKind", "edit", "parDraft", "zoomBox", "selected", "mathDraw", "pathPlot", "imageSel", "placing", "families"]),
   geometry: new Set(["tool", "sel", "view", "imageSel"]),
   datastats: new Set(["imageSel"]),
 };

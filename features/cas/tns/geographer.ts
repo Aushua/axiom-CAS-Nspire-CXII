@@ -52,6 +52,8 @@ export type GeoGrapherPage = Read3d & {
   customPlots: CustomPlot[];
   /** The labels hidden or deleted on their own, their graphs shown, as the page keeps them (label:f1, label:u1, label:p1). */
   hiddenLabels: string[];
+  /** How many graphs each function giving a list has, by its number. */
+  families: Record<number, number>;
   /** What Analyze Graph found and left marked. */
   marks: Mark[];
   /** Differential equations (d1 …), and their settings where they aren't Axiom's own defaults. */
@@ -257,6 +259,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const sequences: GeoGrapherPage["sequences"] = [];
   const customPlots: CustomPlot[] = [];
   const hiddenLabels: string[] = [];
+  const families: Record<number, number> = {};
   /**
    * A shown graph whose label isn't: one hidden is kept with asho 0, one deleted isn't in the file (both checked on
    * a real CX II CAS). its: a field the handheld always writes on a kind of curve Axiom once wrote with no label: a
@@ -518,7 +521,10 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const e = byId.get(par[0] ?? "");
         const text = minus((e?.fields.expr ?? "").trim());
         const m = /^f(\d+)$/.exec((e?.fields.lbl ?? "").trim());
-        const member = raw.find((g) => g.type === "graph" && (g.fields.par ?? "").trim() === ti);
+        const members = raw.filter((g) => g.type === "graph" && (g.fields.par ?? "").trim() === ti);
+        const member = members[0];
+        // The handheld keeps empty places after a family's graphs, for a longer list.
+        if (m) families[Number(m[1])] = members.filter((g) => g.fields.expr?.trim()).length;
         const attrs = m && member ? graphAttrs(member, Number(m[1])) : undefined;
         if (text) functions.push({ ...(m ? { n: Number(m[1]) } : {}), text, ...(member && !shown(member) ? { hidden: true } : {}), ...(attrs ? { attrs } : {}) });
         else lose(o);
@@ -914,7 +920,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   }
   // An analytic window of 1 cm units with no end values is how Axiom's own axes, right across the page, are written (geometry-write.ts).
   const pageAxes = app === "geometry" && axes && hideEndValues && Math.abs(kx - 1) < 1e-9 && Math.abs(ky - 1) < 1e-9;
-  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, hiddenLabels, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost, unshown: system?.unshown ?? 0 };
+  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, hiddenLabels, families, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost, unshown: system?.unshown ?? 0 };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */

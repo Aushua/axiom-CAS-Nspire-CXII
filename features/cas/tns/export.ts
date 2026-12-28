@@ -23,10 +23,10 @@
  */
 import { definedFunctions } from "../engine/client";
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
-import { problemOf, type CasDocument, type GeometryPage, type GraphsPage, type Page } from "../state/document";
+import { problemOf, type CasDocument, type DataStatsPage, type GeometryPage, type GraphsPage, type Page } from "../state/document";
 import { buildTns } from "./encode";
 import { fromBase64 } from "./decode";
-import { pictureXml, tiBmp, unpng } from "./picture";
+import { pageShape, pictureXml, tiBmp, unpng } from "./picture";
 import { readDefinition, type Definition } from "../engine/program";
 import { accessFlags, blockText, definedVars, symType, toSymChars, typedLines, type SymVar } from "./sym";
 import { tiLine, tiText, tiTree } from "./program-text";
@@ -35,6 +35,7 @@ import { graphsCard, graphsSym, graphsUnwritten, otherSystems, sequenceSym, tiEx
 import { geometryCard, geometryRegion, geometrySym, geometryUnwritten, isAngle } from "./geometry-write";
 import { dataGrapherCard, type DataLists } from "./datagrapher";
 import { parseValues } from "../data/plot";
+import { onPage, pngPictures } from "../data/image";
 import { settingsFields } from "../state/doc-settings";
 import { columnList, degreeIn, GG_NAMES, GG_NEW, GG_TAGS, ggSettings, SETTING_TAGS, textHash, TI_WIDTH_CQW, type GgSettings } from "./import";
 import { DEFAULT_WIDTH } from "../lists/sheet";
@@ -798,7 +799,12 @@ export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> =
   return out;
 }
 
-/** definitions: the engine's definitions for the problem on screen (the others' are kept in doc.problems). */
+/** exportTns with every picture as the PNG it reads: a JPEG (from an opened file, or a photo on a Data & Statistics page) is drawn again as one first. */
+export async function exportDocument(doc: CasDocument, settings: Settings, definitions?: string[]): Promise<ExportResult> {
+  return exportTns(await pngPictures(doc), settings, definitions);
+}
+
+/** definitions: the engine's definitions for the problem on screen (the others' are kept in doc.problems). A picture has to be a PNG (exportDocument). */
 export function exportTns(doc: CasDocument, settings: Settings, definitions?: string[]): ExportResult {
   const xml = new Map<string, string>();
   const files = new Map<string, Uint8Array>();
@@ -815,8 +821,8 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
   const [degree, geo] = [degreeIn(settings, gg.graphAngle), degreeIn(settings, gg.geoAngle)];
   count(Array<UnwrittenKind>(others).fill("settings"));
   const pyNames = pythonFileNames(doc.pages);
-  /** The card with the page's picture on it: the opened file's own where it's still that one, else a new entry. One from an opened JPEG can't be written. */
-  const withPicture = (card: string, p: GraphsPage | GeometryPage) => {
+  /** The card with the page's picture on it: the opened file's own where it's still that one, else a new entry. One the browser couldn't draw can't be written. */
+  const withPicture = (card: string, p: GraphsPage | GeometryPage | DataStatsPage) => {
     if (!p.image) return card;
     const px = unpng(fromBase64(p.image.src.slice(p.image.src.indexOf(",") + 1)));
     if (!px) {
@@ -832,7 +838,10 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
       while (files.has(`IMAGE${k}.BMP`) || doc.tnsFiles?.[`IMAGE${k}.BMP`]) k++;
       files.set((name = `IMAGE${k}.BMP`), bmp);
     }
-    return card.replace(/<\/wdgt><\/card>$/, () => `${pictureXml(esc(name), px, p.image!, geometryRegion(doc.groups, p.id))}</wdgt></card>`);
+    const region = geometryRegion(doc.groups, p.id);
+    if (p.kind !== "datastats") return card.replace(/<\/wdgt><\/card>$/, () => `${pictureXml("gg", esc(name), px, p.image!, region)}</wdgt></card>`);
+    const { aspect, ...at } = onPage(p)!;
+    return card.replace("</dg:DG_WIDGET>", () => `${pictureXml("dg", esc(name), px, { ...at, h: (at.w * aspect) / pageShape(region) }, region)}</dg:DG_WIDGET>`);
   };
   /** The original file's entries a page written afresh replaces (an edited program's .pyt). */
   const leaveOut = new Set<string>();
@@ -905,7 +914,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
         cards.push(withPicture(geometryCard(p, geometryRegion(doc.groups, p.id), degree, geo), p));
         count(geometryUnwritten(p, degree, geo));
       }
-      else if (p.kind === "datastats") cards.push(dataGrapherCard(p, lists));
+      else if (p.kind === "datastats") cards.push(withPicture(dataGrapherCard(p, lists), p));
       else if (p.kind === "notes")
         cards.push(
           `${CARD}<wdgt xmlns:np="urn:TI.Notepad" type="TI.Notepad" ver="2.0"><np:mFlags>1024</np:mFlags><np:value>3</np:value>` +

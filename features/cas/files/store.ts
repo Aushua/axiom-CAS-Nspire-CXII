@@ -268,12 +268,12 @@ export const removeOne = (path: string) => del(path, store);
  * Everything as one zip: originals as they were uploaded, and documents made
  * here (or edited) as .tns via `toTns`.
  */
-export async function exportAll(toTns: (r: FileRecord) => Uint8Array | null): Promise<Uint8Array> {
+export async function exportAll(toTns: (r: FileRecord) => Promise<Uint8Array | null> | null): Promise<Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   for (const r of await all()) {
     if (r.type !== "file") continue;
     const rel = r.path.slice(ROOT.length + 1);
-    const bytes = r.bytes && !r.edited ? r.bytes : toTns(r);
+    const bytes = r.bytes && !r.edited ? r.bytes : await toTns(r);
     files[rel] = bytes ?? strToU8(JSON.stringify(r.doc));
   }
   return zipSync(files);

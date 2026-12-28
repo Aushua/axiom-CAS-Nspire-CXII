@@ -669,7 +669,7 @@ export function DataStatsApp({
     // The page's picture, behind everything; boxed while Select Image moves it.
     if (page.image && picture) {
       const { x, y, w: iw, aspect } = page.image;
-      const [px, py, pw] = [x * size.w, y * size.h, iw * size.w];
+      const [px, py, pw] = page.image.page ? [x * room.w - layout.L, y * room.h, iw * room.w] : [x * size.w, y * size.h, iw * size.w];
       g.drawImage(picture, px, py, pw, pw * aspect);
       if (page.imageSel) {
         g.strokeStyle = "#1f4fd8";

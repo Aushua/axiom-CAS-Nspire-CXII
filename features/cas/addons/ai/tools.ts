@@ -14,7 +14,7 @@ import type { Menu, MenuAction, MenuItem } from "../../menus/types";
 import { letter } from "../../lists/sheet";
 import { graphMeasures, pageLabel, type AppKind, type CasDocument, type GeometryPage, type GraphsPage, type Page } from "../../state/document";
 import { addSpec, describe as describeGeometry, geoAngleOf, graphAngleOf, remove as removeGeometry, type GeoSpec } from "../../geometry/model";
-import { graphName } from "../../graphs/family";
+import { graphName, graphsOf, memberFn, membersOf, ownerFn } from "../../graphs/family";
 import { sameMark, type AnalyzeKind, type Mark } from "../../graphs/model";
 import { runText } from "../../notes/model";
 import { badge, highlightsSaid, resolveHighlights, targetSaid, type Highlight, type HighlightInput } from "../../screen/highlights";
@@ -88,7 +88,7 @@ export type AgentHost = {
   screenshot(): Promise<string | null>;
   /** Graphs ▸ Analyze Graph on the active Graphs page, between a and b: its mark goes on the graph, as the menu's does. */
   /** The mark found (also put on the page, unless it's there already), or null when nothing was found. */
-  analyzeGraph(spec: { type: AnalyzeKind; fn: number; other?: number; a: number; b: number }): Promise<Mark | null>;
+  analyzeGraph(spec: { type: AnalyzeKind; fn: number; other?: number; a: number; b: number } | { type: "dydx"; fn: number; x: number }): Promise<Mark | null>;
   /** Put the assistant's highlights on the calculator (replacing any), or take them off (null). */
   setHighlights(hs: Highlight[] | null): void;
   /** Select on the active page, as a click or the arrows would (for its context menu and Delete); an error, or null. */
@@ -213,7 +213,7 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
     case "graphs":
       return {
         ...base,
-        functions: p.functions.map((f) => ({ name: `f${f.n}(x)`, expr: f.text, ...(f.hidden ? { hidden: true } : {}) })),
+        functions: p.functions.map((f) => ({ name: `f${f.n}(x)`, expr: f.text, ...(familyOf(p, f) ? { graphs: familyOf(p, f) } : {}), ...(f.hidden ? { hidden: true } : {}) })),
         relations: (p.relations ?? []).map((r) => ({ name: `rel${r.n}`, expr: r.text })),
         parametrics: (p.parametrics ?? []).map((c) => (c.polar ? { [`r${c.n}(θ)`]: c.x, θ: [c.tmin, c.tmax, c.tstep] } : { n: c.n, x: c.x, y: c.y, t: [c.tmin, c.tmax, c.tstep] })),
         differentialEquations: (p.des ?? []).map((d) => ({ n: d.n, [`y${d.y}'`]: d.rhs, ...(d.x0 !== undefined ? { x0: d.x0, y0: d.y0 } : {}) })),
@@ -223,7 +223,7 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         scatterPlots: p.scatters ?? [],
         sliders: (p.sliders ?? []).map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max })),
         window: p.window,
-        marks: JSON.parse(JSON.stringify(p.marks.filter((m) => !m.gone), (k, v) => (k === "row" ? undefined : v))) as unknown,
+        marks: JSON.parse(JSON.stringify(p.marks.filter((m) => !m.gone), (k, v) => (k === "row" ? undefined : (k === "fn" || k === "other") && v % 1 ? graphName(v) : v))) as unknown,
         entryLine: p.editing === null ? null : { n: p.editing, kind: p.entryKind ?? "function", text: rowToLinear(p.edit.row) },
         ...(p.pick !== undefined ? { selectedGraph: `f${p.pick}` } : {}),
         // Geometry tools used on the graph: the construction over it, in the graph's coordinates.
@@ -316,6 +316,8 @@ export function stateOf(s: AgentSnapshot) {
 }
 
 const said = (v: number) => String(Number(v.toPrecision(6)));
+/** The names of a family's graphs (f1_1, f1_2 …), or undefined for a function with one. */
+const familyOf = (p: Extract<Page, { kind: "graphs" }>, f: { n: number; text: string }) => membersOf(p, f)?.map((_, i) => graphName(memberFn(f.n, i)));
 
 /**
  * The screen in words: what look_at_screen sends with its picture, and
@@ -346,7 +348,7 @@ export function describeScreen(s: AgentSnapshot): string {
         const w = p.window;
         out.push(`Window: x from ${said(w.xmin)} to ${said(w.xmax)}, y from ${said(w.ymin)} to ${said(w.ymax)}.`);
         const shown = p.functions.filter((f) => !f.hidden);
-        out.push(shown.length ? `Graphed: ${shown.map((f) => `f${f.n}(x)=${f.text}`).join("; ")}.` : "No functions graphed.");
+        out.push(shown.length ? `Graphed: ${shown.map((f) => `f${f.n}(x)=${f.text}${familyOf(p, f) ? ` (graphs ${familyOf(p, f)!.join(", ")})` : ""}`).join("; ")}.` : "No functions graphed.");
         const hidden = p.functions.filter((f) => f.hidden);
         if (hidden.length) out.push(`Hidden: ${hidden.map((f) => `f${f.n}`).join(", ")}.`);
         if (p.relations?.length) out.push(`Relations: ${p.relations.map((r) => r.text).join("; ")}.`);
@@ -718,13 +720,15 @@ export const TOOLS: AgentTool[] = [
     name: "analyze_graph",
     title: "Analyze a graph",
     description:
-      "Graphs ▸ Analyze Graph on the active Graphs page, as the student would: a zero, minimum, maximum, inflection point, the intersection with another function, or the integral of a plotted function between a lower and upper x bound. The result is marked on the graph and its coordinates (or area) come back, numerically. dydx gives the slope at x (no mark). Use it for graph features a student finds on the Graphs page; give exact values from the Calculator when the question wants them.",
+      "Graphs ▸ Analyze Graph on the active Graphs page, as the student would: a zero, minimum, maximum, inflection point, the intersection with another function, the integral of a plotted function between a lower and upper x bound, or dydx, the slope at x. The result is marked on the graph and its coordinates (or area, or slope) come back, numerically. A function giving a list is a family with a graph for each element (f1_1, f1_2 …): member says which. Use it for graph features a student finds on the Graphs page; give exact values from the Calculator when the question wants them.",
     inputSchema: {
       type: "object",
       properties: {
         type: { type: "string", enum: ["zero", "minimum", "maximum", "inflection", "intersection", "integral", "dydx"] },
         fn: { type: "integer", description: "The function: 1 for f1(x)." },
-        other: { type: "integer", description: "intersection: the other function's number. Omit for the first other function shown." },
+        member: { type: "integer", description: "Which graph of a family fn is: 2 for f1_2. Needed only when fn gives a list." },
+        other: { type: "integer", description: "intersection: the other function's number (the same as fn for another graph of its family). Omit for the first other graph shown." },
+        otherMember: { type: "integer", description: "intersection: which graph of a family other is." },
         lower: { type: "number", description: "The lower x bound (all types but dydx)." },
         upper: { type: "number", description: "The upper x bound (all types but dydx)." },
         x: { type: "number", description: "dydx: where to take the slope." },
@@ -734,19 +738,44 @@ export const TOOLS: AgentTool[] = [
     run: async (a, h) => {
       const p = await need(h, "graphs");
       const type = String(a.type);
-      const fn = Number(a.fn);
-      const shown = p.functions.filter((f) => !f.hidden);
-      const list = shown.map((f) => `f${f.n}`).join(", ") || "none";
-      const f = p.functions.find((x) => x.n === fn);
+      const shown = graphsOf(p);
+      const list = shown.map(graphName).join(", ") || "none";
+      const f = p.functions.find((x) => x.n === Number(a.fn));
       if (!f) throw new Error(`There's no f${a.fn}(x) on this page (shown: ${list}). Plot it with plot_function first.`);
-      if (f.hidden) throw new Error(`f${fn}(x) is hidden; Analyze Graph only works on functions shown on the graph (shown: ${list}).`);
+      if (f.hidden) throw new Error(`f${f.n}(x) is hidden; Analyze Graph only works on functions shown on the graph (shown: ${list}).`);
+      /** The graph meant by a function and a member of its family. */
+      const graphOf = (n: number, member: unknown, key: string) => {
+        const fn = member === undefined ? n : memberFn(n, Number(member) - 1);
+        if (shown.includes(fn)) return fn;
+        const family = shown.filter((g) => ownerFn(g) === n);
+        if (family.length && member === undefined) throw new Error(`f${n}(x) gives a list, so it has a graph for each element: say which with ${key} (${key} 1 is ${graphName(family[0]!)}; shown: ${list}).`);
+        throw new Error(`${graphName(fn)}(x) isn't shown on this page (shown: ${list}).`);
+      };
+      const fn = graphOf(f.n, a.member, "member");
+      const named = `${graphName(fn)}(x)`;
       const sig = (v: number) => Number(v.toPrecision(10));
+      const found = async (spec: Parameters<AgentHost["analyzeGraph"]>[0], check: string) => {
+        const mark = await h.analyzeGraph(spec);
+        // Nothing found shows the handheld's error; something found is on the page once it has drawn.
+        await until(() => {
+          const q = active(h);
+          return mark ? q?.kind === "graphs" && q.marks.some((m) => !m.gone && sameMark(m, mark)) : Boolean(h.snapshot().dialog);
+        }, 5000);
+        const s = h.snapshot();
+        if (s.dialog?.kind === "error") {
+          const msg = (s.dialog.lines?.join(" ") ?? "Nothing found").replace(/^Error:\s*/, "");
+          h.key({ k: "esc" });
+          throw new Error(`${msg}. ${check}`);
+        }
+        if (!mark) throw new Error("No result came back; try again.");
+        return mark;
+      };
       if (type === "dydx") {
         const x = Number(a.x);
         if (a.x === undefined || !Number.isFinite(x)) throw new Error("dydx needs x, the point to take the slope at.");
-        const r = await h.evaluate(`approx(d(f${fn}(x),x)|x=${x})`);
-        if (!r.ok) throw new Error(r.text);
-        return { fn: `f${fn}(x)`, x, dydx: r.text };
+        const mark = await found({ type: "dydx", fn, x }, "Check the graph is smooth and defined there, then try another x.");
+        if (mark.kind !== "slope") throw new Error("No result came back; try again.");
+        return { fn: named, x, dydx: sig(mark.value), shown: "marked on the graph" };
       }
       const kinds: Record<string, AnalyzeKind> = { zero: "zero", minimum: "min", maximum: "max", inflection: "inflection", intersection: "intersection", integral: "integral" };
       const kind = kinds[type];
@@ -756,29 +785,16 @@ export const TOOLS: AgentTool[] = [
       if (lo >= hi) throw new Error(`lower (${lo}) must be less than upper (${hi}).`);
       let other: number | undefined;
       if (kind === "intersection") {
-        other = a.other === undefined ? shown.find((x) => x.n !== fn)?.n : Number(a.other);
+        other = a.other === undefined ? shown.find((n) => n !== fn) : graphOf(Number(a.other), a.otherMember, "otherMember");
         if (other === undefined) throw new Error("An intersection needs a second function shown on the page; plot it first.");
-        if (other === fn) throw new Error("other must be a different function from fn.");
-        if (!shown.some((x) => x.n === other)) throw new Error(`f${other}(x) isn't shown on this page (shown: ${list}).`);
+        if (other === fn) throw new Error("other must be a different graph from fn's.");
       }
-      const mark = await h.analyzeGraph({ type: kind, fn, ...(other !== undefined ? { other } : {}), a: lo, b: hi });
-      // Nothing found shows the handheld's error; something found is on the page once it has drawn.
-      await until(() => {
-        const q = active(h);
-        return mark ? q?.kind === "graphs" && q.marks.some((m) => !m.gone && sameMark(m, mark)) : Boolean(h.snapshot().dialog);
-      }, 5000);
-      const s = h.snapshot();
-      if (s.dialog?.kind === "error") {
-        const msg = (s.dialog.lines?.join(" ") ?? "Nothing found").replace(/^Error:\s*/, "");
-        h.key({ k: "esc" });
-        throw new Error(`${msg}. Check the bounds take in the feature (read_page or look_at_screen), then try again.`);
-      }
-      if (!mark) throw new Error("No result came back; try again.");
+      const mark = await found({ type: kind, fn, ...(other !== undefined ? { other } : {}), a: lo, b: hi }, "Check the bounds take in the feature (read_page or look_at_screen), then try again.");
       const between = { lower: lo, upper: hi };
       if (mark.kind !== "area" && mark.kind !== "point") throw new Error("No result came back; try again.");
       return mark.kind === "area"
-        ? { fn: `f${fn}(x)`, integral: sig(mark.value), ...between, shown: "shaded on the graph" }
-        : { fn: `f${fn}(x)`, [mark.title ?? kind]: { x: sig(mark.x), y: sig(mark.y) }, ...(other !== undefined ? { with: `f${other}(x)` } : {}), ...between, shown: "marked on the graph" };
+        ? { fn: named, integral: sig(mark.value), ...between, shown: "shaded on the graph" }
+        : { fn: named, [mark.title ?? kind]: { x: sig(mark.x), y: sig(mark.y) }, ...(other !== undefined ? { with: `${graphName(other)}(x)` } : {}), ...between, shown: "marked on the graph" };
     },
   },
   {

@@ -2,7 +2,7 @@
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
-import { openCalculator } from "./helpers";
+import { installAssistant, openCalculator, type Tools } from "./helpers";
 
 /** Lists defined on the Calculator page, then a Data & Statistics page added after it. */
 async function dataPage(app: App, screen: Screen, lines: string[]) {
@@ -38,14 +38,6 @@ function dragPoint([from, to]: number[]) {
   send("pointerdown", at(from!), 1);
   for (let i = 1; i <= 5; i++) send("pointermove", at(from! + ((to! - from!) * i) / 5), 1);
   return new Promise<void>((done) => setTimeout(() => (send("pointerup", at(to!), 0), done()), 100));
-}
-
-type Tools = Record<string, { execute(args: object): Promise<unknown> }>;
-/** A stand-in for the browser's WebMCP, which the Assistant offers its tools to as it's installed. */
-function takeTools() {
-  const tools: Tools = {};
-  Object.assign(window, { tools });
-  Object.assign(document, { modelContext: { registerTool: (t: { name: string } & Tools[string]) => void (tools[t.name] = t) } });
 }
 
 /** A line worked out on the Calculator page, waited for until its result is read out. */
@@ -164,12 +156,7 @@ describe("data & statistics", () => {
   test("Ctrl+Z takes back a whole plot the Assistant set up at once", async ({ app, screen, browser }) => {
     await app.open("/");
     await screen.getByRole("button", "New Calculator document").waitFor();
-    await browser.evaluate(takeTools);
-    await screen.getByRole("button", "Browse add-ons").first().tap();
-    const store = screen.getByRole("dialog", "Add-ons");
-    await store.getByRole("button", "Install Assistant").first().tap();
-    await store.getByRole("button", "Open Assistant").first().waitFor();
-    await store.getByRole("button", "Close modal").tap();
+    await installAssistant(browser, screen);
     await screen.getByRole("button", "New Calculator document").tap();
     const calculator = screen.getByRole("application", "CAS calculator");
     for (const line of ["xs:={1,2,4}", "ys:={2,3,9}"]) for (const k of [...line, "Enter"]) await calculator.press(k);

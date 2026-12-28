@@ -1370,7 +1370,7 @@ await family("graph-samples", async () => {
   const F = fn();
   await run(`Define f1(x)=${F}`);
   const w = { xmin: -10, xmax: 10, ymin: -6.67, ymax: 6.67 };
-  const s = await sample(giac, "f1", 1, w, 80);
+  const [s] = await sample(giac, "f1", 1, w, 80);
   for (let k = 0; k < s.xs.length; k += 7) {
     const want = f(F, s.xs[k]);
     if (Number.isFinite(want) && !close(s.ys[k], want, 1e-9)) return fail("graph-samples", `f1(x)=${F}`, `y(${s.xs[k]})=${s.ys[k]}`, `want ${want}`), F;

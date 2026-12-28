@@ -8,7 +8,7 @@ import { shareFragment } from "../features/cas/files/share";
 import { parse } from "../features/cas/math/ast";
 import { astToRow } from "../features/cas/math/tree";
 import { newPage, type GraphsPage } from "../features/cas/state/document";
-import { openCalculator, openGraphs } from "./helpers";
+import { installAssistant, openCalculator, openGraphs, type Tools } from "./helpers";
 
 /** menu ▸ Graph Entry/Edit ▸ Sequence ▸ Sequence: the next sequence's entry line. */
 async function openSequence(screen: Screen) {
@@ -324,6 +324,43 @@ describe("pages", () => {
     await expect(screen.getByRole("status")).toHaveText("zero, f1_2: (1, 0)");
   });
 
+  test("f1(x)=a·x−2 draws a graph for each number of the list a, and follows the list as it changes", async ({ app, screen }) => {
+    const text = "a*x-2";
+    const graphs: GraphsPage = { ...(newPage("graphs") as GraphsPage), editing: null, functions: [{ n: 1, text, row: astToRow(parse(text)) }] };
+    const pages = [newPage("calculator"), graphs];
+    await app.open(`/${shareFragment({ doc: { title: "list", pages, active: 1 }, settings: DEFAULT_SETTINGS, definitions: ["a:=[1,2,3]"] })}`);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await screen.getByText("f1_3").waitFor();
+    // Two graphs for a list of two.
+    await calculator.press("Control+ArrowLeft");
+    for (const k of "a:={2,4}") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByText("a:={2,4}. Result: {2,4}").waitFor();
+    await calculator.press("Control+ArrowRight");
+    await screen.getByText("f1_3").waitFor({ state: "hidden" });
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    for (const item of [/Analyze Graph/, /Zero/]) await screen.getByRole("menuitem", item).tap();
+    for (const k of ["ArrowDown", "Enter", "Enter"]) await calculator.press(k);
+    for (let i = 0; i < 35; i++) await calculator.press("ArrowRight");
+
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("zero, f1_2: (0.5, 0)");
+  });
+
+  test("the Assistant's analyze_graph marks dy/dx on the graph of a family it names", async ({ app, screen, browser }) => {
+    const text = "{1,2,3}*x-2";
+    const graphs: GraphsPage = { ...(newPage("graphs") as GraphsPage), editing: null, functions: [{ n: 1, text, row: astToRow(parse(text)) }] };
+    await app.open(`/${shareFragment({ doc: { title: "family", pages: [graphs], active: 0 }, settings: DEFAULT_SETTINGS, definitions: [] })}`);
+    await screen.getByText("f1_2").waitFor();
+    await installAssistant(browser, screen);
+
+    const said = await browser.evaluate(async () => JSON.stringify(await (window as unknown as { tools: Tools }).tools.analyze_graph!.execute({ type: "dydx", fn: 1, member: 2, x: 3 })));
+
+    expect(said).toContain("f1_2(x)");
+    await expect(screen.getByRole("status")).toHaveText("dy/dx of f1_2 at x 3: 2");
+  });
+
   test("draws a graph only on the domain given after |", async ({ app, screen }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
@@ -416,6 +453,41 @@ describe("pages", () => {
     for (const item of [/Analyze Graph/, /Analyze Conics/, /Asymptotes/]) await screen.getByRole("menuitem", item).tap();
     await expect(screen.getByText("No asymptotes to mark on a circle").first()).toBeVisible();
     await expect(screen.getByRole("alertdialog")).toHaveCount(0);
+  });
+
+  test("everything about a tilted hyperbola: labels with no room are left out, and one shows while the pointer is on its point", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");
+    await menu.tap();
+    for (const k of "32x^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "-x*y-3y^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "=9") await calculator.press(k);
+    await calculator.press("Enter");
+    for (const [item, said] of [[/Vertices/, "vertex, rel1"], [/Foci/, "focus, rel1"], [/Axes of Symmetry/, "axis of symmetry"], [/Directrix/, "directrix"], [/Asymptotes/, "asymptote"], [/Latus Rectum/, "latus rectum"]] as const) {
+      await menu.tap();
+      for (const m of [/Analyze Graph/, /Analyze Conics/, item]) await screen.getByRole("menuitem", m).tap();
+      await screen.getByRole("status").filter({ hasText: said }).waitFor();
+    }
+    // The marks' labels: which are seen, and how many pairs of those cover each other by more than their edges.
+    const labels = () => {
+      const all = [...document.querySelectorAll('[role="application"] .w-max.whitespace-nowrap')].filter((e) => /[√(=]/.test(e.textContent ?? ""));
+      const seen = all.filter((e) => getComputedStyle(e).visibility !== "hidden").map((e) => e.getBoundingClientRect());
+      const over = (a: DOMRect, b: DOMRect) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+      const pairs = seen.flatMap((a, i) => seen.slice(i + 1).filter((b) => over(a, b) > 0.06 * Math.min(a.width * a.height, b.width * b.height)));
+      return { all: all.length, seen: seen.length, pairs: pairs.length };
+    };
+    const box = (await screen.getByRole("img", /^Graph of/).boundingBox())!;
+    const before = await browser.evaluate(labels);
+
+    // The right vertex, about (2.89, −0.35): marked first, so left out first.
+    await browser.mouse.move(box.x + box.width * ((10 + 2.89) / 20), box.y + box.height * ((20 / 3 + 0.35) / (40 / 3)));
+
+    expect(before.pairs).toBe(0);
+    expect(before.seen).toBeLessThan(before.all);
+    await expect.poll(async () => (await browser.evaluate(labels)).seen).toBe(before.seen + 1);
   });
 
   test("a Geometry page's top bar shows its own angle, degrees, in a radian document", async ({ app, screen }) => {

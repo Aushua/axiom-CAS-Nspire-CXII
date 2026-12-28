@@ -22,6 +22,50 @@ describe("runTool", () => {
   });
 });
 
+describe("analyze_graph", () => {
+  const graphs = { ...newPage("graphs"), functions: [{ n: 1, text: "a*x-2", row: [] }, { n: 2, text: "x^2", row: [] }], families: { 1: 3 } } as Extract<Page, { kind: "graphs" }>;
+  /** A page whose Analyze Graph leaves the mark it's given, and what was asked of it. */
+  const host = (mark: Extract<Page, { kind: "graphs" }>["marks"][number]) => {
+    const doc = { title: "t", pages: [graphs as Page], active: 0 };
+    const asked: unknown[] = [];
+    const h = {
+      snapshot: () => ({ view: "doc", doc, dialog: null }),
+      analyzeGraph: async (spec: unknown) => {
+        asked.push(spec);
+        doc.pages = [{ ...graphs, marks: [mark] }];
+        return mark;
+      },
+    } as unknown as AgentHost;
+    return { h, asked };
+  };
+
+  const answer = async (args: Record<string, unknown>, h: AgentHost) => {
+    const r = await runTool("analyze_graph", args, h);
+    return r.ok ? (JSON.parse(r.text) as unknown) : r.text;
+  };
+
+  it("works on one graph of a family, and says which there are when it isn't told", async () => {
+    const { h, asked } = host({ kind: "point", fn: 1.002, x: 1, y: 0, title: "zero" });
+    expect(await answer({ type: "zero", fn: 1, member: 2, lower: 0, upper: 3 }, h)).toMatchObject({ fn: "f1_2(x)", zero: { x: 1, y: 0 } });
+    await runTool("analyze_graph", { type: "intersection", fn: 2, other: 1, otherMember: 3, lower: 0, upper: 1 }, h);
+    await runTool("analyze_graph", { type: "intersection", fn: 1, member: 1, other: 1, otherMember: 3, lower: -1, upper: 1 }, h);
+    expect(asked).toMatchObject([{ fn: 1.002 }, { fn: 2, other: 1.003 }, { fn: 1.001, other: 1.003 }]);
+    expect(await answer({ type: "zero", fn: 1, lower: 0, upper: 3 }, h)).toContain("member 1 is f1_1; shown: f1_1, f1_2, f1_3, f2");
+    expect(await answer({ type: "zero", fn: 1, member: 4, lower: 0, upper: 3 }, h)).toContain("f1_4(x) isn't shown");
+  });
+
+  it("leaves dy/dx marked on the graph", async () => {
+    const { h, asked } = host({ kind: "slope", fn: 2, x: 3, y: 9, value: 6 });
+    expect(await answer({ type: "dydx", fn: 2, x: 3 }, h)).toEqual({ fn: "f2(x)", x: 3, dydx: 6, shown: "marked on the graph" });
+    expect(asked).toEqual([{ type: "dydx", fn: 2, x: 3 }]);
+  });
+
+  it("reads a family with its graphs' names", () => {
+    const page = { ...graphs, marks: [{ kind: "slope" as const, fn: 1.002, x: 3, y: 4, value: 2 }] };
+    expect(pageContent({ title: "t", pages: [page], active: 0 }, 0, {}, DEFAULT_SETTINGS)).toMatchObject({ functions: [{ graphs: ["f1_1", "f1_2", "f1_3"] }, { name: "f2(x)" }], marks: [{ fn: "f1_2" }] });
+  });
+});
+
 describe("pageContent", () => {
   const corner = [
     { id: "O", kind: "point", x: 0, y: 0 },

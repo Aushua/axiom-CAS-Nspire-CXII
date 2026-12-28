@@ -182,7 +182,9 @@ describe("graphsCard", () => {
     const family = raw.find((o) => o.type === "funcfamily")!;
     const members = raw.filter((o) => o.type === "graph" && o.fields.par === family.fields.id);
     const g = readGeoGrapher(raw);
-    expect(members.map((m) => [m.fields.expr, m.fields.pref, m.fields["obj_seq.i"], m.fields.apth])).toEqual([
+    // The empty places after them are for a list that gets longer on the handheld.
+    expect([members.length, members.filter((m) => m.fields.expr).length, g.families]).toEqual([16, 3, { 2: 3 }]);
+    expect(members.slice(0, 3).map((m) => [m.fields.expr, m.fields.pref, m.fields["obj_seq.i"], m.fields.apth])).toEqual([
       ["a*x+1", "f2_1", "0", "2"],
       ["a*x+2", "f2_2", "1", "2"],
       ["a*x+3", "f2_3", "2", "2"],
@@ -565,6 +567,8 @@ describe("familyMembers", () => {
     // A list a function takes whole, or gives one element of, leaves one graph.
     expect(familyMembers("max({x,1})+{1,2,3}[2]")).toBeNull();
     expect(familyMembers("{1,2}*sum({3,4})*x")).toEqual(["1*sum({3,4})*x", "2*sum({3,4})*x"]);
+    // The handheld draws no more than 16.
+    expect(familyMembers(`{${Array.from({ length: 20 }, (_, i) => i)}}*x`)).toHaveLength(16);
   });
 });
 
@@ -781,6 +785,14 @@ describe("what Analyze Graph marked", () => {
     expect(onItsGraph({ ...on[0]!, fn: 1.003 } as (typeof on)[0], family, 1)).toBe(false);
   });
 
+  it("writes a family whose list is in a variable once it's been drawn, marks and all", () => {
+    const zero = { kind: "point" as const, fn: 1.002, x: 1, y: 0, title: "zero", within: [0, 2] as [number, number] };
+    const page = graphs({ functions: [fn(1, "a*x-2"), fn(2, "x^2")], families: { 1: 3 }, marks: [zero] });
+    const g = readGeoGrapher(rawObjects(graphsCard(page)));
+    expect(g.functions.map((f) => f.text)).toEqual(["a*x-2", "x^2"]);
+    expect([g.families, g.marks.map((m) => "fn" in m && m.fn), g.lost, graphsUnwritten(page)]).toEqual([{ 1: 3 }, [1.002], 0, []]);
+  });
+
   it("holds dy/dx: the point on the graph and the slope there", () => {
     const slope = { kind: "slope" as const, fn: 1, x: 1.5, y: -0.75, value: 3 };
     const page = graphs({ functions, marks: [slope] });
@@ -847,6 +859,28 @@ describe("what Analyze Conics marked", () => {
     const sorted = (ms: GraphsPage["marks"]) => ms.map(scaled).sort((a, b) => order(a).localeCompare(order(b)));
     expect(sorted(g.marks)).toEqual(sorted(page.marks).map(close));
     expect([g.objects, g.lost, graphsUnwritten(page)]).toEqual([[], 0, []]);
+  });
+
+  it("comes back beside a family with marks, a polar curve and a drawing, nothing taken for another's", () => {
+    const hyperbola = analyzed("x^2/4-y^2/9=1", [9, 0, -4, 0, 0, -36]);
+    const own: GraphsPage["marks"] = [
+      { kind: "point", fn: 1.002, x: 1, y: 0, title: "zero", within: [0, 2] },
+      { kind: "slope", fn: 2, x: 3, y: -4, value: 1 / 3 },
+    ];
+    const page: GraphsPage = {
+      ...hyperbola,
+      functions: [fn(1, "a*x-2"), fn(2, "x/3-5")],
+      families: { 1: 3 },
+      parametrics: [{ n: 1, x: "1+cos(θ)", y: "", xRow: [], yRow: [], tmin: 0, tmax: 6.28, tstep: 0.13, polar: true }],
+      marks: [...own, ...hyperbola.marks],
+      geo: { objects: [{ id: "A", kind: "point", x: -8, y: -5 }, { id: "B", kind: "point", x: -5, y: -3 }, { id: "s", kind: "segment", a: "A", b: "B" }], tool: null, sel: null },
+    };
+    const g = readGeoGrapher(rawObjects(graphsCard(page)));
+    expect([g.functions.map((f) => f.text), g.families, g.relations.length, g.parametrics.map((c) => c.x), g.lost, graphsUnwritten(page)]).toEqual([["a*x-2", "x/3-5"], { 1: 3 }, 1, ["1+cos(θ)"], 0, []]);
+    expect(g.marks.slice(0, 2)).toEqual([own[0], expect.objectContaining({ kind: "slope", fn: 2, x: 3 })]);
+    expect(g.marks.length).toBe(page.marks.length);
+    expect(g.marks.slice(2).every((m) => "rel" in m && m.rel === 1)).toBe(true);
+    expect(g.objects.map((o) => o.kind)).toEqual(["point", "point", "segment"]);
   });
 
   it("draws an Approximate file's lines where they are, not where their rounded equations say", () => {

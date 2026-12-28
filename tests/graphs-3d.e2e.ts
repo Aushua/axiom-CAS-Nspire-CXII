@@ -41,6 +41,15 @@ describe("3D Graphing", () => {
     await expect(screen.getByRole("status")).not.toHaveText(/Plotted z2/);
   });
 
+  test("true·x is taken in 3D but not drawn, and says why beside it", async ({ app, screen }) => {
+    const calculator = await open3d(app, screen);
+
+    for (const k of ["Enter", "t", "r", "u", "e", "*", "x", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByText("Not drawn: a 3D graph can't use true")).toBeVisible();
+    await expect(screen.getByRole("status")).toHaveText(/z2\(x,y\)=true.*isn't drawn/);
+  });
+
   test("Range/Zoom ▸ Range Settings shows the handheld's ranges and eye, and keeps what's typed", async ({ app, screen }) => {
     await open3d(app, screen);
     const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");

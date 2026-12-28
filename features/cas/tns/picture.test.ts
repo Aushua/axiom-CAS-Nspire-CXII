@@ -11,7 +11,8 @@ import { graphsImage } from "./import";
 import { exportTns } from "./export";
 import { decodeTns, toBase64 } from "./decode";
 import { DEFAULT_SETTINGS } from "../engine/evaluate";
-import { newPage, type CasDocument, type Page } from "../state/document";
+import { newPage, type CasDocument, type DataStatsPage, type Page } from "../state/document";
+import { onPage } from "../data/image";
 
 /** A 2 × 2 16-bit BMP (rows of 4 bytes, no padding): red, green over blue, white. */
 function twoByTwo(): Uint8Array {
@@ -155,7 +156,22 @@ describe("a picture going into a .tns", () => {
     expect([...other.back.files.keys()].sort()).toEqual(["IMAGE1.BMP", "IMAGE2.BMP"]);
   });
 
-  it("says when it can't be written: a JPEG from an opened file", () => {
+  it("is written behind a Data & Statistics page, in its own element, by its shape", () => {
+    const data = { ...newPage("datastats"), image: { src, x: 0.1, y: 0.2, w: 0.5, aspect: 0.25, page: true } } as Page;
+    const xml = written([data]).back.xml.get("Problem1.xml")!;
+    expect(xml).toMatch(/<\/dg:DG_GRAPH><dg:Image><dg:wdgt type="Image">.*<\/dg:wdgt><\/dg:Image><\/dg:DG_WIDGET>/);
+    const at = (r?: { w: number; h: number }) => cardBox({ x: 0.1, y: 0.2, w: 0.5, h: (0.5 * 0.25 * 318 * (r?.w ?? 1)) / (212 * (r?.h ?? 1)) }, r);
+    expect(xml).toContain(`<dg:ratioh>${at().h.toFixed(6)}</dg:ratioh>`);
+    // Half as wide a page beside another: half the picture's height too.
+    const beside = { ...newPage("calculator") } as Page;
+    const { back } = written([data, beside], { groups: [{ layout: 2, slots: [data.id, beside.id] }] });
+    expect(back.xml.get("Problem1.xml")).toContain(`<dg:ratioh>${at({ w: 0.5, h: 1 }).h.toFixed(6)}</dg:ratioh>`);
+    // One from before, measured on the plot: the page's box takes in the room its axes have.
+    const old = onPage({ ...newPage("datastats"), x: "xs", y: "ys", image: { src, x: 0, y: 1, w: 1, aspect: 1 } } as DataStatsPage)!;
+    expect([old.x * 318, old.y * 212, old.w * 318].map(Math.round)).toEqual([53, 170, 265]);
+  });
+
+  it("says when it can't be written: one that's no PNG, which the browser couldn't draw", () => {
     const { r, back } = written([{ ...newPage("graphs"), image: { ...image, src: "data:image/jpeg;base64,/9j/" } } as Page]);
     expect(r.unwritten).toEqual({ picture: 1 });
     expect(back.xml.get("Problem1.xml")).not.toContain("Image");
