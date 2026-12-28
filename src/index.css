@@ -193,13 +193,15 @@ body {
 /*
   Reduced motion: the computer's setting, unless Handheld Setup's Animations
   says otherwise (data-motion on <html>: "on" ignores the setting, "off"
-  reduces motion whatever it says).
+  reduces motion whatever it says). A transition is none at all, not a very
+  short one: that ran on everything, visibility too, and a menu still hidden
+  for a frame as it opened couldn't take the focus.
 */
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="on"]) *,
   :root:not([data-motion="on"]) *::before,
   :root:not([data-motion="on"]) *::after {
-    transition-duration: 0.01ms !important;
+    transition-duration: 0s !important;
     animation-duration: 0.01ms !important;
   }
   /* Reduced, not none: the chrome's surfaces still fade, without moving. */
@@ -211,7 +213,7 @@ body {
 :root[data-motion="off"] *,
 :root[data-motion="off"] *::before,
 :root[data-motion="off"] *::after {
-  transition-duration: 0.01ms !important;
+  transition-duration: 0s !important;
   animation-duration: 0.01ms !important;
 }
 :root[data-motion="off"] :is(.ui-pop, .ui-modal, .ui-backdrop, .ui-sheet, .ui-rise, .ui-fade, .ui-swap) {
