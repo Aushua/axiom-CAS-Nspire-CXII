@@ -25,6 +25,24 @@ export function slowEngine(ms: number) {
   };
 }
 
+/** Run in the page: at "count" it counts the engine's answers, and at "press" it presses a key with the last of as many; at "each", with every one. */
+export function keyWithAnswer(key: string) {
+  const w = window as { engineAnswers?: string };
+  const post = Worker.prototype.postMessage as (this: Worker, m: unknown) => void;
+  const heard = new WeakSet<Worker>();
+  let [seen, count] = [0, 0];
+  Worker.prototype.postMessage = function (this: Worker, m: unknown) {
+    if (!heard.has(this)) {
+      heard.add(this);
+      this.addEventListener("message", () => {
+        if (w.engineAnswers === "count") seen++;
+        else if (w.engineAnswers === "each" || (w.engineAnswers === "press" && ++count === seen)) document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      });
+    }
+    post.call(this, m);
+  };
+}
+
 export type Tools = Record<string, { execute(args: object): Promise<unknown> }>;
 /** A stand-in for the browser's WebMCP, which the Assistant offers its tools to as it's installed. */
 function takeTools() {

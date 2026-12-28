@@ -2,6 +2,7 @@
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
+import { keyWithAnswer } from "./helpers";
 
 /** A new Lists & Spreadsheet document, A1 selected. */
 async function openLists(app: App, screen: Screen) {
@@ -259,5 +260,51 @@ describe("lists & spreadsheet colours", () => {
     expect([nones, blacks]).toEqual([0, 1]);
     await expect(screen.getByRole("menuitem", /Fill Color$/)).toHaveAttribute("aria-disabled", "true");
     await expect(screen.getByRole("menuitem", /Text Color$/)).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+// A key pressed as an answer comes back, before the page shows it, once worked on the page without it and undid it.
+describe("keys pressed as the answers arrive", () => {
+  /** From here on, an arrow key with every answer the engine gives. */
+  const arrows = () => void ((window as { engineAnswers?: string }).engineAnswers = "each");
+
+  test("a cell's formula shows its value", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await browser.evaluate(keyWithAnswer, "ArrowRight");
+    await browser.evaluate(arrows);
+
+    await keys(calculator, "=6*7{Enter}");
+
+    await expect(screen.getByText("42")).toBeVisible();
+  });
+
+  test("One-Variable Statistics fills its columns", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await browser.evaluate(keyWithAnswer, "ArrowDown");
+    await keys(calculator, "3{Enter}8{Enter}");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    for (const item of [/Statistics$/, /Stat Calculations$/, /One-Variable Statistics\.\.\.$/]) await screen.getByRole("menuitem", item).tap();
+    await keys(calculator, "{Enter}a[]");
+    await browser.evaluate(arrows);
+
+    await calculator.press("Enter");
+
+    await expect(screen.getByText("Σx²")).toBeVisible();
+    await expect(screen.getByText("73.")).toBeVisible();
+  });
+  test("a column linked to a list keeps the list's values", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await browser.evaluate(keyWithAnswer, "ArrowRight");
+    await calculatorLines(screen, calculator, [["zs:=seq(41*k,k,1,2)", "{41,82}"]]);
+    await calculator.press("Control+ArrowLeft");
+    await keys(calculator, "{ArrowUp}{ArrowUp}");
+    await calculator.press("Shift+F10");
+    for (const item of [/Variables$/, /Link To:$/]) await screen.getByRole("menuitem", item).tap();
+    await browser.evaluate(arrows);
+
+    await screen.getByRole("menuitem", /zs$/).tap();
+
+    await expect(screen.getByText("41")).toBeVisible();
+    await expect(screen.getByText("82")).toBeVisible();
   });
 });

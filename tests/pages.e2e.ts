@@ -8,7 +8,24 @@ import { shareFragment } from "../features/cas/files/share";
 import { parse } from "../features/cas/math/ast";
 import { astToRow } from "../features/cas/math/tree";
 import { newPage, type GraphsPage } from "../features/cas/state/document";
-import { installAssistant, openCalculator, openGraphs, type Tools } from "./helpers";
+import { installAssistant, keyWithAnswer, openCalculator, openGraphs, slowEngine, type Tools } from "./helpers";
+
+/** Run in the page: a click on the graph, left of and under its middle, with the engine's next answer. */
+function clickWithAnswer() {
+  const post = Worker.prototype.postMessage as (this: Worker, m: unknown) => void;
+  Element.prototype.setPointerCapture = () => undefined;
+  let clicked = false;
+  Worker.prototype.postMessage = function (this: Worker, m: unknown) {
+    this.addEventListener("message", () => {
+      if (clicked) return;
+      clicked = true;
+      const box = document.querySelector("canvas[role=img]")!.getBoundingClientRect();
+      const at = { clientX: box.left + box.width * 0.3, clientY: box.top + box.height * 0.7, pointerId: 1, button: 0, bubbles: true, cancelable: true };
+      for (const type of ["pointermove", "pointerdown", "pointerup"]) document.elementFromPoint(at.clientX, at.clientY)!.dispatchEvent(new PointerEvent(type, at));
+    });
+    post.call(this, m);
+  };
+}
 
 /** menu ▸ Graph Entry/Edit ▸ Sequence ▸ Sequence: the next sequence's entry line. */
 async function openSequence(screen: Screen) {
@@ -116,6 +133,60 @@ describe("pages", () => {
 
     await expect(screen.getByRole("status")).toHaveText("Plotted f1(x)=x^(2)");
     await expect(screen.getByRole("img", /^Graph of f1\(x\)=x\^\(2\)/)).toBeVisible();
+  });
+
+  test("keeps the function just entered, and the next one apart from it, whenever the next is typed", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await browser.evaluate(keyWithAnswer, "7");
+    await calculator.pressSequentially("x+1");
+    // A 7 with every answer the engine gives while f1 is worked out and drawn.
+    await browser.evaluate(() => void ((window as { engineAnswers?: string }).engineAnswers = "each"));
+    await calculator.press("Enter");
+    await expect(screen.getByRole("status")).toHaveText("Plotted f1(x)=x+1");
+    await screen.getByText(/^7+$/).first().waitFor();
+    await browser.evaluate(() => void delete (window as { engineAnswers?: string }).engineAnswers);
+
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("img", /^Graph of f1\(x\)=x\+1; f2\(x\)=7+/)).toBeVisible();
+  });
+
+  test("keeps a slider's typed value when a bound is clicked just as it's worked out", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.pressSequentially("a*x-1");
+    await calculator.press("Enter");
+    await screen.getByRole("dialog", "Create Sliders").waitFor();
+    await calculator.press("Enter");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Analyze Graph$/).tap();
+    await screen.getByRole("menuitem", /Zero$/).tap();
+    await screen.getByRole("button", "Type a value for a").tap();
+    const value = screen.getByRole("textbox", "Value of a");
+    await value.fill("2/3");
+    await browser.evaluate(clickWithAnswer);
+
+    await value.press("Enter");
+
+    await expect(screen.getByText("upper bound?")).toBeVisible();
+    await expect(screen.getByRole("group", /^Slider a, 0\.667/)).toBeVisible();
+  });
+
+  test("Esc ends a function still being worked out, with its line back to edit", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await browser.evaluate(slowEngine, 150);
+    await calculator.pressSequentially("x+1");
+    await calculator.press("Enter");
+    await expect(screen.getByRole("status")).toHaveText("Working. Esc stops it.");
+
+    await calculator.press("Escape");
+
+    await expect(screen.getByRole("alertdialog", "Error")).toContainText("Break");
+    await calculator.press("Enter");
+    await calculator.press("Enter");
+    await expect(screen.getByRole("status")).toHaveText("Plotted f1(x)=x+1", { timeout: 20_000 });
   });
 
   test("doc ▸ File ▸ Download .tns writes a Graphs page made here, with its function", async ({ app, screen, browser }) => {

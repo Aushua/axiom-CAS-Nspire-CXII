@@ -1,25 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { openCalculator, slowEngine } from "./helpers";
-
-/** Run in the page: at "count" it counts the engine's answers, and at "press" it presses a key with the last of as many. */
-function keyWithAnswer(key: string) {
-  const w = window as { engineAnswers?: string };
-  const post = Worker.prototype.postMessage as (this: Worker, m: unknown) => void;
-  const heard = new WeakSet<Worker>();
-  let [seen, count] = [0, 0];
-  Worker.prototype.postMessage = function (this: Worker, m: unknown) {
-    if (!heard.has(this)) {
-      heard.add(this);
-      this.addEventListener("message", () => {
-        if (w.engineAnswers === "count") seen++;
-        else if (w.engineAnswers === "press" && ++count === seen) document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-      });
-    }
-    post.call(this, m);
-  };
-}
+import { keyWithAnswer, openCalculator, slowEngine } from "./helpers";
 
 // What only the browser can prove: a key goes through the shell, the Giac
 // worker evaluates it and the screen shows what the handheld would. `npm test`

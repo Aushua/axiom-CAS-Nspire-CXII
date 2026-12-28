@@ -41,7 +41,7 @@ import { listDigits, listVars, storedValueKey, storesToValue, withStoredValues }
 import { LayoutFrame } from "./screen/layout-frame";
 import { PageSorter } from "./screen/page-sorter";
 import { libraryDefinition, loadLibraries } from "./files/library";
-import { DEFAULT_SETTINGS, evaluate, withAnswer, type Settings } from "./engine/evaluate";
+import { DEFAULT_SETTINGS, evaluate, withAnswer, type Giac, type Settings } from "./engine/evaluate";
 import type { ProgramIO } from "./engine/eval-program";
 import { formatFloat, unrounded } from "./engine/format";
 import { analyze, conicOf, followMarks, slopeMark, valueAt } from "./graphs/analyze";
@@ -363,6 +363,12 @@ function withScratchPages(doc: CasDocument): CasDocument {
 }
 const freshScratch = (): Saved => ({ doc: withScratchPages(newDocument()), settings: docDefaults(), definitions: [] });
 
+/**
+ * Whether what's running is the student's own press or click, whose changes React has on the page before anything
+ * else happens. An answer's, a timer's or a drag's get there a moment later.
+ */
+const pressed = () => window.event !== undefined && !/^(message|pointermove|mousemove|touchmove|wheel)$/.test(window.event.type);
+
 /** What went wrong, for an error dialog. */
 const errorText = (err: unknown) => {
   const message = err instanceof Error ? err.message : String(err);
@@ -492,8 +498,12 @@ export function CasApp() {
   const passing = useRef(false);
   /** Bumped when an entry ends and as each waiting key is done, so the next is given the page as that left it. */
   const [turn, setTurn] = useState(0);
-  /** One of those is done but not on the page yet: a key taken now would work on the page before it, and undo it. */
+  /** Something is done but not on the page yet: a key taken now would work on the page before it, and undo it. */
   const settling = useRef(false);
+  const settle = useCallback(() => {
+    settling.current = true;
+    setTurn((n) => n + 1);
+  }, []);
   /** An entry has taken a moment: the screen says so. */
   const [long, setLong] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -1058,6 +1068,7 @@ export function CasApp() {
   /** Update the active page, or the one with an id, if it's of the given kind. */
   const update = useCallback(
     <K extends Page["kind"]>(kind: K, fn: (p: Extract<Page, { kind: K }>) => Page, id?: number) => {
+      if (!pressed()) settle();
       setDoc((d) => {
         const at = id === undefined ? d.active : d.pages.findIndex((q) => q.id === id);
         const p = d.pages[at];
@@ -1072,7 +1083,7 @@ export function CasApp() {
         return { ...d, pages };
       });
     },
-    [recordUndo],
+    [recordUndo, settle],
   );
 
   /** Keeps something the student did for when the entry being worked out is done; false when it can be done now. */
@@ -1091,10 +1102,9 @@ export function CasApp() {
     return () => {
       clearTimeout(t);
       if (!--busy.current) setLong(false);
-      settling.current = true;
-      setTurn((n) => n + 1);
+      settle();
     };
-  }, [say]);
+  }, [say, settle]);
   /** Another page of the document on screen, after what was typed before it. */
   const showPage = useCallback(
     (active: number) => {
@@ -1115,6 +1125,8 @@ export function CasApp() {
   useEffect(() => {
     if (busy.current || definingDoc || !waiting.current.size) return;
     const t = setTimeout(() => {
+      // Something came back since: they go on once the page shows it.
+      if (settling.current || busy.current) return;
       // An error is shown instead of an answer: keys typed for what came after would only close it, or join the line it left.
       if (latest.current.error) return waiting.current.clear();
       passing.current = true;
@@ -1122,12 +1134,11 @@ export function CasApp() {
         waiting.current.take()?.();
       } finally {
         passing.current = false;
-        settling.current = true;
-        setTurn((n) => n + 1);
+        settle();
       }
     });
     return () => clearTimeout(t);
-  }, [turn, definingDoc]);
+  }, [turn, definingDoc, settle]);
 
   /** Ctrl+Z (back) and Ctrl+Shift+Z or Ctrl+Y (forward) on the active page. */
   const settleUndo = useRef<(s: Settle) => void>(() => undefined);
@@ -1219,8 +1230,9 @@ export function CasApp() {
   }, [engineDefs]);
   /** Update a page by id, whichever page is active (a Shell printing while another page is shown). */
   const updatePage = useCallback((id: number, fn: (p: Page) => Page) => {
+    if (!pressed()) settle();
     setDoc((d) => ({ ...d, pages: d.pages.map((p) => (p.id === id ? fn(p) : p)) }));
-  }, []);
+  }, [settle]);
   const shellPrint = useCallback(
     (id: number, ...lines: ShellLine[]) =>
       updatePage(id, (p) => (p.kind === "pyshell" ? { ...p, lines: [...p.lines, ...lines].slice(-500) } : p)),
@@ -1651,10 +1663,8 @@ export function CasApp() {
 
   /** The latest Analyze Graph result, for the assistant's analyze_graph (null: nothing found). */
   const analyzed = useRef<Mark | null>(null);
-  const runGraphEffect = useCallback(
-    async (p: GraphsPage, effect: GraphEffect) => {
-      const e = engine.current;
-      if (!e || !effect) return;
+  const graphEffect = useCallback(
+    async (e: CasEngine, giac: Giac, p: GraphsPage, effect: NonNullable<GraphEffect>) => {
       // The page's own copies of its curves are in its Graphing Angle; a range typed with them is in the document's, as the one offered is.
       const asCurve = curveSettings(settings);
       /** Says a graph is plotted, or why there's nothing to see of it; texts: what was typed for it. */
@@ -1671,7 +1681,7 @@ export function CasApp() {
         } catch {
           // Evaluating it reports the error.
         }
-        const res = await evaluate(`Define f${n}(x)=${text}`, e.giac, { settings });
+        const res = await evaluate(`Define f${n}(x)=${text}`, giac, { settings });
         if (!res.ok) {
           setError(res.error);
           setGraphs((g) => ({ ...g, editing: n }));
@@ -1680,8 +1690,8 @@ export function CasApp() {
         for (const d of definitionsOf(res)) e.remember(d);
         setDefined(definedNames(e.saved));
         // This page's own copy, so other pages' f1 never changes its curve.
-        const own = await curveDefinition(`${fnName(p.id, n)}(x):=${fnBody(text, settings)}`, text, e.giac, settings);
-        await e.giac(own);
+        const own = await curveDefinition(`${fnName(p.id, n)}(x):=${fnBody(text, settings)}`, text, giac, settings);
+        await giac(own);
         e.remember(own);
         sayPlotted(`f${n}(x)=${text}`, text);
         offerSliders([text], ["x"], p);
@@ -1721,8 +1731,8 @@ export function CasApp() {
           reopen();
           return;
         }
-        def = await curveDefinition(def, bin("-", ast.a, ast.b), e.giac, settings);
-        const raw = await e.giac(def);
+        def = await curveDefinition(def, bin("-", ast.a, ast.b), giac, settings);
+        const raw = await giac(def);
         if (/error/i.test(raw)) {
           setError("Error: Invalid relation");
           reopen();
@@ -1765,12 +1775,12 @@ export function CasApp() {
           const [xText, yText] = xy ?? [texts[0]!, texts[1]!];
           const v = polar ? "theta" : "t";
           defs = [
-            await curveDefinition(`${parNames(p.id, n, polar)[0]}(${v}):=${translate(parse(xText), asCurve).giac}`, xText, e.giac, settings),
-            await curveDefinition(`${parNames(p.id, n, polar)[1]}(${v}):=${translate(parse(yText), asCurve).giac}`, yText, e.giac, settings),
+            await curveDefinition(`${parNames(p.id, n, polar)[0]}(${v}):=${translate(parse(xText), asCurve).giac}`, xText, giac, settings),
+            await curveDefinition(`${parNames(p.id, n, polar)[1]}(${v}):=${translate(parse(yText), asCurve).giac}`, yText, giac, settings),
           ];
           range = [];
           for (const t of texts.slice(polar ? 1 : 2))
-            range.push(Number((await e.giac(`evalf(${translate(parse(t), settings).giac})`)).trim()));
+            range.push(Number((await giac(`evalf(${translate(parse(t), settings).giac})`)).trim()));
         } catch {
           fail("Error: Syntax");
           return;
@@ -1781,7 +1791,7 @@ export function CasApp() {
           return;
         }
         for (const d of defs) {
-          if (/error/i.test(await e.giac(d))) {
+          if (/error/i.test(await giac(d))) {
             fail("Error: Invalid expression");
             return;
           }
@@ -1822,7 +1832,7 @@ export function CasApp() {
           setGraphs((g) => ({ ...openSurface(g, n), edit: setRow(rowOf(text)) }));
           return;
         }
-        if (/error/i.test(await e.giac(def))) return setError("Error: Invalid expression");
+        if (/error/i.test(await giac(def))) return setError("Error: Invalid expression");
         e.remember(def);
         say(no ? `z${n}(x,y)=${text} isn't drawn: a 3D graph can't use ${no}` : `Plotted z${n}(x,y)=${text}`);
         const row = (() => {
@@ -1852,14 +1862,14 @@ export function CasApp() {
         try {
           if (!no.every(undrawn3d)) throw new Error("not in 3D");
           defs = psurfaceNames(p.id, n).map((name, i) => `${name}(t,u):=${translate(parse(texts[i]!), asCurve).giac}`);
-          for (const r of range) nums.push(Number((await e.giac(`evalf(${translate(parse(r), settings).giac})`)).trim()));
+          for (const r of range) nums.push(Number((await giac(`evalf(${translate(parse(r), settings).giac})`)).trim()));
         } catch {
           return fail("Error: Syntax");
         }
         const [tmin, tmax, umin, umax] = nums as [number, number, number, number];
         if (!nums.every(Number.isFinite) || tmax <= tmin || umax <= umin) return fail("Error: Invalid t or u range");
         for (const d of defs) {
-          if (/error/i.test(await e.giac(d))) return fail("Error: Invalid expression");
+          if (/error/i.test(await giac(d))) return fail("Error: Invalid expression");
           e.remember(d);
         }
         say(no.length ? `xp${n}, yp${n} and zp${n} aren't drawn: a 3D graph can't use ${no[0]}` : `Plotted xp${n}(t,u)=${texts[0]}, yp${n}(t,u)=${texts[1]}, zp${n}(t,u)=${texts[2]}`);
@@ -1885,12 +1895,12 @@ export function CasApp() {
           setError(msg);
           setGraphs((g) => ({ ...g, editing: n, entryKind: "seq", parDraft: { field: 0, rows: texts.map(rowOf) }, edit: { row: rowOf(texts[0]!), cursor: { path: [], index: rowOf(texts[0]!).length } } }));
         };
-        const value = async (t: string) => Number((await e.giac(`evalf(${translate(parse(t), settings).giac})`)).trim());
+        const value = async (t: string) => Number((await giac(`evalf(${translate(parse(t), settings).giac})`)).trim());
         let def: { def: string; depth: number };
         const init: number[] = [];
         const range: number[] = [];
         try {
-          def = await sequenceDefinition(p.id, n, texts[0]!, e.giac, settings);
+          def = await sequenceDefinition(p.id, n, texts[0]!, giac, settings);
           for (const t of (texts[1] ?? "").split(",").filter((x) => x.trim())) init.push(await value(t));
           for (const t of texts.slice(2, 5)) range.push(await value(t?.trim() ? t : "1"));
         } catch (err) {
@@ -1903,18 +1913,18 @@ export function CasApp() {
         if (![nmin, nmax, nstep].every(Number.isInteger) || nmin < 0 || nmax < nmin || nstep < 1) return fail("Error: Invalid n range");
         if (init.length < def.depth) return fail(`Error: Needs ${def.depth} initial term${def.depth === 1 ? "" : "s"}`);
         if (init.some((v) => !Number.isFinite(v))) return fail("Error: Initial terms must be numbers");
-        if (/error/i.test(await e.giac(def.def))) return fail("Error: Invalid expression");
+        if (/error/i.test(await giac(def.def))) return fail("Error: Invalid expression");
         const typed = { n, rhs: texts[0]!, initValues: init, nmin };
-        if (init.length && (await seqFaulty(e.giac, p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], typed))) {
+        if (init.length && (await seqFaulty(giac, p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], typed))) {
           // The sequence it would have replaced is as it was.
           const kept = (p.sequences ?? []).find((s) => s.n === n);
-          if (kept) await e.giac((await sequenceDefinition(p.id, n, kept.rhs, e.giac, settings)).def);
+          if (kept) await giac((await sequenceDefinition(p.id, n, kept.rhs, giac, settings)).def);
           return fail("Error: Uses a term from before a sequence starts");
         }
         e.remember(def.def);
         // u1(5) in the Calculator, and in every app of the problem.
-        for (const d of await sequenceCalls(p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], e.giac, settings)) {
-          await e.giac(d);
+        for (const d of await sequenceCalls(p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], giac, settings)) {
+          await giac(d);
           e.remember(d);
         }
         setDefined(definedNames(e.saved));
@@ -1949,9 +1959,9 @@ export function CasApp() {
         let def: string;
         const start: (number | undefined)[] = [];
         try {
-          def = await curveDefinition(deDefinition(p.id, n, y, texts[0]!, asCurve), deBody(y, texts[0]!), e.giac, settings);
+          def = await curveDefinition(deDefinition(p.id, n, y, texts[0]!, asCurve), deBody(y, texts[0]!), giac, settings);
           for (const t of texts.slice(1, 3))
-            start.push(t?.trim() ? Number((await e.giac(`evalf(${translate(parse(t), settings).giac})`)).trim()) : undefined);
+            start.push(t?.trim() ? Number((await giac(`evalf(${translate(parse(t), settings).giac})`)).trim()) : undefined);
         } catch {
           fail("Error: Syntax");
           return;
@@ -1961,7 +1971,7 @@ export function CasApp() {
           fail("Error: Invalid initial condition");
           return;
         }
-        if (/error/i.test(await e.giac(def))) {
+        if (/error/i.test(await giac(def))) {
           fail("Error: Invalid expression");
           return;
         }
@@ -2014,6 +2024,30 @@ export function CasApp() {
       }
     },
     [settings, setGraphs, say, offerSliders],
+  );
+  /**
+   * An entry on a Graphs page is worked out as a Calculator one is: keys wait for it, and Esc ends it, with its line
+   * (`was`: the page before Enter) back to edit. What's found on a graph is only added to it, so nothing waits for that.
+   */
+  const runGraphEffect = useCallback(
+    async (p: GraphsPage, effect: GraphEffect, was?: GraphsPage) => {
+      const e = engine.current;
+      if (!e || !effect) return;
+      if ("analyze" in effect || "slope" in effect || "plotParams" in effect) return graphEffect(e, e.giac, p, effect);
+      const done = begin();
+      try {
+        // Once it's ended, what's left of it never goes on, to say something else went wrong.
+        await e.entry((giac, stopped) =>
+          graphEffect(e, (cmd) => giac(cmd).catch((err) => (stopped() ? new Promise<never>(() => undefined) : Promise.reject(err))), p, effect),
+        );
+      } catch (err) {
+        setError(errorText(err));
+        if (was) update("graphs", (g) => ({ ...g, editing: was.editing, entryKind: was.entryKind, parDraft: was.parDraft, edit: was.edit }), p.id);
+      } finally {
+        done();
+      }
+    },
+    [graphEffect, begin, update],
   );
 
   /** The definition each named column or linked cell last gave the engine, by name. */
@@ -2400,7 +2434,7 @@ export function CasApp() {
       } else if (page?.kind === "graphs") {
         const { page: next, effect } = graphKey(page, key, takenFns);
         setGraphs(() => next);
-        if (effect) void runGraphEffect(next, effect);
+        if (effect) void runGraphEffect(next, effect, page);
       } else if (page?.kind === "lists" && key.k === "table" && !page.edit) {
         // Ctrl+T: Table ▸ Switch to Table, and back, as on the handheld.
         runAction({ kind: "app", id: "listsTable" });
@@ -4363,12 +4397,11 @@ export function CasApp() {
         } else if (action.id.startsWith("listsCellLink:")) {
           // A cell's Link To: the cell holds the variable, name:=its value now, and follows it from then on.
           const name = action.id.slice(14);
-          const e = engine.current;
-          if (e)
+          if (engine.current)
             void (async () => {
-              const r = await evaluate(name, e.giac, { settings });
-              if (!r.ok) return setError(r.error);
-              const linked = sheet.linkCell(page, name, r.outputText);
+              const r = await notesEvaluate(name, false);
+              if (!r.ok) return setError(r.text);
+              const linked = sheet.linkCell(page, name, r.text);
               if (linked.error) return setError(linked.error);
               setLists(() => linked.page);
               void recalcLists(linked.page);
@@ -4383,12 +4416,11 @@ export function CasApp() {
         else if (action.id.startsWith("listsLink:")) {
           // Link To: the column takes the list's name and its values.
           const name = action.id.slice(10);
-          const e = engine.current;
-          if (e)
+          if (engine.current)
             void (async () => {
-              const r = await evaluate(name, e.giac, { settings });
-              if (!r.ok) return setError(r.error);
-              const next = sheet.patchColumn(page, { name, cells: sheet.splitList(r.outputText), formula: undefined });
+              const r = await notesEvaluate(name, false);
+              if (!r.ok) return setError(r.text);
+              const next = sheet.patchColumn(page, { name, cells: sheet.splitList(r.text), formula: undefined });
               setLists(() => next);
               void recalcLists(next);
             })();
@@ -6629,9 +6661,18 @@ export function CasApp() {
     };
   }, []);
 
+  /** A click with a bound (or dy/dx's point) being set: put where it landed, then confirmed as Enter does. */
+  const confirmTool = (x: number) => {
+    if (hold(() => latest.current.confirmTool(x))) return;
+    if (page?.kind !== "graphs" || (page.tool?.kind !== "bounds" && page.tool?.kind !== "dydx")) return;
+    const { page: next, effect } = graphKey({ ...page, tool: { ...page.tool, x } }, { k: "enter" });
+    setGraphs(() => next);
+    if (effect) void runGraphEffect(next, effect);
+  };
+
   // The window-wide key listener below reads the newest state through a ref.
-  const latest = useRef({ doc, page, runAction, handleKey, handleKeys, pageKey, typedKey, paste, addPage, setCalc, tapped, error });
-  latest.current = { doc, page, runAction, handleKey, handleKeys, pageKey, typedKey, paste, addPage, setCalc, tapped, error };
+  const latest = useRef({ doc, page, runAction, handleKey, handleKeys, pageKey, typedKey, paste, addPage, setCalc, tapped, confirmTool, error });
+  latest.current = { doc, page, runAction, handleKey, handleKeys, pageKey, typedKey, paste, addPage, setCalc, tapped, confirmTool, error };
 
   // On a computer the calculator takes the keyboard as the page opens, so
   // typing works without a click first. Counted as pointer focus: no ring.
@@ -8408,13 +8449,7 @@ export function CasApp() {
                         : g,
                     )
                   }
-                  onConfirm={(x) => {
-                    // Set the bound (or dy/dx's point) where the click landed, then confirm it as Enter does.
-                    if (page.tool?.kind !== "bounds" && page.tool?.kind !== "dydx") return;
-                    const { page: next, effect } = graphKey({ ...page, tool: { ...page.tool, x } }, { k: "enter" });
-                    setGraphs(() => next);
-                    if (effect) void runGraphEffect(next, effect);
-                  }}
+                  onConfirm={confirmTool}
                   onPlace={(x, y, done) => setGraphs((g) => ({ ...placeValue(g, x, y), ...(done ? { placing: undefined } : {}) }))}
                   onEditFn={(n) => setGraphs((g) => openEntry(g, n))}
                   onEditRel={(n) => setGraphs((g) => openRelation(g, n))}
