@@ -2621,7 +2621,7 @@ export function CasApp() {
       if (await changedThere(h, rec)) {
         // Marked before it's asked, so Sync knows whatever closes the question.
         await files.patch(path, { calcPending: true });
-        toast(`${name} has changed on the handheld too.`, { id });
+        toast(`Changed on the handheld too: ${name}`, { id });
         const replace = await new Promise<boolean>((resolve) =>
           setConfirm({
             title: "Save to Handheld",

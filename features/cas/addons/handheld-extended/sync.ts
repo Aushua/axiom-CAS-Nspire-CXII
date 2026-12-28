@@ -80,7 +80,7 @@ export async function sendCopy(link: HandheldLink, row: SyncRow, progress?: Prog
   if (await changedThere(link, rec)) {
     // Its date goes, so the next comparison reads the file rather than believe a listing that looked the same.
     if (rec.calcSeen) await files.patch(rec.path, { calcSeen: { ...rec.calcSeen, date: 0 } });
-    throw new Error(`${row.name} has changed on both sides, so it wasn't sent.`);
+    throw new Error(`Not sent: ${row.name} has changed on both sides.`);
   }
   await link.write(row.path, bytes, progress);
   await files.savedToHandheld(link, rec, bytes);

@@ -129,7 +129,7 @@ function Backup({ link }: { link: HandheldLink }) {
           }
           try {
             const plan = await run("Comparing it with the handheld", (p) => compareBackup(link, backup, p));
-            if (!plan.missing.length && !plan.different.length) toast.success("The handheld has everything in that backup already");
+            if (!plan.missing.length && !plan.different.length) toast.success("The handheld has all of that backup");
             else setPut({ name: f.name, total: backup.length, ...plan });
           } catch (err) {
             toast.error((err as Error).message);

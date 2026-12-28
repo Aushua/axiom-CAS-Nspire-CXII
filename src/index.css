@@ -477,6 +477,28 @@ body {
   color: var(--muted-foreground);
 }
 /*
+  The hairlines and washes the panels draw in faint white (border-white/8, hover:bg-white/4) and their wells in
+  faint black, which on cream would be nothing and mud: white becomes a near-black brown, and black a tan. A hairline
+  is the cream's own, one that answers the pointer its stronger one. What's painted on a picture or a solid colour
+  (white text, a black screen) keeps both as they are.
+*/
+[data-tone="light"] {
+  --color-white: #140a00;
+  --color-black: #bfa477;
+  /* The browser's own parts too: a search box's ✕, scroll bars. */
+  color-scheme: light;
+}
+[data-tone="light"] :is([class^="border-white/"], [class*=" border-white/"]) {
+  border-color: var(--border);
+}
+[data-tone="light"] [class*="hover:border-white/"]:hover {
+  border-color: var(--border-strong);
+}
+[data-tone="light"] :is([class*="text-white"], [class~="bg-black"]) {
+  --color-white: #fff;
+  --color-black: #000;
+}
+/*
   AI mode's live view: a turning light round the screen the agent is working
   on, and a sweep across it. Both are transforms (they stay smooth while the
   page is busy), and both fade in and out with the live state rather than
