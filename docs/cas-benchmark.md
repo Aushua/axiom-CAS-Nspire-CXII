@@ -192,7 +192,7 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | deSolve | `deSolve(y'=2y,x,y)` | `y=c1*ℯ^(2*x)` | ✓ |
 | deSolve (initial condition) | `deSolve(y'=2y and y(0)=3,x,y)` | `y=3*ℯ^(2*x)` | ✓ |
 | impDif | `impDif(x^2+y^2=25,x,y)` | `-x/y` | ✓ |
-| nDerivative | `nDerivative(x^3,x=2)` | `12.` | ✓ |
+| nDerivative | `nDerivative(x^3,x=2)` | `12` | ✓ |
 | centralDiff | `centralDiff(x^3,x=2)` | `12.` | ✓ |
 | nInt | `nInt(ℯ^(-x^2),x,0,1)` | `0.746824` | ✓ |
 | nfMin | `nfMin(x^2-4x,x)` | `2.` | ✓ |
@@ -249,7 +249,7 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | rref | `rref([[1,2,5][3,4,6]])` | `[[1,0,-4][0,1,9/2]]` | ✓ |
 | simult | `simult([[1,1][1,-1]],[[5][1]])` | `[[3][2]]` | ✓ |
 | eigVl | `eigVl([[2,0][0,3]])` | `{2.,3.}` | ✓ |
-| eigVc | `eigVc([[2,0][0,3]])` | `[[0,-1][1,0]]` | ✓ |
+| eigVc | `eigVc([[2,0][0,3]])` | `[[1.,0.][0.,1.]]` | ✓ |
 | charPoly | `charPoly([[1,2][3,4]],x)` | `x^2-5*x-2` | ✓ |
 | trace | `trace([[1,2][3,4]])` | `5` | ✓ |
 | norm | `norm([3,4])` | `5` | ✓ |

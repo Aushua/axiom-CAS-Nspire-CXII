@@ -93,7 +93,7 @@ async function derived(t: Ast, v: string, order: number, run: Run, work: Work): 
 }
 
 /** A decimal as the fraction it is: 2.25 is 9/4. */
-const exactly = (a: Ast): Ast =>
+export const exactly = (a: Ast): Ast =>
   mapAst(a, (x) => {
     const m = x.k === "num" ? /^(\d*)\.(\d{0,12})$/.exec(x.v) : null;
     if (!m) return x;

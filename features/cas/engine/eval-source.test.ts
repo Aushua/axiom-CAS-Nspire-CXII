@@ -31,6 +31,9 @@ describe("A right side as the handheld keeps it", () => {
     ["x*k|k>0 and k=2", "piecewise(x*k,k>0)|k=2"],
     ["x|x>0 and x<5 and k=1", "piecewise(x,x>0 and x<5)|k=1"],
     ["x*k|x>0 or x=5", "x*k|x>0 or x=5"],
+    ["5±2", "5±2"],
+    ["±x+1", "±x+1"],
+    ["x±√(x)", "x±√(x)"],
   ])("%s is %s", (typed, kept) => expect(keptText(typed)).toBe(kept));
 });
 
@@ -173,7 +176,32 @@ describe.skipIf(!on)("On the engine", () => {
     [["Define g(x)=ℯ^(i*x)", "g(π/3)"], "1/2+√(3)/2*i"],
     [["Define g(x)=x+i", "Define h(x)=2*g(x)", "h(2)"], "4+2*i"],
     [["Define g(x)=Func:Local z:x+2i→z:Return z:EndFunc", "g(3)"], "3+2*i"],
-    [["Define g(x)=cZeros(x^2+1,x)", "g(2)"], "{-i,i}"],
+    [["Define g(x)=cZeros(x^2+1,x)", "g(2)"], "{i,-i}"],
+    [["cZeros(x^2+1,x)[1]"], "i"],
+    // √n·i with no number before it comes after its opposite.
+    [["cZeros(x^2+2*x+3,x)"], "{-1-√(2)*i,-1+√(2)*i}"],
+    [["cZeros(x^2+x+1,x)"], "{-1/2+√(3)/2*i,-1/2-√(3)/2*i}"],
+    [["cZeros(x^4+3*x^2+2,x)"], "{-√(2)*i,√(2)*i,i,-i}"],
+    [["cZeros(x^2+2.*x+2,x)"], "{-1.+i,-1.-i}"],
+    [["cZeros(-x^2+2.25*x-5,x)"], "{1.125+1.93245*i,1.125-1.93245*i}"],
+    // Eigenvalues and eigenvectors, in one order wherever they're used.
+    [["eigVc([[2,1][1,2]])"], "[[0.707107,-0.707107][0.707107,0.707107]]"],
+    [["eigVl([[3,8][1,2]])→l", "l"], "{5.37228,-0.372281}"],
+    [["eigVl([[3,8][1,2]])*2"], "{10.7446,-0.744563}"],
+    [["[[3,8][1,2]]→m", "eigVc(m)→p", "p^(-1)*m*p"], "[[5.37228,0.][0.,-0.372281]]"],
+    // Pairs from the highest real part down, 2·i in its place among them; a binomial's i last; z⁴=−16 from the lowest.
+    [["cZeros(x^4+4,x)"], "{1+i,1-i,-1+i,-1-i}"],
+    [["cZeros((x^2+4)*(x^2+2*x+5)*(x-1),x)"], "{2*i,-2*i,-1+2*i,-1-2*i,1}"],
+    [["cZeros((x^2+x+2)*(x^2+x+1),x)"], "{-1/2+√(7)/2*i,-1/2-√(7)/2*i,-1/2+√(3)/2*i,-1/2-√(3)/2*i}"],
+    [["cZeros(x^6+1,x)"], "{√(3)/2+1/2*i,√(3)/2-1/2*i,-√(3)/2+1/2*i,-√(3)/2-1/2*i,i,-i}"],
+    [["cZeros(x^4+16,x)"], "{-√(2)-√(2)*i,-√(2)+√(2)*i,√(2)-√(2)*i,√(2)+√(2)*i}"],
+    [["cSolve(x^3+8=0,x)"], "x=1-√(3)*i or x=1+√(3)*i or x=-2"],
+    [["cSolve(x^2=b,x)"], "x=-√(b) or x=√(b)"],
+    [["cPolyRoots(x^2+2,x)[1]"], "-√(2)*i"],
+    [["cZeros(x^2+2,x)*2"], "{-2*√(2)*i,2*√(2)*i}"],
+    [["cZeros(x^2+2,x)→z", "z[1]"], "-√(2)*i"],
+    [["cZeros(x^2+2,x)→z", "z*2"], "{-2*√(2)*i,2*√(2)*i}"],
+    [["{√(-4),1}"], "Error: The result isn't a real number"],
     [["Define m(x)=√(x)", "m(-1)"], "Error: The result isn't a real number"],
     [["Define m(x2i)=√(x2i)", "m(-1)"], "Error: The result isn't a real number"],
   ])("answers with i in Real mode only where the function has it: %j is %s", async (lines, want) => expect((await run(...lines)).said).toBe(want));

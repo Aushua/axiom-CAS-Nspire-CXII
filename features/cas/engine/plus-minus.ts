@@ -20,7 +20,7 @@ const LETTER = "ʂ";
 let last = 0;
 /** The next sign's variable: two in one entry are never the same one. */
 export const signName = (): string => `${LETTER}${(last = (last % 9) + 1)}`;
-const isSign = (a: Ast): a is Extract<Ast, { k: "sym" }> => a.k === "sym" && a.name.startsWith(LETTER) && /^\d$/.test(a.name.slice(1));
+export const isSign = (a: Ast): a is Extract<Ast, { k: "sym" }> => a.k === "sym" && a.name.startsWith(LETTER) && /^\d$/.test(a.name.slice(1));
 
 const finds = (a: Ast, test: (x: Ast) => boolean): boolean => {
   let found = false;

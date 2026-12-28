@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
-import { mapAst, parse, sym, type Ast } from "../math/ast";
+import { mapAst, num, parse, sym, type Ast } from "../math/ast";
 import { canonical } from "./canonical";
 import { styled } from "./number-style";
-import { apart, factored, mixed } from "./mixed";
+import { rootOrder } from "./eval-isolate";
+import { apart, decimalFractions, factored, mixed, mixedMonic } from "./mixed";
 import { evenOdd, hasSigns, plusMinus } from "./plus-minus";
 import { NO_VALUE, STORES_OUTSIDE } from "./program";
-import { decimal, isSum, letters, sum, terms } from "./roots";
+import { decimal, factorsOf, isSum, letters, over as fraction, sum, terms, times } from "./roots";
 import { RENAME_OUT, SEQ_MISUSED, unheld, userName, type Hint } from "./translate";
 import { hasUnitSymbols } from "./units";
 
@@ -45,6 +46,8 @@ export type FormatOptions = {
   spread?: boolean;
   /** expand's answer: its powers of ℯ stay apart, ℯ·ℯ^x. */
   apart?: boolean;
+  /** What expand was given. */
+  expanded?: Ast;
 };
 
 export class EngineError extends Error {}
@@ -70,6 +73,7 @@ export function format(raw: string, opts: FormatOptions): Ast {
   if (opts.listify) ast = listify(ast);
   if (opts.realSolutions) ast = realOnlyAnswers(ast);
   ast = dress(ast, opts);
+  if (opts.expanded && opts.decimal === true) ast = decimalFractions(ast, opts.expanded);
   // A matrix's values are each worked out on their own: [1.5,1/3] keeps its 1/3.
   if (opts.hint === "plain" && ast.k === "mat" && opts.decimal === true) opts = { ...opts, decimal: false };
   const signs = hasSigns(ast);
@@ -79,7 +83,7 @@ export function format(raw: string, opts: FormatOptions): Ast {
   if (opts.hint === "solve" && (opts.vars?.length ?? 0) > 1) ast = mapAst(ast, (x) => (x.k === "bin" && x.op === "=" ? { ...x, b: overOne(x.b) } : x));
   if (opts.combine) ast = overOne(ast, false);
   ast = complexParts(ast);
-  if (opts.realOnly && containsI(ast)) throw new EngineError("Error: The result isn't a real number");
+  if (opts.realOnly && (containsI(ast) || nonReal(ast))) throw new EngineError("Error: The result isn't a real number");
   // An answer with no letter in it is one number, a decimal: 0.5·x−0.5·x is 0.
   const dec = opts.spread === false && opts.decimal === true && letters(ast) ? false : opts.decimal;
   // With a decimal in the input, constant parts are worked out at full precision before
@@ -95,7 +99,7 @@ export function format(raw: string, opts: FormatOptions): Ast {
         const pi = (x: Ast): Ast => (x.k === "sym" && x.name === "π" ? shownDecimal(Math.PI, 15) : x);
         ast = mapAst(floats(ast, 15, true), (x) => (x.k === "bin" && (x.op === "+" || x.op === "-") ? { ...x, a: pi(x.a), b: pi(x.b) } : x));
       }
-      ast = mixed(ast);
+      ast = opts.asGiven ? mixedMonic(ast) : mixed(ast);
       if (opts.hint === "desolve") ast = mapAst(ast, (x) => (x.k === "bin" && x.op === "=" ? { ...x, b: apart(x.b) } : x));
       if (opts.hint === "factors") ast = factored(ast);
       ast = canonical(ast, { asGiven: true, apart: opts.apart });
@@ -131,6 +135,13 @@ function piecewiseBack(a: Ast): Ast {
       : c.k === "bin" && REL[c.op] && isConstant(c.a) && !isConstant(c.b)
         ? { ...c, op: REL[c.op] as typeof c.op, a: c.b, b: c.a }
         : c;
+  /** Whether the pieces end x<c, x≥c (or the other way round) and the last one again: orderedPiecewise's, with no x left over. */
+  const closed = (x: Extract<Ast, { k: "call" }>): boolean => {
+    const [p, , q, value, otherwise] = x.args.slice(-5);
+    if (x.args.length % 2 === 0 || !otherwise || JSON.stringify(value) !== JSON.stringify(otherwise)) return false;
+    const [a, b] = [cond(p!), cond(q!)];
+    return a.k === "bin" && b.k === "bin" && ["<≥", "≤>", "≥<", ">≤"].includes(a.op + b.op) && JSON.stringify([a.a, a.b]) === JSON.stringify([b.a, b.b]);
+  };
   /**
    * The chain translate's orderedPiecewise makes (x<0, 0, x≤4, f, 0) shown as
    * the intervals it came from (f, 0≤x≤4, 0). Only a chain of upper bounds
@@ -144,6 +155,9 @@ function piecewiseBack(a: Ast): Ast {
     const isUndef = (y: Ast) => y.k === "sym" && y.name === "undef";
     const same = (p: Ast, q: Ast) => JSON.stringify(p) === JSON.stringify(q);
     const steps: { c: Ast; op: string; n: number; value: Ast; v: string }[] = [];
+    // The last piece's own condition, where nothing is left over for the otherwise value.
+    const closing = closed(x);
+    if (closing) args.splice(-2);
     for (let i = 0; i < args.length; i += 2) {
       const c = cond(args[i]!);
       if (!(c.k === "bin" && (c.op === "<" || c.op === "≤") && c.a.k === "sym" && isConstant(c.b))) return null;
@@ -151,27 +165,27 @@ function piecewiseBack(a: Ast): Ast {
     }
     if (!steps.length || steps.some((p) => p.v !== steps[0]!.v || !Number.isFinite(p.n))) return null;
     if (steps.some((p, i) => i > 0 && !(p.n > steps[i - 1]!.n || (p.n === steps[i - 1]!.n && p.op === "≤" && steps[i - 1]!.op === "<")))) return null;
-    const gap = (y: Ast) => isUndef(y) || same(y, otherwise);
+    // Beside a last piece with a condition, a piece with its value is one of its own: 5, x<0, 5, x≥0.
+    const gap = (y: Ast) => isUndef(y) || (!closing && same(y, otherwise));
     // One step with no gap (x<1 → a, otherwise b) reads fine as it is.
     if (!steps.some((p) => gap(p.value)) && steps.length < 2) return null;
     // Gaps of both kinds can't be written back as intervals and one otherwise.
-    if (!isUndef(otherwise) && steps.some((p) => isUndef(p.value)) && steps.some((p) => same(p.value, otherwise))) return null;
+    if (!closing && !isUndef(otherwise) && steps.some((p) => isUndef(p.value)) && steps.some((p) => same(p.value, otherwise))) return null;
     const X = sym(steps[0]!.v);
     const out: Ast[] = [];
     let below: { at: Ast; op: "<" | "≤" } | null = null;
-    let undefGap = false;
+    // Where the otherwise value holds, said as the handheld says it: 0, x<0 or x>4.
+    const rest: Ast[] = [];
     for (const p of steps) {
-      if (gap(p.value)) undefGap ||= isUndef(p.value) && !isUndef(otherwise);
-      else {
-        const upper: Ast = { k: "bin", op: p.op as "<", a: X, b: p.c };
-        out.push(p.value, below ? { k: "bin", op: p.op as "<", a: { k: "bin", op: below.op, a: below.at, b: X }, b: p.c } : upper);
-      }
+      const upper: Ast = { k: "bin", op: p.op as "<", a: X, b: p.c };
+      const here: Ast = below ? { k: "bin", op: p.op as "<", a: { k: "bin", op: below.op, a: below.at, b: X }, b: p.c } : upper;
+      if (!gap(p.value)) out.push(p.value, here);
+      else if (!isUndef(p.value)) rest.push(here);
       below = { at: p.c, op: p.op === "<" ? "≤" : "<" };
     }
     if (!isUndef(otherwise)) {
-      out.push(otherwise);
-      // An undef gap below means the otherwise value only holds above the last end.
-      if (undefGap) out.push({ k: "bin", op: below!.op === "≤" ? "≥" : ">", a: X, b: below!.at });
+      rest.push({ k: "bin", op: below!.op === "≤" ? "≥" : ">", a: X, b: below!.at });
+      out.push(otherwise, rest.reduce((l, r): Ast => ({ k: "bin", op: "or", a: l, b: r })));
     }
     return { ...x, args: out };
   };
@@ -181,7 +195,7 @@ function piecewiseBack(a: Ast): Ast {
     if (chain) return chain;
     const args = x.args.slice();
     const last = args.length % 2 ? args.pop() : undefined;
-    const otherwise = last && !(last.k === "sym" && last.name === "undef") ? last : undefined;
+    const otherwise = last && !closed(x) && !(last.k === "sym" && last.name === "undef") ? last : undefined;
     if (args.length === 2 && !otherwise) return { k: "bin", op: "|", a: args[1]!, b: cond(args[0]!) };
     const out: Ast[] = [];
     for (let i = 0; i < args.length; i += 2) out.push(args[i + 1]!, cond(args[i]!));
@@ -305,6 +319,25 @@ function containsI(a: Ast): boolean {
   let found = false;
   mapAst(a, (x) => {
     if (x.k === "sym" && x.name === "i") found = true;
+    return x;
+  });
+  return found;
+}
+
+/** √(−30), (−π)^(1/2) or ln(1−√(2)): Giac leaves them, with no i to see. One of a sine or cosine stays as it is on the handheld too: √(sin(4)). */
+function nonReal(a: Ast): boolean {
+  let found = false;
+  const negative = (x: Ast) => {
+    let plain = true;
+    mapAst(x, (y) => {
+      if (y.k === "call" && y.f !== "√" && y.f !== "ln") plain = false;
+      return y;
+    });
+    return plain && numericValue(x) < -1e-9;
+  };
+  mapAst(a, (x) => {
+    const root = x.k === "bin" && x.op === "^" && x.b.k === "bin" && x.b.op === "/" && x.b.b.k === "num" && Number(x.b.b.v) % 2 === 0;
+    if (x.k === "call" && x.args.length === 1 && (x.f === "√" || x.f === "ln") ? negative(x.args[0]!) : root && negative(x.a)) found = true;
     return x;
   });
   return found;
@@ -444,7 +477,10 @@ function renameWith(input: Ast, nMap: Map<string, string>, cMap: Map<string, str
       // Giac's real root, surd(x,3), is written x^(1/3), as the handheld writes every root;
       // an odd root of a power, surd(x²,3), is x^(2/3) (both the real branch).
       if (a.f === "surd" && a.args.length === 2) {
-        const [r, n] = [a.args[0]!, integer(a.args[1]!)];
+        const [r, n] = [a.args[0]!, integer(mapAst(a.args[1]!, (x) => (x.k === "num" ? num(x.v.replace(/\.0*$/, "")) : x)))];
+        // An odd root's minus comes out, for its decimal to follow (mixed.ts): (−8.·x)^(1/3) is −2.·x^(1/3).
+        const f = n && n % 2 && decimal(r) && !isSum(r) ? factorsOf(r) : null;
+        if (f?.sign.neg) return { k: "neg", a: power(fraction(times(f.top), times(f.below)), Math.sign(n!), Math.abs(n!)) };
         const m = r.k === "bin" && r.op === "^" ? integer(r.b) : null;
         if (n && m !== null && n % 2) return power(r.k === "bin" ? r.a : r, m * Math.sign(n), Math.abs(n));
         if (n) return power(r, Math.sign(n), Math.abs(n));
@@ -581,7 +617,7 @@ function dress(a: Ast, opts: FormatOptions): Ast {
     if (l.k === "list" && l.items.every((x) => Number.isFinite(numericValue(x)))) {
       return { ...l, items: [...l.items].sort((p, q) => numericValue(p) - numericValue(q)) };
     }
-    return l;
+    return l.k === "list" && l.items.length === 2 ? { ...l, items: rootOrder(l.items[0]!, l.items[1]!) } : l;
   }
   if (hint === "desolve") {
     const sols = a.k === "list" ? a.items : [a];
@@ -741,7 +777,10 @@ function sortNumeric(sols: Ast[], v: string): Ast[] {
     const val = s.k === "bin" && s.op === "=" && s.a.k === "sym" && s.a.name === v ? numericValue(s.b) : NaN;
     return { s, val };
   });
-  if (keyed.some((k) => Number.isNaN(k.val))) return sols;
+  if (keyed.some((k) => Number.isNaN(k.val))) {
+    const roots = sols.map((s) => (s.k === "bin" && s.op === "=" && s.a.k === "sym" && s.a.name === v ? s.b : null));
+    return roots.length === 2 && roots.every((r) => r !== null) ? rootOrder(roots[0]!, roots[1]!).map((b): Ast => ({ k: "bin", op: "=", a: sym(v), b })) : sols;
+  }
   return keyed.sort((p, q) => p.val - q.val).map((k) => k.s);
 }
 
@@ -793,7 +832,8 @@ function floats(a: Ast, digits: number, decimal: boolean, inExponent = false): A
     case "bin":
       // A number times units is rounded once, when units.ts shows it (h is 6.62607E−34·…, not noise to drop).
       if (a.op === "*" && a.a.k === "num" && hasUnitSymbols(a.b)) return { ...a, b: f(a.b) };
-      return { ...a, a: f(a.a), b: f(a.b, a.op === "^") };
+      // ℯ^(x/2) and x^(2·n): the numbers beside a letter in an exponent stay too.
+      return { ...a, a: f(a.a, inExponent && letters(a)), b: f(a.b, a.op === "^" || (inExponent && letters(a))) };
     case "neg": {
       const inner = f(a.a, inExponent);
       return inner.k === "num" && inner.v === "0." ? inner : { ...a, a: inner };
@@ -906,7 +946,7 @@ function polar(ast: Ast, opts: FormatOptions): Ast {
   if (items.length !== 2) throw new EngineError("Error: Unable to display the result");
   const tidy = (x: Ast) => floats(canonical(x), opts.digits, opts.decimal === true);
   const [r, theta] = [tidy(items[0]!), tidy(items[1]!)];
-  if (opts.angle === "deg" || opts.angle === "grad") return { k: "bin", op: "∠", a: r, b: theta };
+  if (opts.angle === "deg" || opts.angle === "grad") return { k: "bin", op: "∠", a: r, b: theta, boxed: true };
   if (theta.k === "num" && Number(theta.v) === 0) return r;
   // i goes after a leading number and before π: 2·i·π/3, i·π/3.
   const timesI = (t: Ast): Ast => {

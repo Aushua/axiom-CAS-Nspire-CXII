@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { GIAC_RESERVED } from "./giac-reserved";
-import { bin, mapAst, num, sym, toGiacText, type Ast } from "../math/ast";
+import { bin, isCommand, mapAst, num, sym, toGiacText, type Ast } from "../math/ast";
+import { multipleAngles } from "./trig";
 import { catalogToGiac, inOtherWords, MATRICES, OWN_NUMBERS, pointwise } from "./catalog-functions";
 import { conversionArg } from "./eval-catalog";
+import { eitherOf, NO_PIECE } from "./eval-piecewise";
 import { plainJoins } from "./conditions";
 import { withoutTruth } from "./truth";
 import { EngineError } from "./format";
@@ -104,6 +106,10 @@ export type Ctx = {
   rootPowers?: boolean;
   /** In a function's body, half a turn in the angle unit it's called in (HALF_TURN), for its ° and ∠: x° is x in degrees and x·π/180 in radians, whichever it was defined in (checked on a real CX II CAS). */
   halfTurn?: string;
+  /** The numbers an integral runs between, or both the point of a limit: where a piecewise in it has to be defined. */
+  inside?: { v: string; lo: number; hi: number };
+  /** An antiderivative's variable: a piecewise in it has NO_PIECE where it has no piece (eval-piecewise.ts). */
+  within?: string;
 };
 
 const DEG = 'pi/180';
@@ -772,11 +778,25 @@ export function handheldForms(input: Ast): Ast {
       const [f, x, lo, hi] = a.args as [Ast, Ast, Ast, Ast | undefined];
       return bin("|", { ...a, args: [f, x] }, hi ? bin("≤", bin("≤", lo, x), hi) : bin("≥", x, lo));
     }
+    if (a.k === "mat") return byAngles(a);
     if (a.k === "define") return { ...a, rhs: restricted(a.lhs, a.rhs) };
     if (a.k === "bin" && a.op === ":=" && a.a.k === "call") return { ...a, b: restricted(a.a, a.b) };
     if (a.k === "bin" && a.op === "→" && a.b.k === "call") return { ...a, a: restricted(a.b, a.a) };
     return a;
   });
+}
+
+/** A vector given by its length and angles, [r,∠θ], [r,∠θ,z] and [ρ,∠θ,∠φ], in x, y and z: [5,∠π/3] is [5/2,5·√(3)/2]. */
+function byAngles(a: Extract<Ast, { k: "mat" }>): Ast {
+  const [first, z, ...rest] = a.rows.length === 1 ? a.rows[0]! : [];
+  if (first?.k !== "bin" || first.op !== "∠" || first.boxed || rest.length) return a;
+  const of = (f: string, x: Ast): Ast => ({ k: "call", f, args: [x] });
+  const inner = first.a;
+  const [r, theta, phi] = inner.k === "bin" && inner.op === "∠" && !inner.boxed ? [inner.a, inner.b, first.b] : [first.a, first.b, null];
+  if (phi && z) return a;
+  const flat = phi ? bin("*", r, of("sin", phi)) : r;
+  const last = phi ? bin("*", r, of("cos", phi)) : z;
+  return { ...a, rows: [[bin("*", flat, of("cos", theta)), bin("*", flat, of("sin", theta)), ...(last ? [last] : [])]] };
 }
 
 function restricted(head: Ast, body: Ast): Ast {
@@ -1179,7 +1199,7 @@ const heldName = (f: string) => `H${HELD.indexOf(f)}_`;
 export const unheld = (name: string): string | undefined => HELD[Number(/^H(\d+)_$/.exec(name)?.[1] ?? -1)];
 
 /** ℯ^(2·x) as (ℯ^x)^2. */
-const powerOfE = (x: Ast): Ast =>
+export const powerOfE = (x: Ast): Ast =>
   x.k === "bin" && x.op === "^" && x.a.k === "sym" && x.a.name === "ℯ" && x.b.k === "bin" && x.b.op === "*" && x.b.a.k === "num" && /^\d+$/.test(x.b.a.v) && containsSym(x.b.b)
     ? { ...x, a: { ...x, b: x.b.b }, b: x.b.a }
     : x;
@@ -1261,7 +1281,7 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         const gf = f === "zeros" ? "solve" : "csolve";
         return g("normal", g(gf, `[${(exprs.k === "list" ? exprs.items : [exprs]).map(t).join(",")}]`, `[${target.items.map(t).join(",")}]`));
       }
-      return g(f, ...A);
+      return f === "zeros" ? g("sort", g(f, ...A)) : g(f, ...A);
     }
     case "nSolve": {
       const eq = a0 ?? "";
@@ -1294,7 +1314,7 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       return args.some((x) => x.k === "mat") ? elementwise("(A_,B_)->gcd(A_,B_)", args, A) : g("gcd", ...A);
     case "tExpand":
       // Like terms combined: tExpand(cos(x−y)−cos(x+y)) is 2·sin(x)·sin(y).
-      return g("regroup", g("texpand", ...A));
+      return g("regroup", g("texpand", ...args.map((x) => toGiac(multipleAngles(x), s))));
     case "cFactor":
       // Over i and radicals; other variables' factors are left real: a·(a²+1)·(x−i)·(x+i).
       return g("factor", a0!, "i");
@@ -1314,8 +1334,12 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         if (args[1]) return g("partfrac", a0!, a1!);
         const v = mainVar(e);
         if (!v) return g("expand", a0!);
-        return `ifte(size(factors(denom(normal(${a0}))))<=2,propfrac(${a0},${v}),partfrac(${a0},${v}))`;
+        // With decimals partfrac answers in fractions, so a number in front (6·(x−1)) isn't a second factor there.
+        const low = `denom(normal(${a0}))`;
+        return `ifte(size(factors(${hasDecimal(e) ? `primpart(${low})` : low}))<=2,propfrac(${a0},${v}),partfrac(${a0},${v}))`;
       }
+      // Giac leaves a bracket with a decimal in it the first time: x·(0.5·x+0.5).
+      if (e && hasDecimal(e)) return g("expand", g("expand", a0!));
       return g("expand", a0!);
     }
     case "polyRoots":
@@ -1365,13 +1389,15 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       return g("regroup", g("diff", ...A));
     case "∫":
     case "integral":
-      if (args.length >= 4) return g("integrate", ...A);
-      return g("regroup", g("integrate", ...args.map((x) => toGiac(x, { ...s, rootPowers: true }))));
+      if (args.length >= 4) return g("integrate", between(args[0]!, args[1]!, constantValue(args[2]!), constantValue(args[3]!), s), ...A.slice(1));
+      return g("regroup", g("integrate", ...args.map((x) => toGiac(x, { ...s, rootPowers: true, within: args[1]?.k === "sym" ? args[1].name : undefined }))));
     case "limit":
     case "lim":
-      return g("limit", ...A);
+      return args.length >= 3 ? g("limit", between(args[0]!, args[1]!, constantValue(args[2]!), constantValue(args[2]!), s), ...A.slice(1)) : g("limit", ...A);
     case "Σ":
     case "sumSeq":
+      // Of a piecewise, term by term: Giac's sum looks for its limits where the pieces meet, and stops there.
+      if (args.length === 4 && steps(args) <= 1000 && branches(args[0]!)) return g("sum", `seq(${a0},${a1},${a2},${a3})`);
       // A sum to n is factored, as the handheld shows it: k·(k+1)/2.
       return args.slice(1).some(containsSym) && args[3] && containsSym(args[3]) ? g("factor", g("sum", ...A)) : g("sum", ...A);
     case "Π":
@@ -1424,6 +1450,8 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         return freqSized(A, `(L_->(sort(L_)[floor((size(L_)-1)/2)]+sort(L_)[ceil((size(L_)-1)/2)])/2)(${L})`);
       }
     case "root":
+      // root(16,5) is 2^(4/5), as 16^(1/5) is, where simplify leaves 2^(1/5) four times.
+      if (args.every((x) => x.k === "num" && /^[1-9]\d*$/.test(x.v)) && Number((args[1] as { v?: string } | undefined)?.v) > 2) return `((${a0})^(1/${a1}))`;
       // Giac leaves surd(8,3) as 8^(1/3); the handheld shows 2.
       return g("simplify", g("surd", a0!, a1 ?? "2"));
     // mod(x,0) and remain(x,0) are x; lists and matrices go element by element.
@@ -1533,7 +1561,7 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       // 10·√2·√(3t²−30t+100), where Giac's l2norm leaves √(100·t·t+(100−10t)·(100−10t)+…).
       return args[0] && containsSym(args[0]) && !heavy(a0!) ? g("normal", g("l2norm", a0!)) : g("l2norm", a0!);
     case "nInt":
-      return g("evalf", g("integrate", ...A));
+      return g("evalf", args.length >= 4 ? g("integrate", between(args[0]!, args[1]!, constantValue(args[2]!), constantValue(args[3]!), s), ...A.slice(1)) : g("integrate", ...A));
     // nfMin(f,x,a,b): the bounds as Giac's range.
     case "nfMin":
     case "nfMax":
@@ -1552,14 +1580,15 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       // det(m − x·I), the handheld's sign.
       return g("expand", g("det", `(${a0})-(${a1 ?? "x"})*idn(rowdim(${a0}))`));
     case "nDerivative":
-      return g("evalf", g("subst", g("diff", a0!, varOf(args[1], s)), a1 ?? "x"));
+      // Exact where the place is; k!'s slope only has a decimal.
+      return (/!|\bfactorial\b/.test(a0!) ? (t: string) => g("evalf", t) : (t: string) => t)(g("subst", g("diff", a0!, varOf(args[1], s)), a1 ?? "x"));
     case "index": {
       // The handheld counts from 1, Giac from 0. zeros(…)[k] counts in the
       // handheld's ascending order; a matrix's row stays a one-row matrix.
       const x = args[0];
       // A one-row matrix is a flat vector in Giac: q[1,2] is read from [q].
       const row = args.length === 3 && !!x && (rowMatrix(x, s) || (x.k === "sym" && !!s.lists?.has(RENAME_IN[x.name] ?? x.name)));
-      const base = x?.k === "call" && x.f === "zeros" ? g("sort", a0!) : args.length === 3 && vectorCall(x, s) ? asRow(a0!) : row ? `[${a0}]` : x?.k === "sym" || x?.k === "call" ? a0! : `(${a0})`;
+      const base = args.length === 3 && vectorCall(x, s) ? asRow(a0!) : row ? `[${a0}]` : x?.k === "sym" || x?.k === "call" ? a0! : `(${a0})`;
       const at = `${base}[${A.slice(1).map((k) => `(${k})-1`).join(",")}]`;
       const matrixVar = args[0]?.k === "sym" && s.matrices?.has(RENAME_IN[args[0].name] ?? args[0].name);
       return matrixVar && args.length === 2 ? `[${at}]` : at;
@@ -1831,6 +1860,27 @@ function constantValue(a: Ast): number {
   }
 }
 
+/**
+ * An integrand between two numbers, or a limit's expression near one: a
+ * piecewise with nothing there for some x outside them (3/4·(1−x²),−1≤x≤1
+ * from −1 to 1) is defined where it counts, and undef anywhere in it would
+ * make Giac's whole answer undef.
+ */
+const between = (e: Ast, x: Ast, a: number, b: number, s: Ctx): string =>
+  toGiac(e, x.k === "sym" && Number.isFinite(a) && Number.isFinite(b) ? { ...s, inside: { v: x.name, lo: Math.min(a, b), hi: Math.max(a, b) } } : s);
+
+/** How many terms a sum between two whole numbers has; NaN for any other. */
+const steps = (args: Ast[]): number => {
+  const [from, to] = [constantValue(args[2]!), constantValue(args[3]!)];
+  return Number.isInteger(from) && Number.isInteger(to) && to >= from ? to - from + 1 : NaN;
+};
+/** Whether an expression has a piecewise in it, or a function that may be one. */
+const branches = (e: Ast): boolean => {
+  let found = false;
+  mapAst(e, (x) => (x.k === "call" && (x.f === "piecewise" || x.f === "when" || !isCommand(x.f)) && (found = true), x));
+  return found;
+};
+
 type Piece = { value: Ast; lo?: { at: Ast; n: number; closed: boolean }; hi?: { at: Ast; n: number; closed: boolean } };
 
 /**
@@ -1840,7 +1890,10 @@ type Piece = { value: Ast; lo?: { at: Ast; n: number; closed: boolean }; hi?: { 
  * (∫ over −∞..∞ is undef; solve(g(x)=2,x) is false); with one comparison
  * per piece they can. Only for pieces that are intervals of one variable
  * with number ends that don't overlap; anything else is left as written.
- * format's piecewiseBack shows the chain as intervals again.
+ * format's piecewiseBack shows the chain as intervals again. Pieces that
+ * leave no gap (x²,x<0 and 2x,x≥0) end with the last one again as the
+ * otherwise value, which none of them needs: an undef there makes Giac's ∫,
+ * limit and value at a point undef.
  */
 function orderedPiecewise(args: Ast[], s: Ctx): string | null {
   const REL = ["<", "≤", ">", "≥"];
@@ -1876,15 +1929,22 @@ function orderedPiecewise(args: Ast[], s: Ctx): string | null {
   };
   const pieces: Piece[] = [];
   for (let i = 0; i + 1 < args.length; i += 2) {
-    const p: Piece = { value: args[i]! };
-    if (!interval(args[i + 1]!, p)) return null;
-    pieces.push(p);
+    for (const c of eitherOf(args[i + 1]!)) {
+      const p: Piece = { value: args[i]! };
+      if (!interval(c, p)) return null;
+      pieces.push(p);
+    }
   }
-  if (!v || !pieces.some((p) => p.lo && p.hi)) return null;
-  const otherwise = args.length % 2 ? toGiac(args[args.length - 1]!, s) : "undef";
+  if (!v) return null;
+  const otherwise = args.length % 2 ? toGiac(args[args.length - 1]!, s) : s.within === v ? NO_PIECE : "undef";
   pieces.sort((p, q) => (p.lo?.n ?? -Infinity) - (q.lo?.n ?? -Infinity));
   const X = toGiac(sym(v), s);
   const out: string[] = [];
+  const twoSided = s.within === v || pieces.some((p) => p.lo && p.hi);
+  const within = s.inside?.v === v ? s.inside : undefined;
+  // The otherwise value for a gap: 0 for one that is no part of the integral, or not at the limit's point.
+  const missing = (from: number, to: number): string =>
+    otherwise === "undef" && within && (within.lo === within.hi ? within.hi < from || within.lo > to : from === to || within.hi <= from || within.lo >= to) ? "0" : otherwise;
   let cursor = -Infinity;
   let cursorClosed = true;
   for (const [i, p] of pieces.entries()) {
@@ -1892,17 +1952,25 @@ function orderedPiecewise(args: Ast[], s: Ctx): string | null {
     const hi = p.hi?.n ?? Infinity;
     if (lo > hi || lo < cursor || (lo === cursor && lo !== -Infinity && cursorClosed && p.lo?.closed)) return null;
     // The gap below this piece, if there is one, takes the otherwise value.
-    if (p.lo && (lo > cursor || (!cursorClosed && !p.lo.closed))) out.push(`${X}${p.lo.closed ? "<" : "<="}${toGiac(p.lo.at, s)}`, otherwise);
+    if (p.lo && (lo > cursor || (!cursorClosed && !p.lo.closed))) {
+      if (!twoSided && !within) return null;
+      out.push(`${X}${p.lo.closed ? "<" : "<="}${toGiac(p.lo.at, s)}`, missing(cursor, lo));
+    }
     if (!p.hi) {
       if (i !== pieces.length - 1) return null;
-      out.push(toGiac(p.value, s));
+      const last = toGiac(p.value, s);
+      if (p.lo) out.push(`${X}${p.lo.closed ? ">=" : ">"}${toGiac(p.lo.at, s)}`, last);
+      // x²,x≥0 and then x,x<0, as typed.
+      if (out.length === 4 && p.value === args[0]) return g("piecewise", out[2]!, last, out[0]!, out[1]!, out[1]!);
+      out.push(last);
       return g("piecewise", ...out);
     }
     out.push(`${X}${p.hi.closed ? "<=" : "<"}${toGiac(p.hi.at, s)}`, toGiac(p.value, s));
     cursor = hi;
     cursorClosed = p.hi.closed;
   }
-  out.push(otherwise);
+  if (!twoSided && !within) return null;
+  out.push(missing(cursor, Infinity));
   return g("piecewise", ...out);
 }
 

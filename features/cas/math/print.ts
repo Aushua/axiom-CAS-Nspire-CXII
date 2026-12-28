@@ -93,7 +93,7 @@ export const dotted = (op: string, left: Ast): string => (left.k === "num" ? ` $
 export function print(a: Ast, opts: PrintOptions = {}): string {
   const p = (x: Ast) => print(x, opts);
   // A polar number outside a vector brings its own brackets: (2∠60)+1, not ((2∠60))+1.
-  const bracketed = (x: Ast) => x.k === "bin" && x.op === "∠" && !opts.inMatrix;
+  const bracketed = (x: Ast) => x.k === "bin" && x.op === "∠" && (!opts.inMatrix || !!x.boxed);
   const wrap = (x: Ast, need: boolean) => (need && !bracketed(x) ? `(${p(x)})` : p(x));
   switch (a.k) {
     case "num":

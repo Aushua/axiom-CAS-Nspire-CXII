@@ -36,7 +36,7 @@ const COUNT = "Error: Argument error";
 /** Thrown to stop the entry with its message. */
 export class PartError extends Error {}
 
-const has = (a: Ast, test: (x: Ast) => boolean): boolean => {
+export const has = (a: Ast, test: (x: Ast) => boolean): boolean => {
   let found = false;
   mapAst(a, (x) => {
     if (test(x)) found = true;
@@ -202,7 +202,7 @@ export async function textCalls(a: Ast, run: Run, show: Run, own: Lookup, kind: 
  */
 export async function signsOfZero(a: Ast, run: Run, own: Lookup): Promise<Ast> {
   const theirs = (x: Ast) => x.k === "call" && !isCommand(x.f) && /^\p{L}/u.test(x.f) && x.f !== "index";
-  if (defines(a) || !has(a, (x) => x.k === "call" && (x.f === "sign" || (x.f === "d" && has(x, (y) => y.k === "call" && y.f === "abs")) || theirs(x)))) return a;
+  if (defines(a) || !has(a, (x) => x.k === "call" && (x.f === "sign" || ((x.f === "d" || x.f === "derivative") && has(x, (y) => y.k === "call" && y.f === "abs")) || theirs(x)))) return a;
   // sign(x)|x=0: x is 0 inside.
   const at = a.k === "bin" && a.op === "|" && conditions(a.b).every((c) => c.k === "bin" && c.op === "=" && c.a.k === "sym") ? a : null;
   const given = new Set(at ? namesIn(at.b) : []);
@@ -222,7 +222,7 @@ export async function signsOfZero(a: Ast, run: Run, own: Lookup): Promise<Ast> {
       return r.output.k === "list" ? { k: "list", items: r.output.items.map(one) } : r.output.k === "mat" ? { ...r.output, rows: r.output.rows.map((row) => row.map(one)) } : one(r.output);
     }
     let inner: Ast | null = null;
-    if (at && c.f === "d" && has(c, (y) => y.k === "call" && y.f === "abs")) {
+    if (at && (c.f === "d" || c.f === "derivative") && has(c, (y) => y.k === "call" && y.f === "abs")) {
       const r = await run(print(c));
       inner = r.ok ? r.output : null;
     } else if (theirs(c)) {

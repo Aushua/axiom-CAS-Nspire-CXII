@@ -8,6 +8,9 @@
  * eigVl([[1,0,0][0,−2,0][0,0,2]]) is {1.,−2.,2.} there (checked on a real
  * CX II CAS). The method is the textbook one (balanc, elmhes and hqr, as
  * published in Numerical Recipes and EISPACK), written here from its description.
+ *
+ * And its eigenvectors (eigVc), the columns in the same order, each of length
+ * one and with the sign the same method leaves it (eltran and hqr2).
  */
 
 const RADIX = 2;
@@ -17,8 +20,10 @@ const RADIX = 2;
  * (a row or column with nothing off the diagonal) to the bottom or the left,
  * then scales the rest so row and column norms are close. Returns the rows
  * low…igh still to be worked; the others' eigenvalues are on the diagonal.
+ * And what was done to each: the row it changed places with, or its scale.
  */
-function balance(a: number[][], n: number): { low: number; igh: number } {
+function balance(a: number[][], n: number): { low: number; igh: number; scale: number[] } {
+  const scale = new Array<number>(n + 1).fill(1);
   let k = 1;
   let l = n;
   const exchange = (j: number, m: number) => {
@@ -33,7 +38,8 @@ function balance(a: number[][], n: number): { low: number; igh: number } {
       for (let i = 1; i <= l; i++) if (i !== j && a[j]![i] !== 0) isolated = false;
       if (isolated) {
         exchange(j, l);
-        if (l === 1) return { low: k, igh: l };
+        scale[l] = j;
+        if (l === 1) return { low: k, igh: l, scale };
         l--;
         continue rows;
       }
@@ -47,6 +53,7 @@ function balance(a: number[][], n: number): { low: number; igh: number } {
       for (let i = k; i <= l; i++) if (i !== j && a[i]![j] !== 0) isolated = false;
       if (isolated) {
         exchange(j, k);
+        scale[k] = j;
         k++;
         continue cols;
       }
@@ -79,17 +86,19 @@ function balance(a: number[][], n: number): { low: number; igh: number } {
       }
       if ((c + r) / f < 0.95 * s) {
         g = 1 / f;
+        scale[i]! *= f;
         changed = true;
         for (let j = k; j <= n; j++) a[i]![j]! *= g;
         for (let j = 1; j <= l; j++) a[j]![i]! *= f;
       }
     }
   }
-  return { low: k, igh: l };
+  return { low: k, igh: l, scale };
 }
 
-/** Reduces to upper Hessenberg form by elimination with pivoting. */
-function hessenberg(a: number[][], n: number, low: number, igh: number): void {
+/** Reduces to upper Hessenberg form by elimination with pivoting; returns the row each step pivoted on. */
+function hessenberg(a: number[][], n: number, low: number, igh: number): number[] {
+  const pivots: number[] = [];
   for (let m = low + 1; m < igh; m++) {
     let x = 0;
     let i = m;
@@ -98,6 +107,7 @@ function hessenberg(a: number[][], n: number, low: number, igh: number): void {
         x = a[j]![m - 1]!;
         i = j;
       }
+    pivots[m] = i;
     if (i !== m) {
       for (let j = m - 1; j <= n; j++) [a[i]![j], a[m]![j]] = [a[m]![j]!, a[i]![j]!];
       for (let j = 1; j <= n; j++) [a[j]![i], a[j]![m]] = [a[j]![m]!, a[j]![i]!];
@@ -113,12 +123,32 @@ function hessenberg(a: number[][], n: number, low: number, igh: number): void {
         }
       }
   }
+  return pivots;
+}
+
+/** What `hessenberg` did, as a matrix. */
+function reduction(a: number[][], n: number, low: number, igh: number, pivots: number[]): number[][] {
+  const z = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: n + 1 }, (_, j) => Number(i === j)));
+  for (let m = igh - 1; m > low; m--) {
+    for (let i = m + 1; i <= igh; i++) z[i]![m] = a[i]![m - 1]!;
+    const i = pivots[m]!;
+    if (i === m) continue;
+    for (let j = m; j <= igh; j++) {
+      z[m]![j] = z[i]![j]!;
+      z[i]![j] = 0;
+    }
+    z[i]![m] = 1;
+  }
+  return z;
 }
 
 const sign = (a: number, b: number) => (b >= 0 ? Math.abs(a) : -Math.abs(a));
 
-/** Eigenvalues of an upper Hessenberg matrix by the shifted QR method, at their places 1…n; null if it doesn't settle. */
-function qr(a: number[][], n: number, low: number, igh: number): { re: number; im: number }[] | null {
+/**
+ * Eigenvalues of an upper Hessenberg matrix by the shifted QR method, at their places 1…n; null if it doesn't settle.
+ * With z, a is taken all the way to triangular form and z collects the turns that did it.
+ */
+function qr(a: number[][], n: number, low: number, igh: number, z0?: number[][]): { re: number; im: number }[] | null {
   const wr = new Array<number>(n + 1).fill(0);
   const wi = new Array<number>(n + 1).fill(0);
   let anorm = 0;
@@ -144,7 +174,7 @@ function qr(a: number[][], n: number, low: number, igh: number): { re: number; i
       }
       x = a[nn]![nn]!;
       if (l === nn) {
-        wr[nn] = x + t;
+        a[nn]![nn] = wr[nn] = x + t;
         wi[nn--] = 0;
       } else {
         y = a[nn - 1]![nn - 1]!;
@@ -154,11 +184,25 @@ function qr(a: number[][], n: number, low: number, igh: number): { re: number; i
           q = p * p + w;
           z = Math.sqrt(Math.abs(q));
           x += t;
+          a[nn]![nn] = x;
+          a[nn - 1]![nn - 1] = y + t;
           if (q >= 0) {
             z = p + sign(z, p);
             wr[nn - 1] = wr[nn] = x + z;
             if (z) wr[nn] = x - w / z;
             wi[nn - 1] = wi[nn] = 0;
+            if (z0) {
+              const below = a[nn]![nn - 1]!;
+              const [c, d] = [z / Math.hypot(below, z), below / Math.hypot(below, z)];
+              const turn = (row: number[], i: number, other: number[], j: number) => {
+                const u = row[i]!;
+                row[i] = c * u + d * other[j]!;
+                other[j] = c * other[j]! - d * u;
+              };
+              for (let j = nn - 1; j <= n; j++) turn(a[nn - 1]!, j, a[nn]!, j);
+              for (let i = 1; i <= nn; i++) turn(a[i]!, nn - 1, a[i]!, nn);
+              for (let i = low; i <= igh; i++) turn(z0[i]!, nn - 1, z0[i]!, nn);
+            }
           } else {
             wr[nn - 1] = wr[nn] = x + p;
             wi[nn - 1] = -(wi[nn] = z);
@@ -217,7 +261,7 @@ function qr(a: number[][], n: number, low: number, igh: number): { re: number; i
               z = r / s;
               q /= p;
               r /= p;
-              for (let j = k; j <= nn; j++) {
+              for (let j = k; j <= (z0 ? n : nn); j++) {
                 p = a[k]![j]! + q * a[k + 1]![j]!;
                 if (k !== nn - 1) {
                   p += r * a[k + 2]![j]!;
@@ -227,15 +271,16 @@ function qr(a: number[][], n: number, low: number, igh: number): { re: number; i
                 a[k]![j]! -= p * x;
               }
               const mmin = nn < k + 3 ? nn : k + 3;
-              for (let i = l; i <= mmin; i++) {
-                p = x * a[i]![k]! + y * a[i]![k + 1]!;
-                if (k !== nn - 1) {
-                  p += z * a[i]![k + 2]!;
-                  a[i]![k + 2]! -= p * r;
+              for (const [at, from, to] of z0 ? ([[a, 1, mmin], [z0, low, igh]] as const) : ([[a, l, mmin]] as const))
+                for (let i = from; i <= to; i++) {
+                  p = x * at[i]![k]! + y * at[i]![k + 1]!;
+                  if (k !== nn - 1) {
+                    p += z * at[i]![k + 2]!;
+                    at[i]![k + 2]! -= p * r;
+                  }
+                  at[i]![k + 1]! -= p * q;
+                  at[i]![k]! -= p;
                 }
-                a[i]![k + 1]! -= p * q;
-                a[i]![k]! -= p;
-              }
             }
           }
         }
@@ -254,4 +299,40 @@ export function eigenvalues(m: number[][]): { re: number; im: number }[] | null 
   const { low, igh } = balance(a, n);
   hessenberg(a, n, low, igh);
   return qr(a, n, low, igh);
+}
+
+/** A square matrix's eigenvectors as the handheld gives them, the columns in `eigenvalues`' order; null where they aren't all real. */
+export function eigenvectors(m: number[][]): number[][] | null {
+  const n = m.length;
+  if (!n || m.some((row) => row.length !== n || row.some((v) => !Number.isFinite(v)))) return null;
+  const a = [new Array<number>(n + 1).fill(0), ...m.map((row) => [0, ...row])];
+  const { low, igh, scale } = balance(a, n);
+  const z = reduction(a, n, low, igh, hessenberg(a, n, low, igh));
+  const values = qr(a, n, low, igh, z);
+  if (!values || values.some((v) => v.im !== 0)) return null;
+  let norm = 0;
+  for (let i = 1; i <= n; i++) for (let j = Math.max(i - 1, 1); j <= n; j++) norm += Math.abs(a[i]![j]!);
+  // The triangular matrix's own eigenvectors, a column at a time from its diagonal up.
+  for (let en = n; en >= 1; en--) {
+    a[en]![en] = 1;
+    for (let i = en - 1; i >= 1; i--) {
+      let sum = 0;
+      for (let j = i + 1; j <= en; j++) sum += a[i]![j]! * a[j]![en]!;
+      let w = values[i - 1]!.re - values[en - 1]!.re;
+      if (w === 0) for (w = norm; norm + w > norm; ) w *= 0.01;
+      a[i]![en] = -sum / w;
+    }
+  }
+  for (let i = 1; i <= n; i++) if (i < low || i > igh) for (let j = i; j <= n; j++) z[i]![j] = a[i]![j]!;
+  for (let j = n; j >= low; j--)
+    for (let i = low; i <= igh; i++) {
+      let sum = 0;
+      for (let k = low; k <= Math.min(j, igh); k++) sum += z[i]![k]! * a[k]![j]!;
+      z[i]![j] = sum;
+    }
+  // The balancing undone: the scales, then the exchanges, last one first.
+  for (let i = low; i <= igh; i++) for (let j = 1; j <= n; j++) z[i]![j]! *= scale[i]!;
+  for (const i of [...Array.from({ length: low - 1 }, (_, k) => low - 1 - k), ...Array.from({ length: n - igh }, (_, k) => igh + 1 + k)]) [z[i], z[scale[i]!]] = [z[scale[i]!]!, z[i]!];
+  const lengths = Array.from({ length: n }, (_, j) => Math.hypot(...z.slice(1).map((row) => row[j + 1]!)));
+  return z.slice(1).map((row) => row.slice(1).map((v, j) => v / lengths[j]!));
 }

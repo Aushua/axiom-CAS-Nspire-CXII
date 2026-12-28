@@ -18,6 +18,19 @@ describe("parse and print", () => {
     expect(print(parse("2x+3"))).toBe("2*x+3");
     expect(print(parse("x^2-5x+6"))).toBe("x^2-5*x+6");
   });
+  it("takes all that's after ∠ as the angle, and [r,∠θ] as one entry of a vector", () => {
+    // Checked on a real CX II CAS: (2∠π/2+π/3) is −√(3)+i, and (2∠1)+1 has its 1 outside.
+    expect(parse("(2∠π/2+x)")).toMatchObject({ op: "∠", b: { op: "+" }, boxed: true });
+    expect(parse("(2∠1)+1")).toMatchObject({ op: "+", a: { op: "∠" } });
+    expect(print(parse("[√(5),∠π/2-tan⁻¹(1/2)]"))).toBe("[√(5)∠π/2-tan⁻¹(1/2)]");
+    expect(parse("[2,∠x,∠y]")).toEqual(parse("[2∠x∠y]"));
+    for (const s of ["[2∠x+1,3]", "[(1∠2),3]", "(2∠x+1)+1"]) {
+      expect(print(parse(s))).toBe(s);
+      expect(print(parse(rowToLinear(astToRow(parse(s)))))).toBe(s);
+    }
+    expect(() => parse("[1,2,∠x]")).toThrow(ParseError);
+    expect(() => parse("{1,∠x}")).toThrow(ParseError);
+  });
   it("brackets a negative exponent", () => expect(print(parse("2^-1"))).toBe("2^(-1)"));
   it.each(["(1.5)ʳ", "(95.493)ᵍ", "1ʳ", "-3ʳ", "xʳ", "(√(2))ʳ", "(π/4)ʳ", "85.9437°"])("writes %s with the handheld's brackets", (s) => {
     expect(print(parse(s))).toBe(s);

@@ -76,7 +76,7 @@ function test(a: Ast, t: (a: Ast) => string): string {
 /** Those whose answer is a count, or what it was given as it was: a decimal going in doesn't make it one. */
 export const OWN_NUMBERS = new Set(["invBinom", "invBinomN", "ifFn", "freqTable▶list", "frequency", "randBin", "randPoly", "getType", "count", "dim"]);
 /** Those that want a list or a number whole, so a function of theirs is worked out when it's called. */
-export const WHOLE = /(?:approxRational|colAugment|constructMat|freqTable▶list|frequency|getType|ifFn|interpolate|invBinomN?|P▶R[xy]|R▶P[rθ]|rand(?:Bin|Poly))\(|(?<!\d)\.[-+*/^]/;
+export const WHOLE = /(?:approxRational|colAugment|constructMat|domain|freqTable▶list|frequency|getDenom|getNum|getType|ifFn|interpolate|invBinomN?|P▶R[xy]|R▶P[rθ]|rand(?:Bin|Poly)|c?[zZ]eros|c?[pP]olyRoots)\(|(?<!\d)\.[-+*/^]/;
 /** Those that answer a matrix whatever they're given. */
 export const MATRICES = new Set(["constructMat", "colAugment"]);
 
@@ -100,10 +100,6 @@ export function catalogToGiac(f: string, args: Ast[], s: Ctx, toGiac: (a: Ast, s
       return quotient(args, t, false);
     case "centralDiff":
       return quotient(args, t, true);
-    case "csch⁻¹":
-      return each("T_->asinh(1/T_)", t(a0));
-    case "sech⁻¹":
-      return each("T_->acosh(1/T_)", t(a0));
     case "coth⁻¹":
       return each("T_->ln((T_+1)/(T_-1))/2", t(a0));
     case "sinh":
@@ -243,10 +239,14 @@ const rowsOf = (v: string) => `((V_)->${rows("V_")})(${v})`;
 
 /**
  * The Catalog's functions that are another's in other words, as that one:
- * seqn is a seqGen whose n counts from 1, and system the equations joined by and.
+ * seqn is a seqGen whose n counts from 1, system the equations joined by and,
+ * csch⁻¹(x) is sinh⁻¹(1/x), and derivative( typed in letters is the template's d.
  */
+const SAME: Record<string, string> = { derivative: "d", integral: "∫", sumSeq: "Σ", prodSeq: "Π" };
 export function inOtherWords(a: Ast): Ast {
   if (a.k !== "call") return a;
+  if (SAME[a.f]) return inOtherWords({ ...a, f: SAME[a.f]! });
+  if ((a.f === "csch⁻¹" || a.f === "sech⁻¹") && a.args.length === 1) return { k: "call", f: a.f === "csch⁻¹" ? "sinh⁻¹" : "cosh⁻¹", args: [bin("/", num(1), a.args[0]!)] };
   if (a.f === "seqn" && a.args.length > 1) {
     const [e, first, last, most] = a.args[1]!.k === "list" ? a.args : [a.args[0]!, { k: "list", items: [] } as Ast, a.args[1]!, a.args[2]];
     if (!e || !first || !last) return a;

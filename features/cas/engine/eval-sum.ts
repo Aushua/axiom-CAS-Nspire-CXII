@@ -170,6 +170,10 @@ async function wholePart(ps: Part[], work: Work): Promise<Part[]> {
         }
       }
     }
+    // a+(b+c)/2 stays: the bracket is the only term without the main variable, so has nothing to add to.
+    const v = mainVar(total(ps));
+    const [without, more] = [ps.filter((p) => v !== undefined && !has(total([p]), v)), ps.filter((p) => v !== undefined && has(total([p]), v))];
+    if (without.length === 1 && names(total(without)).size && more.length && !more.some((p) => p.top.some(bracket))) return [...(await collected(more, work)), without[0]!];
     // Multiplied out: the letters' terms together, and the functions', each only with something to add to.
     const numbers = ps.filter((_, i) => kinds[i] === "number");
     const letters = ps.filter((_, i) => kinds[i] === "letters");

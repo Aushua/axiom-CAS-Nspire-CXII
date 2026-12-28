@@ -28,7 +28,8 @@ export type Ast =
   | { k: "str"; v: string }
   /** held: left as it is by the engine, a letter in it having no value yet (eval-held.ts). */
   | { k: "call"; f: string; args: Ast[]; held?: boolean }
-  | { k: "bin"; op: BinOp; a: Ast; b: Ast; implicit?: boolean }
+  /** boxed: (1∠2), a complex number in brackets of its own, where [1∠2] is a vector. */
+  | { k: "bin"; op: BinOp; a: Ast; b: Ast; implicit?: boolean; boxed?: boolean }
   | { k: "neg"; a: Ast }
   | { k: "not"; a: Ast }
   | { k: "post"; op: string; a: Ast }
@@ -433,7 +434,7 @@ const BIN_PREC: Record<string, number> = {
   ">": 6,
   "≤": 6,
   "≥": 6,
-  // (4∠π/3): the angle takes the whole product or quotient after it.
+  // (4∠π/3+1): the angle is all that's after it, a sum too (checked on a real CX II CAS).
   "∠": 6.5,
   "+": 7,
   "-": 7,
@@ -565,7 +566,7 @@ class Parser {
         // whose right side takes a "|": f(t):=ℯ^(−kt)|k=ln(3).
         // & sits half a step below ^, so its right side still takes a power ("a"&"b"^2), and
         // the words between | and or are closer still.
-        const right = t.v === "^" || t.v === ".^" || t.v === ":=" ? this.expr(prec) : this.expr(t.v === "&" ? prec + 0.25 : prec >= 2 && prec < 3 ? prec + 0.1 : prec + 1);
+        const right = t.v === "^" || t.v === ".^" || t.v === ":=" ? this.expr(prec) : this.expr(t.v === "&" ? prec + 0.25 : t.v === "∠" ? prec + 0.5 : prec >= 2 && prec < 3 ? prec + 0.1 : prec + 1);
         left = { k: "bin", op: t.v as BinOp, a: left, b: right };
         continue;
       }
@@ -653,7 +654,13 @@ class Parser {
     args.push(arg());
     while (this.isOp(",")) {
       this.next();
-      args.push(arg());
+      // [5,∠π/3]: a vector's angle goes with the length before it.
+      if (close === "]" && this.isOp("∠")) {
+        const length = args.pop()!;
+        if (args.length) throw new ParseError("only a vector's first entry has an angle");
+        this.next();
+        args.push(bin("∠", length, this.expr(7)));
+      } else args.push(arg());
     }
     this.eat(this.isOp(or) ? or : close);
     return args;
@@ -690,7 +697,7 @@ class Parser {
         this.next();
         const e = this.expr(0);
         this.eat(")");
-        return e;
+        return e.k === "bin" && e.op === "∠" ? { ...e, boxed: true } : e;
       }
       if (t.v === "{") {
         this.next();

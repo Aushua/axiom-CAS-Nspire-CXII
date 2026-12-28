@@ -11,7 +11,7 @@ import { mapAst, num, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import { canonical, orderSum } from "./canonical";
 import { spreadOut } from "./mixed";
-import { content, factorsOf, isSum, over, sum, terms, times, whole, type Term } from "./roots";
+import { content, factorsOf, isSum, over, powers, sum, terms, times, whole, type Term } from "./roots";
 
 const bin = (op: "+" | "-" | "*" | "/" | "^", a: Ast, b: Ast): Ast => ({ k: "bin", op, a, b });
 const call = (f: string, a: Ast): Ast => ({ k: "call", f, args: [a] });
@@ -98,6 +98,90 @@ function sameSum(k: string, _double: string, made: Map<string, Ast>, u: Ast): bo
 
 const gcd = (m: bigint, n: bigint): bigint => (n ? gcd(n, m % n) : m);
 
+/** n/d·sin(u)^s·cos(u)^c, or n/d·x with x set. */
+type Wave = { n: bigint; d: bigint; s: number; c: number; x?: boolean };
+/** ∫sin(u)^m·cos(u)^n du by the reduction the handheld follows, a power of the sine at a time and then of the cosine. */
+function waves(m: number, n: number): Wave[] {
+  const one = (k: number, d: number, s: number, c: number): Wave => ({ n: BigInt(k), d: BigInt(d), s, c });
+  const less = (k: number, d: number, rest: Wave[]) => rest.map((w) => ({ ...w, n: w.n * BigInt(k), d: w.d * BigInt(d) }));
+  if (m === 1) return [one(-1, n + 1, 0, n + 1)];
+  if (n === 1) return [one(1, m + 1, m + 1, 0)];
+  if (m > 1) return [one(-1, m + n, m - 1, n + 1), ...less(m - 1, m + n, waves(m - 2, n))];
+  return n ? [one(1, n, 1, n - 1), ...less(n - 1, n, waves(0, n - 2))] : [{ ...one(1, 1, 0, 0), x: true }];
+}
+
+/**
+ * k·sin(u)^m·cos(u)^n: ∫(sin(x)^3,x) is (−sin(x)²/3−2/3)·cos(x), ∫(cos(x)^3,x)
+ * is sin(x)·cos(x)²/3+2·sin(x)/3 and ∫(sin(x)·cos(x),x) is −cos(x)²/2. Terms
+ * with the same power of the cosine share it; three or more with a sine in
+ * each, and any with a number outside, are one product over one denominator.
+ */
+function wavePowers(f: Ast, v: string): Ast | null {
+  const { top, below, sign } = factorsOf(f);
+  const ps = powers(top.filter((x) => has(x, v)));
+  const of = (name: string) => [...ps.values()].filter((p) => p.of.k === "call" && p.of.f === name);
+  const [sines, cosines] = [of("sin"), of("cos")];
+  const [m, n] = [sines[0]?.n ?? 0, cosines[0]?.n ?? 0];
+  if (below.some((x) => has(x, v)) || sines.length > 1 || cosines.length > 1 || sines.length + cosines.length !== ps.size || m > 20 || n > 20) return null;
+  const angles = [...sines, ...cosines].map((p) => (p.of as Extract<Ast, { k: "call" }>).args[0]!);
+  const u = angles[0];
+  if (!u || angles.some((a) => print(a) !== print(u)) || m + n < 2 || (m + n === 2 && m !== 1)) return null;
+  const by = slope(u, v);
+  if (!by) return null;
+
+  const side = (xs: Ast[]) => ({ n: xs.reduce((k, x) => k * (whole(x) ?? 1n), 1n), rest: xs.filter((x) => whole(x) === null) });
+  const [m1, k1, k2] = [factorsOf(by), side(top.filter((x) => !has(x, v))), side(below)];
+  const [up, down] = [side(m1.below), side(m1.top)];
+  const outside = k1.n !== 1n || k2.n !== 1n || k1.rest.length + k2.rest.length > 0 || sign.neg;
+  const [S, C, X]: [Ast, Ast, Ast] = [call("sin", u), call("cos", u), { k: "sym", name: v }];
+  const raise = (a: Ast, p: number): Ast[] => (p === 0 ? [] : p === 1 ? [a] : [bin("^", a, num(String(p)))]);
+  const size = (k: bigint) => (k < 0n ? -k : k);
+
+  // Each term with the slope and the number outside worked in, in lowest terms; the x of ∫1 has no slope under it.
+  const all = waves(m, n).map((w): Wave => {
+    const [a, b] = [w.n * k1.n * (w.x ? 1n : up.n) * (sign.neg ? -1n : 1n) * (m1.sign.neg && !w.x ? -1n : 1n), w.d * k2.n * (w.x ? 1n : down.n)];
+    const g = gcd(size(a), b);
+    return { ...w, n: a / g, d: b / g };
+  });
+  const letters = { top: [...k1.rest, ...up.rest], below: [...k2.rest, ...down.rest] };
+  // A slope of letters under the sines and not under the x: only as separate terms.
+  if (outside && up.rest.length + down.rest.length && all.some((w) => w.x)) return null;
+  const term = (w: Wave, fs: Ast[], own = false): Term => {
+    const [t, b] = own || w.x ? [[], []] : [letters.top, letters.below];
+    const n = size(w.n);
+    return { neg: w.n < 0n, t: over(times([...(n === 1n && t.length + fs.length ? [] : [num(String(n))]), ...t, ...fs]), times([...(w.d === 1n ? [] : [num(String(w.d))]), ...b])) };
+  };
+  /** The terms over one denominator, what they share outside: −sin(x)·(3·cos(x)⁴−cos(x)²−2)/15. */
+  const product = (ws: Wave[], common: number, own = false): Term => {
+    const d = ws.reduce((k, w) => (k * w.d) / gcd(k, w.d), 1n);
+    const ns = ws.map((w) => (w.n * d) / w.d);
+    const g = ns.reduce((k, x) => gcd(k, size(x)), 0n);
+    const neg = ns[0]! < 0n;
+    const cosine = Math.min(...ws.map((w) => (w.x ? 0 : w.c)));
+    const inner = (s: number, c: number) =>
+      sum(grouped(ws.map((w, i) => ({ ...w, n: (neg ? -ns[i]! : ns[i]!) / g, d: 1n, s: w.s - s, c: w.c - c })), true));
+    return { ...term({ n: neg ? -g : g, d, s: 0, c: 0 }, [...raise(S, common), inner(common, cosine), ...raise(C, cosine)], own) };
+  };
+  /** Terms side by side, those with the same power of the cosine sharing it; own: inside a product, which has the letters outside. */
+  const grouped = (ws: Wave[], own = false): Term[] => {
+    const out: Term[] = [];
+    for (const w of ws) {
+      const mine = w.x ? [w] : ws.filter((x) => !x.x && x.c === w.c);
+      if (mine[0] !== w) continue;
+      const common = Math.min(...mine.map((x) => x.s));
+      if (mine.length === 1 || !w.c) out.push(...mine.map((x) => term(x, x.x ? [X] : [...raise(S, x.s), ...raise(C, x.c)], own)));
+      else if (common && (mine.length > 2 || own)) out.push(product(mine, common, own));
+      else out.push({ neg: false, t: times([sum(mine.map((x) => term(x, raise(S, x.s), own))), ...raise(C, w.c)]) });
+    }
+    return out;
+  };
+  const shared = Math.min(...all.map((w) => (w.x ? 0 : w.s)));
+  if (all.length > 1 && (outside || (all.length > 2 && shared))) return sum([product(all, shared)]);
+  const ts = grouped(all);
+  // 5·x/16 leads what's taken from it.
+  return sum(ts.length === 2 && ts[0]!.neg && !ts[1]!.neg ? [ts[1]!, ts[0]!] : ts);
+}
+
 /** a·ln(|p|)−b·ln(|q|) as one logarithm. */
 function oneLog(out: Ast, f: Ast): Ast {
   type Log = { n: bigint; d: bigint; of: Ast };
@@ -141,6 +225,8 @@ function oneLog(out: Ast, f: Ast): Ast {
 export function integralWritten(f: Ast, v: string, out: Ast): Ast {
   const table = reciprocal(canonical(f), v);
   if (table) return canonical(table);
+  const waved = wavePowers(canonical(f), v);
+  if (waved) return waved;
   const now = oneLog(halfAngles(rootLogs(out, v), f), f);
   return print(now) === print(out) ? out : canonical(now);
 }

@@ -126,7 +126,31 @@ describe.skipIf(!on)("On the engine", () => {
     ["getNum(1/x+1/y)", "x+y"],
     ["getDenom(1/x+1/y)", "x*y"],
     ["getDenom((x+1)/(3*x+6)^2)", "9*(x+2)^2"],
+    ["getDenom(1/(x^2-2*x+1.5))", "x^2-2*x+1.5"],
+    ["getNum((x^2-2*x+1.5)/x)", "x^2-2*x+1.5"],
+    // A sum of fractions times numbers and other letters: each term has them.
+    ["(1/(x+h)-1/x)/h", "1/(h*(x+h))-1/(h*x)"],
+    ["(1/(a+h)-1/a)/h", "1/((a+h)*h)-1/(a*h)"],
+    ["(1/√(x+h)-1/√(x))/h", "1/(h*√(x+h))-1/(h*√(x))"],
+    ["3*(1/(x+1)+1/(x+2))", "3/(x+2)+3/(x+1)"],
+    ["-2*(1/(x+1)-1/(x-1))", "2/(x-1)-2/(x+1)"],
+    ["(1/(x+1)+x)/2", "1/(2*(x+1))+x/2"],
+    ["(1/(2+h)-1/2)/h", "-1/(2*(h+2))"],
+    ["(1/(x+1)+1/x)/x", "(2*x+1)/(x^2*(x+1))"],
+    ["(1/x+1/y)/z", "(x+y)/(x*y*z)"],
+    ["(1/x-1/a)/(x-a)", "-1/(a*x)"],
+    ["limit((1/(x+h)-1/x)/h,h,0)", "-1/x^2"],
+    ["limit((1/(x+h)^2-1/x^2)/h,h,0)", "-2/x^3"],
+    ["limit((1-cos(x))/x^2,x,3)", "-(cos(3)-1)/9"],
+    ["expand((4*x^2+0.5*x-1)/(2*x-6))", "18.25/(x-3)+2*x+6.25"],
+    ["expand((6*x+0.5)/(3*x-3))", "2.16667/(x-1)+2"],
+    ["expand((-4*x-1.5)/(-3*x+6))", "3.16667/(x-2)+4/3"],
   ])("%s is %s", async (entry, want) => expect(await answer(entry)).toBe(want));
+
+  it("A function of getDenom is given its number before the fraction is worked out", async () => {
+    await answer("Define g(x)=getDenom((4*x^2-2*x+6)/(4*x^2-1.5))");
+    expect(await answer("g(2)")).toBe("1");
+  });
 
   it("A quotient is worth the same as it was typed", async () => {
     let seed = 23;
@@ -135,7 +159,10 @@ describe.skipIf(!on)("On the engine", () => {
     const number = async (g: string) => Number(await giac(`evalf(subst(${g},[x,a],[1.37,0.63]))`));
     const inGiac = (s: string) => toGiac(parse(s), { angle: "rad", mode: "auto" } as never);
     for (let i = 0; i < 200; i++) {
-      const typed = Array.from({ length: 2 + next(3) }, factor).reduce((s, f) => `${s}${next(2) ? "*" : "/"}${f}`);
+      const typed =
+        i % 4 === 3
+          ? `${next(2) ? "-" : ""}(${factor()}/${factor()}${next(2) ? "+" : "-"}${factor()}/${factor()})${next(2) ? "*" : "/"}${["a", "3", "x", "2*a", "a^2", "√(2)"][next(6)]!.replace("2*a", "(2*a)")}`
+          : Array.from({ length: 2 + next(3) }, factor).reduce((s, f) => `${s}${next(2) ? "*" : "/"}${f}`);
       const out = await answer(typed);
       const [p, q] = [await number(inGiac(typed)), await number(inGiac(out))];
       if (Number.isFinite(p)) expect(Math.abs(p - q), `${typed} was ${out}`).toBeLessThan(1e-7 * (1 + Math.abs(p)));

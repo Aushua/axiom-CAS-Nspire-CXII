@@ -63,7 +63,7 @@ export function astToRow(a: Ast): Row {
       return [group("{", joined(a.items.map(r)))];
     case "mat":
       // A vector's r∠θ (or ρ∠θ∠φ) entries are written without brackets: [√2∠π/4 1].
-      return [{ t: "matrix", cells: a.rows.map((row) => row.map((x) => (x.k === "bin" && x.op === "∠" ? angleRow(x) : r(x)))) }];
+      return [{ t: "matrix", cells: a.rows.map((row) => row.map((x) => (x.k === "bin" && x.op === "∠" && !x.boxed ? angleRow(x) : r(x)))) }];
     case "neg":
       // −(a·b) and −a/b need no brackets; −(a+b) does.
       return [...chars("-"), ...wrapped(a.a, precOf(a.a) < 8 || a.a.k === "neg")];

@@ -102,6 +102,19 @@ describe.skipIf(!on)("On the engine, as the handheld answers", () => {
     ["Define f(x)=Func:Local s:solve(z^2=x,z)→s:Return z|s and z>0:EndFunc ; f(4)", "2"],
     ["Define f(x)=x^2|x≥0 ; f(2)", "4"],
     ["Define g(x)=log(x)▶ln", "Error: Syntax"],
+    ["Define g(x)=domain(1/(x^2-4),x) ; g(k)", "k≠-2 and k≠2"],
+    ["Define g(x)=domain(1/x,x) ; g(2)", "Error: Expected a variable name"],
+    // What the domain is found with isn't kept: k is any number after it, and so is x.
+    ["Define g(x)=domain(tan(x),x) ; g(k) ; solve(k^2=4,k)", "k=-2 or k=2"],
+    ["Define g(x)=domain(tan(x),x) ; Define h(x)=zeros(x^2-4,x) ; h(k)", "{-2,2}"],
+    // A function's roots are in order, whatever it's given and wherever it's called.
+    ["Define h(b)=zeros(x^2-b,x) ; h(4)[1]", "-2"],
+    ["Define h(b)=zeros(x^2-b,x) ; seq(h(k)[1],k,1,4)", "{-1,-√(2),-√(3),-2}"],
+    ["Define h(b)=zeros(x^2-b,x) ; solve(h(k)[1]=-3,k)", "k=9"],
+    ["Define h(b)=zeros(x^2-b,x) ; Define p(b)=h(b)[1] ; p(4)", "-2"],
+    ["Define h(b)=polyRoots(x^2-b,x) ; seq(h(k)[1],k,1,4)", "{-1,-√(2),-√(3),-2}"],
+    ["Define h(x)=zeros(3*x^3-4*x^2+6*x+5,x) ; h(2)", "{-0.549304}"],
+    ["cZeros(x^2-b,x)", "{-√(b),√(b)}"],
   ])("a function of a condition: %s is %s", async (lines, want) => expect(await answer(lines)).toBe(want));
 
   it.each([

@@ -9,11 +9,11 @@
  * multiplied, divided or raised: (0.5·x+1)/2 is 0.25·(x+2.) and (2·x+0.5)^2 is
  * 4·(x+0.25)^2; on its own it stays 0.5·x+1.
  */
-import { num, type Ast } from "../math/ast";
+import { mapAst, num, sym, type Ast } from "../math/ast";
 import { print } from "../math/print";
-import { canonical, orderSum } from "./canonical";
+import { canonical, mainVar, orderSum } from "./canonical";
 import { numericValue, shownDecimal, unrounded } from "./format";
-import { decimal, factorsOf, isSum, letters, over, powers, raised, sum, terms, times, transcendental, whole, type Term } from "./roots";
+import { content, decimal, factorsOf, isSum, letters, over, powers, raised, sum, terms, times, transcendental, whole, wholeDecimal, type Term } from "./roots";
 
 /** What multiplies the letters of a term: a fraction, times numbers such as π and √(2), or all of it as one decimal. */
 type Coef = { n: bigint; d: bigint; top: Ast[]; below: Ast[]; x: number | null };
@@ -90,15 +90,20 @@ function parted(a: Ast): Part {
   return { c, rest, below: low };
 }
 
-/** 0.5·x+1 as 0.5 and x+2., and 2·x+4 as 2 and x+2 where a decimal is beside it: the first coefficient, or what whole numbers share. */
+/** Set while comDenom's answer is written: its brackets start with 1 all the same, 6·(…)/(x^2−2.16667·x+0.333333). */
+let monic = false;
+
+/** 0.5·x+1 as 0.5 and x+2., and 2·x+4 as 2 and x+2 where a decimal is beside it: the first coefficient, or what whole numbers share. A whole decimal beside a whole number shares too: 2.·x+4 is 2 and x+2, and 2.·x+3 has nothing to give. */
 function firstOut(s: Ast): { c: Coef; of: Ast } | null {
   const parts = terms(orderSum(canonical(s), false, false)).map(({ neg, t }) => parted(neg ? { k: "neg", a: t } : t));
   let lead = parts[0]!.c;
-  if (parts.every((p) => p.c.x === null)) {
-    if (!parts.every((p) => isExactRatio(p.c))) return null;
-    const n = parts.reduce((g, p) => gcd(g, p.c.n), 0n);
-    const d = parts.reduce((m, p) => (m * p.c.d) / gcd(m, p.c.d), 1n);
-    lead = ratio(lead.n < 0n ? -n : n, d);
+  const wholes = parts.map(({ c }) => (c.x === null ? (isExactRatio(c) ? c : null) : wholeDecimal(c.x) ? ratio(BigInt(Math.round(c.x)), 1n) : null));
+  const shared = (!monic || parts.every((p) => p.c.x === null)) && parts.some((p) => p.c.x === null) && wholes.every((c) => c !== null);
+  if (parts.every((p) => p.c.x === null) && !shared) return null;
+  if (shared) {
+    const n = wholes.reduce((g, c) => gcd(g, c.n), 0n);
+    const d = wholes.reduce((m, c) => (m * c.d) / gcd(m, c.d), 1n);
+    lead = ratio(valueOf(lead) < 0 ? -n : n, d);
   }
   if (isOne(lead) || valueOf(lead) === 0) return null;
   const by = inverse(lead);
@@ -135,6 +140,8 @@ function product(a: Ast): Ast {
     rest = rest.filter((y) => y !== x);
     below = below.filter((_, i) => i !== at);
   }
+  // (2.·x+2)·(x+1) is 2·(x+1)^2.
+  if (rest.filter(isSum).length > 1) rest = [...powers(rest).values()].flatMap((x) => raised(x.of, x.n));
   return written({ c, rest, below });
 }
 
@@ -148,11 +155,15 @@ function total(a: Ast): Ast {
     g.cs.push(p.c);
     groups.set(key, g);
   };
+  // a+0.5·(b+c) stays: nothing else is without the main variable (eval-sum.ts).
+  const v = mainVar(a);
+  const without = terms(a).filter(({ t }) => v === undefined || !names(t).has(v));
+  const held = without.length === 1 && terms(a).length > 1 && terms(a).every(({ t }) => t === without[0]!.t || !parted(t).rest.some(isSum)) ? without[0]!.t : null;
   const walk = (x: Ast, by: Coef): void => {
     for (const { neg, t } of terms(x)) {
       const p = parted(t);
       const c = multiply(by.x !== null && isUnit(by.x) ? ratio(by.x < 0 ? -1n : 1n, 1n) : by, neg ? { ...p.c, ...(p.c.x === null ? { n: -p.c.n } : { x: -p.c.x }) } : p.c);
-      if (p.rest.length === 1 && !p.below.length && isSum(p.rest[0]!)) walk(p.rest[0]!, c);
+      if (t !== held && p.rest.length === 1 && !p.below.length && isSum(p.rest[0]!)) walk(p.rest[0]!, c);
       else add({ ...p, c });
     }
   };
@@ -182,6 +193,12 @@ function total(a: Ast): Ast {
   }
   return kept.length ? sum(kept.map(asTerm)) : num(faded ? "0." : "0");
 }
+
+const names = (a: Ast): Set<string> => {
+  const out = new Set<string>();
+  mapAst(a, (x) => (x.k === "sym" && out.add(x.name), x));
+  return out;
+};
 
 const RELATION = new Set(["=", "≠", "<", ">", "≤", "≥", "and", "or", "xor", "|"]);
 
@@ -222,6 +239,65 @@ export function mixed(a: Ast): Ast {
       return a;
   }
 }
+/** The same for comDenom's answer. */
+export function mixedMonic(a: Ast): Ast {
+  monic = true;
+  try {
+    return mixed(a);
+  } finally {
+    monic = false;
+  }
+}
+/**
+ * expand's partial fractions of a fraction with a decimal in it, which come back exact: 0.5/(x·(x+1)) is
+ * 0.5/x−0.5/(x+1). A bracket from one typed with a decimal starts with x, 0.1/(x+0.5)−0.2/(2·x−9) of
+ * 3/((−3·x−1.5)·(2·x−9)), as checked on a real CX II CAS.
+ */
+export function decimalFractions(a: Ast, typed: Ast): Ast {
+  if (decimal(a) || !decimal(typed)) return a;
+  const given: Ast[] = [];
+  // 2·x+3. is a whole number's still.
+  const part = (x: Ast) => terms(x).some(({ t }) => factorsOf(t).top.some((y) => decimal(y) && !letters(y) && !wholeDecimal(value(y))));
+  mapAst(typed, (x) => (isSum(x) && part(x) && names(x).size === 1 && given.push(x), x));
+  const at = (x: Ast, v: string, n: number) => value(mapAst(x, (y) => (y.k === "sym" && y.name === v ? num(String(n)) : y)));
+  const bracket = (x: Ast): { of: Ast; by: number } | null => {
+    const [v, more] = names(x);
+    if (!isSum(x) || !v || more) return null;
+    const [q, p] = [at(x, v, 0), at(x, v, 1) - at(x, v, 0)];
+    // Only one that is p·x+q, and nought where one typed is.
+    if (!Number.isFinite(p) || Math.abs(at(x, v, 3) - 3 * p - q) > 1e-9 * Math.abs(p) || !given.some((g) => names(g).has(v) && Math.abs(at(g, v, -q / p)) < 1e-9)) return null;
+    return { of: { k: "bin", op: q / p < 0 ? "-" : "+", a: sym(v), b: shownDecimal(Math.abs(q / p), 15) }, by: p };
+  };
+  const { below } = factorsOf(typed);
+  if (!below.length && !isSum(typed)) return a;
+  return mapTerms(a, (t) => {
+    const f = factorsOf(t);
+    if (!f.below.some(letters)) return t;
+    let c = 1;
+    const kept = (xs: Ast[]) => xs.filter((x) => letters(x) || ((c *= value(x)), false));
+    const top = kept(f.top);
+    const n = c;
+    c = 1;
+    const low = kept(f.below);
+    c = n / c;
+    const parts = low.map((x) => {
+      const k = x.k === "bin" && x.op === "^" ? Number(whole(x.b) ?? 0n) : 1;
+      const b = k ? bracket(k > 1 ? (x as Extract<Ast, { k: "bin" }>).a : x) : null;
+      if (!b) {
+        // 1/((2·a−2·b)·(x+b)) is 0.5/((a−b)·(x+b)).
+        const { p, q, shared, v } = isSum(x) ? content(x) : { p: 1n, q: 1n, shared: [], v: null };
+        if (!v || shared.length || q !== 1n || p === 1n) return x;
+        c /= Number(p);
+        return v;
+      }
+      c /= b.by ** k;
+      return raised(b.of, k)[0]!;
+    });
+    if (!Number.isFinite(c)) return t;
+    const signed: Ast = over(times([Math.abs(Math.abs(c) - 1) < 1e-12 ? num("1") : shownDecimal(Math.abs(c), 15), ...top]), times(parts));
+    return f.sign.neg !== c < 0 ? { k: "neg", a: signed } : signed;
+  });
+}
 /** Multiplied out, on its own too: deSolve's y=1.25·x^2+c1. */
 export const apart = (a: Ast): Ast => {
   const p = decimal(a) ? parted(a) : null;
@@ -245,7 +321,9 @@ function constant(a: Ast): Ast {
 
 /** (0.5·x)^2 is 0.25·x^2 and (2·x+0.5)^2 is 4·(x+0.25)^2; x^2. is x^2. */
 function power(x: Extract<Ast, { k: "bin" }>): Ast {
-  const e = letters(x.b) ? NaN : value(x.b);
+  // ℯ^(2.·x) is ℯ^(2·x), where 2^(2.·x) is a decimal's power.
+  if (letters(x.b)) return letters(x.a) || (x.a.k === "sym" && x.a.name === "ℯ") ? { ...x, b: mapAst(x.b, (y) => (y.k === "num" && decimal(y) && wholeDecimal(Number(y.v)) ? num(String(Math.round(Number(y.v)))) : y)) } : x;
+  const e = value(x.b);
   if (!Number.isFinite(e)) return x;
   const b = Number.isInteger(e) && Math.abs(e) < 1e6 && decimal(x.b) ? signed(e, num(String(Math.abs(e)))) : x.b;
   const p = { ...x, b };
@@ -257,6 +335,7 @@ function power(x: Extract<Ast, { k: "bin" }>): Ast {
   }
   if (Math.abs(e) > 30 || !decimal(x.a)) return p;
   const s = isSum(x.a) ? firstOut(x.a) : null;
+  if (s && e < 0) return written({ c: raise(s.c, e), rest: [], below: raised(s.of, -e) });
   if (s) return written({ c: raise(s.c, e), rest: [{ ...p, a: s.of }], below: [] });
   const { c, rest, below } = parted(x.a);
   if (isSum(x.a) || isOne(c) || !rest.length) return p;
@@ -283,7 +362,13 @@ function logged(a: Extract<Ast, { k: "call" }>, of: Ast, wholes: boolean): Ast |
 function rooted(typed: Ast, of: Ast, e: number): Ast {
   const part = isSum(of) ? firstOut(of) : null;
   const { c, rest, below } = part ? { c: part.c, rest: [part.of], below: [] } : parted(of);
-  if (c.x === null && part && c.n > 0n && typed.k === "call") return { ...typed, args: [written({ c, rest, below })] };
+  if (c.x === null && part && c.n > 0n && typed.k === "call") {
+    // √(8.·x+8) is 2·√(2·(x+1)).
+    let k = 1n;
+    for (let m = 2n; m < 1000n && m * m <= c.n; m++) if (c.n % (m * m) === 0n) k = m;
+    const under: Ast = { ...typed, args: [written({ c: ratio(c.n / (k * k), c.d), rest, below })] };
+    return written({ c: ratio(k, 1n), rest: [under], below: [] });
+  }
   if (c.x === null || c.x < 0) return typed;
   const inner = over(times(rest), times(below));
   const left: Ast = typed.k === "call" ? { ...typed, args: [inner] } : { ...(typed as Extract<Ast, { k: "bin" }>), a: inner };

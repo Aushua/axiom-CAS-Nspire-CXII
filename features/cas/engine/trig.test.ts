@@ -235,6 +235,16 @@ describe.skipIf(!on)("On the engine", () => {
     ["x-sin(y)", "x-sin(y)"],
     ["x-2*abs(x)", "x-2*abs(x)"],
     ["x-sin⁻¹(x)", "x-sin⁻¹(x)"],
+    ["tExpand(cos(2*x))", "2*(cos(x))^2-1"],
+    ["tExpand(cos(3*x))", "cos(x)-4*(sin(x))^2*cos(x)"],
+    ["tExpand(cos(5*x))", "-16*(sin(x))^2*(cos(x))^3-4*(cos(x))^3+5*cos(x)"],
+    ["tExpand(cos(8*x))", "-128*(sin(x))^2*(cos(x))^6-128*(cos(x))^6+160*(cos(x))^4-32*(cos(x))^2+1"],
+    ["tExpand(sin(4*x))", "8*sin(x)*(cos(x))^3-4*sin(x)*cos(x)"],
+    ["tExpand(sin(7*x))", "-64*(sin(x))^3*(cos(x))^4-16*sin(x)*(cos(x))^4+24*sin(x)*(cos(x))^2-sin(x)"],
+    ["tExpand(cos(3*x)*sin(x))", "sin(x)*cos(x)-4*(sin(x))^3*cos(x)"],
+    ["tExpand(cos(3*x)^2)", "16*(sin(x))^4*(cos(x))^2-8*(sin(x))^2*(cos(x))^2+(cos(x))^2"],
+    ["tExpand(sin(2*x+0.5))", "0.958851*(cos(x))^2+1.75517*sin(x)*cos(x)-0.479426"],
+    ["tExpand(cos(3*x)/cos(x))", "1-4*(sin(x))^2"],
   ])("%s is %s", async (entry, want) => expect(await answer(entry)).toBe(want));
 
   it("What's brought together is worth the same", async () => {

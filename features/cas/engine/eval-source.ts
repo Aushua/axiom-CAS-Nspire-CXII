@@ -8,7 +8,9 @@
  */
 import { isCommand, mapAst, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
+import { isPlusMinus, isSign, pm } from "./plus-minus";
 import { decodeSource, encodeSource, sourceVar } from "./program";
+import { giacName } from "./translate";
 
 const RELATIONS = new Set(["=", "≠", "<", ">", "≤", "≥"]);
 const and = (list: Ast[]): Ast => list.reduce((a, b) => ({ k: "bin", op: "and", a, b }));
@@ -43,6 +45,9 @@ export function keptForm(a: Ast): Ast {
     if (x.k === "num") return { ...x, v: keptNumber(x.v) };
     if (x.k === "call" && x.f === "exp" && x.args.length === 1) return { k: "bin", op: "^", a: { k: "sym", name: "ℯ" }, b: x.args[0]! };
     if (x.k === "call" && x.f in SIGNS) return { ...x, f: SIGNS[x.f]! };
+    // A ± is a sign's variable times what's after it by now (plus-minus.ts), ±1 the variable alone.
+    if (isSign(x)) return pm({ k: "num", v: "1" });
+    if (x.k === "bin" && x.op === "*" && isPlusMinus(x.a) && print(x.a) === "±1") return pm(x.b);
     if (x.k !== "bin" || x.op !== "|") return x;
     const all = conjuncts(x.b);
     const domain = all.filter((c) => c.k === "bin" && RELATIONS.has(c.op) && c.op !== "=");
@@ -131,16 +136,21 @@ export async function steadily<T>(text: string, giac: (cmd: string) => Promise<s
   }
 }
 
+const COMPLEX = /(?<![\p{L}\p{N}_])(?:cSolve|cZeros|cPolyRoots|cFactor)\(/u;
 /**
- * Whether a function an entry calls has i in it, or a command that works in
- * complex numbers, itself or in one it calls. In Real mode the handheld then
+ * Whether an entry has a command that works in complex numbers in it, or a list
+ * with i stored in a name, or calls a function with either, or i, in it or in one it calls. In Real mode the handheld then
  * answers with i all the same, as for one typed: g(2) of ℯ^(i·x) is ℯ^(2·i),
  * where √(x) of −1 is an error.
  */
 export async function callsComplex(a: Ast, giac: (cmd: string) => Promise<string>): Promise<boolean> {
+  if (COMPLEX.test(print(a))) return true;
+  const names = new Set<string>();
+  mapAst(a, (x) => (x.k === "sym" && !["i", "π", "ℯ"].includes(x.name) && names.add(x.name), x));
+  for (const n of names) if (/\bi\b/.test(await giac(giacName(n)))) return true;
   for await (const body of calledBodies(print(a), giac)) {
     // 2i is 2·i, and x2i a name.
-    if (/(?<![\p{L}_][\p{L}\p{N}_]*)(i(?![\p{L}\p{N}_(])|(cSolve|cZeros|cPolyRoots|cFactor)\()/u.test(body.replace(/^Define [^=]*=/, ""))) return true;
+    if (/(?<![\p{L}_][\p{L}\p{N}_]*)(i(?![\p{L}\p{N}_(]))/u.test(body.replace(/^Define [^=]*=/, "")) || COMPLEX.test(body)) return true;
   }
   return false;
 }

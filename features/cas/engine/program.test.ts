@@ -14,6 +14,12 @@ describe("lines and blocks", () => {
     expect(splitLines("©note:Return 1")).toEqual(["Return 1"]);
     expect(splitLines("©gcd(a,b): u,v\n  a:=1", true)).toEqual(["©gcd(a,b): u,v", "  a:=1"]);
   });
+  it("read an angle's seconds as part of it, not as the start of a string", () => {
+    expect(splitLines('Disp 30°15\'20":Disp "a:b"')).toEqual(["Disp 30°15'20″", 'Disp "a:b"']);
+    expect(readDefinition('Define p()=Prgm:Disp 30°15\'20":EndPrgm')).toBeTruthy();
+    // In a string, all of it is the string's.
+    expect(splitLines("Disp \"1°2'3\":a:=1")).toEqual(["Disp \"1°2'3\"", "a:=1"]);
+  });
   it("read If…ElseIf…Else, For and a one-line If", () => {
     const b = parseBlock(splitLines("If x>1 Then:a:=1:ElseIf x=1 Then:a:=2:Else:a:=3:EndIf:For k,1,3:If k=2:Cycle:EndFor"));
     expect(b[0]).toMatchObject({ k: "if", branches: [{ cond: "x>1" }, { cond: "x=1" }], otherwise: [{ k: "expr", text: "a:=3" }] });

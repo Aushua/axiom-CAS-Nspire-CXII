@@ -6,6 +6,7 @@ import { evaluate, DEFAULT_SETTINGS } from "./evaluate";
 
 const said = (text: string) => typedRefusal(text, { Σ: [1], seq: [1], solve: [1], limit: [1] });
 const ITEM = "Error: An item of a list or matrix can't be the condition after |. Store it in a variable first";
+const SYNTAX = "Error: Syntax";
 const NAME = "Error: That name can't be used";
 const VARIABLE = "Error: Expected a variable name";
 const CONDITION = "Error: Invalid constraint";
@@ -27,6 +28,9 @@ describe("an entry as it's typed", () => {
     ["Σ(i,i,1,3)", VARIABLE],
     ["1+sum(seq(i^2,i,1,3))", VARIABLE],
     ["seq(k*i,k,1,3)", null],
+    ["Σ(x^2,2,1,3)", VARIABLE],
+    ["limit(x^2,2,2)", VARIABLE],
+    ["limit(x^2,x,2)", null],
     ["DelVar i", VARIABLE],
     ["5→i", NAME],
     ["i:=5", NAME],
@@ -40,6 +44,18 @@ describe("an entry as it's typed", () => {
     // Taken as it's defined; the handheld refuses the call.
     ["Define g(n)=Func:Local s:0→s:For i,1,n:s+1→s:EndFor:Return s:EndFunc", null],
     ["x|", null],
+    // A store is the whole entry or the whole line; a program with one inside something else doesn't open on the handheld.
+    ["2→b", null],
+    ["l[1]:=2", null],
+    ["1→a:b:=2:a+b", null],
+    ["a:=b:=2", SYNTAX],
+    ["1+(2→b)", SYNTAX],
+    ["2→b|x=1", SYNTAX],
+    ["Define g(x)=sin(x→b)", SYNTAX],
+    ["Define g()=Prgm:Disp x→b:EndPrgm", SYNTAX],
+    ["Define g()=Prgm:Return b:=2:EndPrgm", SYNTAX],
+    ["Define g()=Prgm:a:=b:=2:EndPrgm", SYNTAX],
+    ['Define g(x)=Prgm:If x>0:x→b:Disp "→ :=":Define h(x)=x^2:EndPrgm', null],
   ])("%s: %s", (text, want) => expect(said(text)).toBe(want));
 
   it("is refused before the engine is asked, and only there", async () => {

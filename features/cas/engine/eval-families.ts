@@ -113,9 +113,18 @@ export async function waveSolutions(a: Ast, giac: Giac, settings: Settings, eval
   let call = a.k === "bin" && a.op === "|" ? a.a : a;
   if (call.k !== "call" || !["solve", "zeros"].includes(call.f) || call.args.length !== 2 || call.args[1]!.k !== "sym") return null;
   const [given, x] = call.args as [Ast, Ast & { k: "sym" }];
+  // An integral to the unknown isn't asked for: of a piecewise, Giac throws and the engine is lost.
+  const integral = (y: Ast) => {
+    let found = false;
+    mapAst(y, (z) => {
+      if (z.k === "call" && (z.f === "∫" || z.f === "integral") && z.args.length === 4) found = true;
+      return z;
+    });
+    return found;
+  };
   // A function of the student's own, by what's in it.
   const body = async (y: Ast): Promise<Ast> => {
-    if (!own(y)) return y;
+    if (!own(y) || integral(y)) return y;
     const raw = await giac(translate(y, settings).giac);
     return /error|piecewise/i.test(raw) ? y : format(raw, { hint: "plain", digits: 12, angle: settings.angle });
   };

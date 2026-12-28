@@ -18,7 +18,7 @@
  */
 import { isCommand, mapAst, parse, sym, type Ast } from "../math/ast";
 import { print } from "../math/print";
-import { unrounded } from "./format";
+import { format, unrounded } from "./format";
 import type { EvalResult, Giac, Settings } from "./evaluate";
 import { toGiac } from "./translate";
 
@@ -227,6 +227,52 @@ async function valueNear(giac: Giac, f: string, x: string, a: string, h: string)
 /** A side whose values stay complex as it closes in (ln(x) from the left: −23+π·i, then −25+π·i). */
 const staysComplex = (far: [number, number] | null, near: [number, number] | null): boolean =>
   !!far && !!near && Math.abs(near[1]) > 1e-6 * (1 + Math.abs(near[0])) && Math.abs(near[1]) > Math.abs(far[1]) / 2;
+
+const HAS_COMPLEX = new Set(["ln", "log", "√"]);
+
+/**
+ * A limit from a side, or at ±∞, where the function has no real values, as
+ * ln(x) hasn't below 0: the handheld takes it through the complex ones, so
+ * limit(ln(x)/x,x,−∞) is 0 (Giac refuses ln there) and one that isn't a real
+ * number, limit(ln(x),x,0,−1), is an error. Null leaves it to Giac.
+ */
+export async function limitOffReal(input: Ast, giac: Giac, settings: Settings, run: Run): Promise<EvalResult | null> {
+  if (input.k !== "call" || (input.f !== "limit" && input.f !== "lim") || settings.complex !== "real" || !holds(input.args[0]!, HAS_COMPLEX)) return null;
+  const [fa, xa, aa, dir] = input.args as [Ast, Ast, Ast, Ast?];
+  const end = print(aa);
+  const far = end === "∞" || end === "-∞" ? (end === "∞" ? 1 : -1) : 0;
+  const side = far || (dir ? Number(print(dir)) : 0);
+  if (xa.k !== "sym" || !side || Number.isNaN(side)) return null;
+  const notReal: EvalResult = { ok: false, input, error: "Error: The result isn't a real number" };
+  const ctx = { angle: settings.angle, mode: settings.mode };
+  const [x, h] = [toGiac(xa, ctx), far ? 1e6 * far : 1e-6 * Math.sign(side)];
+  const near = async (f: Ast) => valueNear(giac, toGiac(f, ctx), x, far ? "0" : toGiac(aa, ctx), String(h)).catch(() => null);
+  const there = await near(fa);
+  if (!there || Math.abs(there[1]) <= 1e-9 * Math.abs(there[0])) return null;
+  // The side of a point: Giac's answer stands, unless it runs off.
+  if (!far) return /infinity|undef/.test(await giac(`limit(${toGiac(fa, ctx)},${x},${toGiac(aa, ctx)},${Math.sign(side)})`)) ? notReal : null;
+  // ln(u) is ln(−u)+π·i where u is below 0.
+  const logs: Ast[] = [];
+  mapAst(fa, (y) => {
+    if (y.k === "call" && (y.f === "ln" || y.f === "log")) logs.push(y.args[0]!);
+    return y;
+  });
+  const below = new Set<string>();
+  for (const u of logs) {
+    const v = await near(u);
+    if (v && v[0] < 0) below.add(print(u));
+  }
+  const f = mapAst(fa, (y) => {
+    if (y.k !== "call" || (y.f !== "ln" && y.f !== "log") || !below.has(print(y.args[0]!))) return y;
+    const natural = parse(`ln(-(${print(y.args[0]!)}))+π*i`);
+    return y.f === "ln" ? natural : { k: "bin", op: "/", a: natural, b: { k: "call", f: "ln", args: [y.args[1] ?? { k: "num", v: "10" }] } };
+  });
+  const lim = (await giac(`limit(${toGiac(f, ctx)},${x},${far > 0 ? "inf" : "-inf"})`)).trim();
+  if (/error|limit\(/i.test(lim)) return null;
+  if (/infinity|undef|\bi\b/.test(lim)) return notReal;
+  const r = await run(print(format(lim, { hint: "plain", digits: 14, angle: settings.angle })));
+  return r.ok ? { ...r, input } : null;
+}
 
 const UNDEF = (input: Ast): EvalResult => ({ ok: true, input, output: sym("undef"), outputText: "undef" });
 

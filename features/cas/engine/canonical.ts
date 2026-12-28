@@ -205,13 +205,18 @@ function coefficients(a: Ast): number[] | null {
   }
   return Array.from(out, (c) => c ?? 0).reverse();
 }
-/** (x+1)·(x+3), (x−2)·(x−1), (x+3)·(2·x+1), (x−1)·(x^2+x+1): the lower degree, then the smaller number. */
+/**
+ * (x+1)·(x+3), (x−2)·(x−1), (x+3)·(2·x+1), (x−1)·(x^2+x+1): the lower degree, then the smaller number,
+ * a power that isn't there or has no number coming before both: (x^2+1)·(x^2+x+1)·(x^2−x+1), but (x^2−2·x+2)·(x^2+2·x+2).
+ */
 function sumOrder(p: Ast, q: Ast): number {
   const [a, b] = [coefficients(p), coefficients(q)];
   if (!a || !b) return conjugateOrder(p, q);
   if (a.length !== b.length) return a.length - b.length;
   const k = a.findIndex((c, i) => c !== b[i]);
-  return k < 0 ? 0 : a[k]! - b[k]!;
+  if (k < 0) return 0;
+  const written = (c: number) => (k === a.length - 1 || (c !== 0 && c !== 1) ? 2 : c);
+  return written(a[k]!) - written(b[k]!) || a[k]! - b[k]!;
 }
 const holdsPi = (a: Ast): boolean => {
   let found = false;
@@ -302,8 +307,8 @@ function conjugateOrder(p: Ast, q: Ast): number {
   const d = differ.indexOf(true);
   if (d < 1 || differ.filter(Boolean).length !== 1 || same.filter(Boolean).length !== tp.length - 1) return 0;
   const t = tp[d]!.t;
-  // x−1 before x+1 and x−i before x+i; but x+√3 before x−√3.
-  const minusFirst = t.k === "num" || (t.k === "sym" && t.name === "i");
+  // x−1 before x+1, x−1.5·y before x+1.5·y and x−i before x+i; but x+√3 before x−√3.
+  const minusFirst = t.k === "num" || (t.k === "sym" && t.name === "i") || (t.k === "bin" && t.op === "*" && t.a.k === "num" && t.a.v.includes(".") && !hasI(t));
   return (tp[d]!.neg ? 1 : -1) * (minusFirst ? -1 : 1);
 }
 
@@ -495,10 +500,10 @@ function primeFactors(n: bigint): Map<bigint, number> | null {
 /**
  * The handheld's form for a root of a number, N^(p/q) with q ≥ 3: whole
  * powers come out as a coefficient, the primes left over are grouped by
- * their exponent, and the groups go smallest exponent first, so every base
- * is squarefree and every exponent below 1: 130000^(1/5) → 13^(1/5)·10^(4/5),
- * 20^(1/3) → 5^(1/3)·2^(2/3), 9^(1/3) → 3^(2/3), 16^(1/4) → 2. A fraction is
- * rationalised, (27/4)^(1/3) → 3·2^(1/3)/2, and a power of a root merges,
+ * their exponent, and the groups go largest base first, so every base is
+ * squarefree and every exponent below 1: 130000^(1/5) → 13^(1/5)·10^(4/5),
+ * 18^(1/3) → 3^(2/3)·2^(1/3), 9^(1/3) → 3^(2/3), 16^(1/4) → 2. A fraction
+ * is rationalised, (27/4)^(1/3) → 3·2^(1/3)/2, and a power of a root merges,
  * (2^(1/7))^4 → 2^(4/7). Square roots print as √ and are left alone.
  */
 function radicalForm(a: Ast): Ast | null {
@@ -540,10 +545,11 @@ function radicalForm(a: Ast): Ast | null {
     grp.base *= f;
     groups.set(key, grp);
   }
-  const roots = [...groups.values()].sort((m, n) => Number(m.r * n.s - n.r * m.s));
+  const roots = [...groups.values()].sort((m, n) => Number(n.base - m.base));
   const factors: Ast[] = [
     ...(cn !== 1n || roots.length === 0 ? [num(cn.toString())] : []),
-    ...roots.map((r): Ast => ({ k: "bin", op: "^", a: num(r.base.toString()), b: { k: "bin", op: "/", a: num(r.r.toString()), b: num(r.s.toString()) } })),
+    // 200^(1/4) is √(5)·2^(3/4).
+    ...roots.map((r): Ast => (r.s === 2n ? { k: "call", f: "√", args: [num(r.base.toString())] } : { k: "bin", op: "^", a: num(r.base.toString()), b: { k: "bin", op: "/", a: num(r.r.toString()), b: num(r.s.toString()) } })),
   ];
   const product = factors.slice(1).reduce<Ast>((acc, f) => ({ k: "bin", op: "*", a: acc, b: f }), factors[0]!);
   const out: Ast = cd === 1n ? product : { k: "bin", op: "/", a: product, b: num(cd.toString()) };

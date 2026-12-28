@@ -500,6 +500,21 @@ describe("calculator", () => {
   });
 
   // The handheld drops what's typed while it works; here it waits its turn. Either way no two lines run together.
+  test("finds a density's median, then gives ∞ for an integral past a pole", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const status = screen.getByRole("status");
+
+    // The first used to lose the engine, and the second was undef.
+    for (const k of "solve(integral(piecewise(x/8,0<x and x<4,0),x,0,m)=0.5,m)") await calculator.press(k);
+    await calculator.press("Enter");
+    await expect(status).toContainText("Result: m=2.82843");
+    for (const k of "integral(1/(x-2.5)/(x-2.5),x,1,3)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(status).toContainText("Result: ∞");
+  });
+
   test("takes a second entry typed while the first is being worked out as an entry of its own", async ({ app, screen, browser }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

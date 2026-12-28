@@ -28,7 +28,9 @@ describe("translation to Giac", () => {
 describe("piecewise", () => {
   it("is undef where no piece holds, so Giac never throws (and restarts) there", () => {
     expect(giac("piecewise(2*sin(x),x>0)")).toBe("piecewise(x>0,2*sin(x),undef)");
-    expect(giac("piecewise(-x,x<0,x^2,x≥0)")).toBe("piecewise(x<0,-x,x>=0,x^2,undef)");
+    expect(giac("piecewise(-x,x<0,x^2,x≥1)")).toBe("piecewise(x<0,-x,x>=1,x^2,undef)");
+    // Nowhere is left out here, and an undef Giac can see makes the integral undef.
+    expect(giac("piecewise(-x,x<0,x^2,x≥0)")).toBe("piecewise(x<0,-x,x>=0,x^2,x^2)");
     // An otherwise value stays the last argument.
     expect(giac("piecewise(1,x>0,2)")).toBe("piecewise(x>0,1,2)");
   });

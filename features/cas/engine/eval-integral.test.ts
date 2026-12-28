@@ -32,6 +32,20 @@ describe.skipIf(!on)("On the engine", () => {
     ["∫(sin(x)*cos(x)^2,x)", "-(cos(x))^3/3"],
     ["∫(sin(x)^2*cos(x),x)", "(sin(x))^3/3"],
     ["∫((sin(x)+cos(x))^2,x)", "x-(cos(x))^2"],
+    ["∫(sin(x)*cos(x),x)", "-(cos(x))^2/2"],
+    ["∫(sin(x)^3,x)", "(-(sin(x))^2/3-2/3)*cos(x)"],
+    ["∫(5*sin(x)^3,x)", "-5*((sin(x))^2+2)*cos(x)/3"],
+    ["∫(-sin(x)^3,x)", "((sin(x))^2+2)*cos(x)/3"],
+    ["∫(a*cos(x)^3,x)", "a*sin(x)*((cos(x))^2+2)/3"],
+    ["∫(cos(2*x)^3,x)", "sin(2*x)*(cos(2*x))^2/6+sin(2*x)/3"],
+    ["∫(sin(a*x)^3,x)", "(-(sin(a*x))^2/(3*a)-2/(3*a))*cos(a*x)"],
+    ["∫(sin(x)^4,x)", "(-(sin(x))^3/4-3*sin(x)/8)*cos(x)+3*x/8"],
+    ["∫(5*sin(x)^4,x)", "-5*(sin(x)*(2*(sin(x))^2+3)*cos(x)-3*x)/8"],
+    ["∫(cos(x)^5,x)", "sin(x)*(3*(cos(x))^4+4*(cos(x))^2+8)/15"],
+    ["∫(sin(2*x)^6,x)", "5*x/16-sin(2*x)*(8*(sin(2*x))^4+10*(sin(2*x))^2+15)*cos(2*x)/96"],
+    ["∫(sin(x)^2*cos(x)^2,x)", "-sin(x)*(cos(x))^3/4+sin(x)*cos(x)/8+x/8"],
+    ["∫(sin(x)^4*cos(x)^3,x)", "-sin(x)*((5*(sin(x))^2+3)*(cos(x))^4-(cos(x))^2-2)/35"],
+    ["∫(sin(x)^3*cos(x)^3,x)", "(-(sin(x))^2/6-1/12)*(cos(x))^4"],
     ["∫(1/cos(x)^2,x)", "tan(x)"],
     ["∫(1/cos(x),x)", "ln(-abs(cos(x))/(sin(x)-1))"],
     ["∫(1/sin(x),x)", "ln(abs(sin(x))/(cos(x)+1))"],
@@ -116,7 +130,7 @@ describe.skipIf(!on)("On the engine", () => {
 
   it("Every one's derivative is what was integrated", async () => {
     const inGiac = (s: string) => toGiac(parse(s), { angle: "rad", mode: "auto" } as never);
-    for (const f of ["1/sin(2*x+1)", "3/(5*cos(x/2))", "-2/tan(3*x)", "sin(3*x)^2", "x*cos(2*x)^2", "x*sin(x)^2", "(1+cos(x))^2", "cos(x-2)^2", "1/√(9*x^2+4)", "√(x^2+3)", "√(x^2-1)", "1/(x^2-1)", "x/((x+1)*(x+2))", "1/(9*x^2-4)", "1/(x^2+5*x+6)", "(x+3)/(x^2-1)", "1/((x-1)*(x-2)*(x-3))", "7/(x*(3-2*x))", "1/(x*(x^2-9))", "sin(x)^2*cos(x)^2", "sin(x)^4"]) {
+    for (const f of ["1/sin(2*x+1)", "3/(5*cos(x/2))", "-2/tan(3*x)", "sin(3*x)^2", "x*cos(2*x)^2", "x*sin(x)^2", "(1+cos(x))^2", "cos(x-2)^2", "1/√(9*x^2+4)", "√(x^2+3)", "√(x^2-1)", "1/(x^2-1)", "x/((x+1)*(x+2))", "1/(9*x^2-4)", "1/(x^2+5*x+6)", "(x+3)/(x^2-1)", "1/((x-1)*(x-2)*(x-3))", "7/(x*(3-2*x))", "1/(x*(x^2-9))", "sin(x)^2*cos(x)^2", "sin(x)^4", "sin(2*x)^5*cos(2*x)^2", "-3*cos(x/3+1)^6", "2/3*sin(1-x)^4*cos(1-x)^2"]) {
       const out = await answer(`∫(${f},x)`);
       for (const at of ["2.37", "4.61"]) {
         const [p, q] = [Number(await giac(`evalf(subst(diff(${inGiac(out)},x),x,${at}))`)), Number(await giac(`evalf(subst(${inGiac(f)},x,${at}))`))];

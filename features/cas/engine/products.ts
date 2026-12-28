@@ -15,7 +15,7 @@
 import { num, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import { orderProduct, orderSum } from "./canonical";
-import { factorsOf, isSum, letters, over, powers, raised, sum, terms, times, whole, type Term } from "./roots";
+import { factorsOf, isSum, letters, over, powers, raised, sum, terms, times, whole, wholeDecimal, type Term } from "./roots";
 
 // ── powers with a letter in the exponent ─────────────────────────────────────
 
@@ -195,6 +195,8 @@ function exponentials(top: Ast[], below: Ast[], apart: boolean): void {
   const numberAst = (n: Ratio | number): Ast => (typeof n === "number" ? num(decimalText(n)) : over(num(n.p.toString()), num(n.q.toString())));
 
   for (const { at, e, mine } of bases.values()) {
+    // ℯ^(2.·x) is ℯ^(2·x), where ℯ^(0.5·x) is a decimal's power.
+    if (isE(at) || letters(at)) for (const x of e.values()) if (typeof x.n === "number" && wholeDecimal(x.n)) x.n = ratio(BigInt(Math.round(x.n)), 1n);
     const live = [...e.values()].filter((x) => !isZero(x.n));
     const free = !live.some((x) => letters(x.of));
     if (free && mine.length < 2) continue;

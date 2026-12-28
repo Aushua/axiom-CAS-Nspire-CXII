@@ -34,7 +34,7 @@ const whole = (a: Ast | undefined): number | null => (a?.k === "num" && /^\d+$/.
 const letters = (a: Ast): boolean => namesIn(a).some((n) => !VALUES.has(n));
 
 /** What log(π) can be in and stay as it is. */
-const CONSTANTS = new Set(["log", "ln", "√", "root", "sin", "cos", "tan", "abs"]);
+const CONSTANTS = new Set(["log", "sinh⁻¹", "cosh⁻¹", "ln", "√", "root", "sin", "cos", "tan", "abs"]);
 
 /** A whole number as m^k with the largest k: 8 is 2^3. */
 function asPower(n: number): [number, number] {
@@ -72,6 +72,18 @@ function logOf(u: Ast, b: Ast): Ast | null {
     return bin("*", num(String(k)), logOf(num(String(m)), b) ?? log(num(String(m))));
   }
   return n === null && !letters(u) && !letters(b) && !/[πℯ]/.test(print(u) + base) ? null : log(u);
+}
+
+/** sinh⁻¹(2) and cosh⁻¹(3/2) stay as they are, where Giac writes logarithms; null for one that's 0, an error or 1. */
+async function inverseOf(f: string, x: Ast, run: Run): Promise<Ast | null> {
+  const above = async (n: number) => {
+    const r = await run(`${print(x)}>${n}`);
+    return r.ok && r.outputText === "true";
+  };
+  if (await above(f === "sinh⁻¹" ? 0 : 1)) return kept(f, x);
+  if (f === "cosh⁻¹" || print(x) === "0") return null;
+  const minus = await run(`-(${print(x)})`);
+  return minus.ok && !/\bi\b/.test(minus.outputText) ? { k: "neg", a: kept(f, unrounded(minus.output)) } : null;
 }
 
 /** The entry with each call the handheld leaves alone held out of Giac's way. `run` works an argument out; `exact`: not an entry that asks for decimals. */
@@ -113,7 +125,8 @@ export async function heldCalls(a: Ast, run: Run, exact: boolean): Promise<Ast> 
     const names = c.args.flatMap(namesIn).filter((n) => n !== own);
     const signs = c.args.some(hasPlusMinus);
     const constant = exact && plain && c.f === "log" && (inLetters || /[πℯ√]|^10\^|^1\//.test(c.args.map((x) => print(x)).join()));
-    if (!names.some((n) => !VALUES.has(n)) && !signs && !constant && !c.args.some(isBox)) return c;
+    const hyperbolic = exact && plain && (c.f === "sinh⁻¹" || c.f === "cosh⁻¹");
+    if (!names.some((n) => !VALUES.has(n)) && !signs && !constant && !hyperbolic && !c.args.some(isBox)) return c;
     if (names.some((n) => bound.has(n))) return c;
     const args: Ast[] = [];
     for (const x of c.args) {
@@ -126,7 +139,11 @@ export async function heldCalls(a: Ast, run: Run, exact: boolean): Promise<Ast> 
       args.push(unrounded(r.output));
     }
     // isPrime(x)|x=7 is isPrime(7).
-    return held(c.f, args) ?? (values && !args.some(letters) ? { ...c, args } : c);
+    const out = held(c.f, args);
+    const [x] = args;
+    if (hyperbolic && x!.k === "list" && !letters(x!)) return { k: "list", items: await Promise.all(x!.items.map(async (y) => (await inverseOf(c.f, y, run)) ?? call(c.f, y))) };
+    if (!out && hyperbolic && !isBox(x!)) return (await inverseOf(c.f, x!, run)) ?? c;
+    return out ?? (values && !args.some(letters) ? { ...c, args } : c);
   };
   // …|x=7 around it all: x isn't bound, it has a value.
   return at ? { ...at, a: await eachCall(at.a, hold) } : eachCall(a, hold);
@@ -159,7 +176,12 @@ function held(f: string, args: Ast[]): Ast | null {
   }
   if (!args.some((z) => letters(z) || hasPlusMinus(z))) return null;
   if ((f === "gcd" || f === "lcm") && args.length > 2) throw new PartError("Error: Argument error");
+  if (f === "inString" && args.length < 2) throw new PartError("Error: Argument error");
+  if (f === "isPrime" && hasPlusMinus(x)) throw new PartError("Error: Domain error");
   switch (f) {
+    // Of what's never below 0 they're the same: iPart(x^2) is floor(x^2).
+    case "iPart":
+      return (x.k === "call" && x.f === "abs") || (x.k === "bin" && x.op === "^" && x.b.k === "num" && Number(x.b.v) % 2 === 0) ? call("floor", x) : kept(f, x);
     case "remain":
       return y ? bin("-", x, bin("*", y, kept("iPart", bin("/", x, y)))) : null;
     case "round":

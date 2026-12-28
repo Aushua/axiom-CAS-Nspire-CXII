@@ -10,7 +10,7 @@
  * - other numbers of them leave one square: 3·sin(u)²+2·cos(u)² is sin(u)²+2,
  *   cos(u)²−sin(u)² is 2·cos(u)²−1, and 3−2·sin(u)² is 2·cos(u)²+1.
  */
-import { num, type Ast } from "../math/ast";
+import { call, mapAst, num, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import { canonical } from "./canonical";
 import { factorsOf, isSum, over, raised, sum, terms, times, whole, type Term } from "./roots";
@@ -263,4 +263,46 @@ export function trigTogether(a: Ast): Ast {
     }
   };
   return walk(a);
+}
+
+/** The coefficients, by power of cos(u), of cos(n·u), or of what's beside sin(u) in sin(n·u). */
+function multiple(n: number, sine: boolean): bigint[] {
+  let [before, now]: bigint[][] = [[1n], sine ? [0n, 2n] : [0n, 1n]];
+  for (let k = 1; k < (sine ? n - 1 : n); k++) [before, now] = [now!, [0n, ...now!.map((c) => 2n * c)].map((c, i) => c - (before![i] ?? 0n))];
+  return now!;
+}
+
+/**
+ * tExpand's sines and cosines of 3·u and more, as the handheld expands them: the
+ * highest power of the cosine gives up a square, cos(3·x) being
+ * cos(x)−4·sin(x)²·cos(x) and sin(5·x) −16·sin(x)³·cos(x)²+4·sin(x)·cos(x)²+sin(x)
+ * (up to cos(8·x), checked on a real CX II CAS). The rest is Giac's to expand.
+ */
+export function multipleAngles(a: Ast): Ast {
+  return mapAst(a, (x) => {
+    if (x.k !== "call" || (x.f !== "sin" && x.f !== "cos") || x.args.length !== 1) return x;
+    const sine = x.f === "sin";
+    const { top, below, sign } = factorsOf(x.args[0]!);
+    const n = Number(top.reduce((m, t) => m * (whole(t) ?? 1n), 1n));
+    const rest = top.filter((t) => whole(t) === null);
+    if (rest.length !== 1 || isSum(rest[0]!) || below.length || n < (sine ? 5 : 3) || n > 20) return x;
+    const [s, c] = [call("sin", rest[0]!), call("cos", rest[0]!)];
+    const by = multiple(n, sine);
+    const lead = by.pop()!;
+    const p = by.length;
+    by[p - 2] = (by[p - 2] ?? 0n) + lead;
+    const term = (k: bigint, sines: number, cosines: number): Term => ({ neg: k < 0n, t: times([num(String(k < 0n ? -k : k)), ...raised(s, sines), ...raised(c, cosines)]) });
+    const out = sum([term(-lead, sine ? 3 : 2, p - 2), ...by.flatMap((k, i) => (k ? [term(k, sine ? 1 : 0, i)] : []))]);
+    return sine && sign.neg ? { k: "neg", a: out } : out;
+  });
+}
+
+/** tExpand's terms, those with the most sines and cosines multiplied first and of as many the most cosines: −16·sin(x)²·cos(x)³−4·cos(x)³+5·cos(x). */
+export function byDegree(ts: Term[]): Term[] {
+  const degree = ({ t }: Term, names: string[]) => factorsOf(t).top.reduce((n, x) => {
+    const [of, k] = x.k === "bin" && x.op === "^" ? [x.a, Number(whole(x.b) ?? 0n)] : [x, 1];
+    return of.k === "call" && names.includes(of.f) && !/^\d+$/.test(print(of.args[0]!)) ? n + k : n;
+  }, 0);
+  const all = ["sin", "cos"];
+  return [...ts].sort((p, q) => degree(q, all) - degree(p, all) || degree(q, ["cos"]) - degree(p, ["cos"]));
 }

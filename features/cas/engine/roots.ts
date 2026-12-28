@@ -27,6 +27,9 @@ export const decimal = (a: Ast): boolean => {
   return found;
 };
 
+/** 4., which a power of ℯ and a common factor take as 4. */
+export const wholeDecimal = (x: number): boolean => Math.abs(x) >= 1 && Math.abs(x) < 1e6 && Math.abs(x - Math.round(x)) < 1e-12 * Math.abs(x);
+
 /** The factors above and below the bar, through any fractions in the product, and its sign. */
 export function factorsOf(a: Ast, top: Ast[] = [], below: Ast[] = [], sign = { neg: false }): { top: Ast[]; below: Ast[]; sign: { neg: boolean } } {
   if (a.k === "neg") {
@@ -75,6 +78,17 @@ export function powers(xs: Ast[]): Powers {
   }
   return out;
 }
+/** Each product with the factors that are there twice as one power: Giac's limit() leaves 1/x/x, which is 1/x². */
+export const powersTogether = (a: Ast): Ast =>
+  mapAst(a, (x) => {
+    if (x.k !== "bin" || (x.op !== "*" && x.op !== "/")) return x;
+    const { top, below, sign } = factorsOf(x);
+    const once = (xs: Ast[]) => [...xs.filter((y) => whole(y) !== null), ...[...powers(xs.filter((y) => whole(y) === null)).values()].flatMap(({ of, n }) => raised(of, n))];
+    const [p, q] = [once(top), once(below)];
+    if (p.length === top.length && q.length === below.length) return x;
+    const out = over(times(p), times(q));
+    return sign.neg ? { k: "neg", a: out } : out;
+  });
 export const raised = (of: Ast, n: number): Ast[] => (n === 0 ? [] : n === 1 ? [of] : [{ k: "bin", op: "^", a: of, b: num(String(n)) }]);
 
 /** An expression as p/q·(shared factors)·v: its number (positive), what every term of a sum has in it, and the rest; null for a number alone. */

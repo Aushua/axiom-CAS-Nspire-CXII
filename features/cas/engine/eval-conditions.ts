@@ -117,7 +117,12 @@ export async function withConditions(a: Ast, giac: Giac, own: Set<string>, row: 
     if (!s || x.k !== "call" || x.args.length !== s.params.length) return x;
     // seq(g(k),k,1,3), where g solves: Giac works it out for each k.
     if (!isCondition(s.body) && x.args.some((y) => [...names(y)].some((n) => own.has(n)))) return x;
-    return put(s.body, new Map(s.params.map((p, i) => [p, x.args[i]!])));
+    const rooted = new Set<string>();
+    mapAst(s.body, (y) => {
+      if (y.k === "call" && ROOTS.has(y.f) && y.args[1]?.k === "sym") rooted.add(y.args[1].name);
+      return y;
+    });
+    return put(s.body, new Map(s.params.map((p, i): [string, Ast] => [p, x.args[i]!]).filter(([p, v]) => v.k === "sym" || !rooted.has(p))));
   });
   // An item of one that holds a condition: Giac would work the whole of it out.
   const picked = mapAst(out, (x) => (x.k === "call" && x.f === "index" ? (itemOf(x) ?? x) : x));
@@ -177,8 +182,10 @@ const holdsItem = (a: Ast): boolean => {
   return found;
 };
 
-/** Commands whose answer can be a condition. */
-const SOLVED = new Set(["solve", "cSolve", "deSolve", "fMin", "fMax"]);
+/** Commands that answer with a list of roots, in order: g(2) of g(x)=zeros(x^2-4,x) is all of them, x being its own. */
+const ROOTS = new Set(["zeros", "cZeros", "polyRoots", "cPolyRoots"]);
+/** Commands whose answer can be a condition, or is worked out for what the function is given. */
+const SOLVED = new Set(["solve", "cSolve", "deSolve", "fMin", "fMax", "domain", ...ROOTS]);
 const ANSWERS = new Set([...SOLVED, "when", "piecewise"]);
 /** Commands that rewrite what they're given. */
 const REWRITES = new Set(["approx", "factor", "cFactor", "expand", "comDenom", "propFrac"]);

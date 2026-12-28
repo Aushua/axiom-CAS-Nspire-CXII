@@ -21,6 +21,13 @@ describe.skipIf(!on)("On the engine", () => {
     return r.ok ? print(r.output) : r.error;
   };
 
+  it("doesn't store an equation's right side in a function's parameter", async () => {
+    // x=2 on its own is an assignment to Giac: g(3) was 12.
+    for (const line of ["Define f(x)=x=2", "Define g(x)=∫(x^2,x)"]) await answer(line);
+    expect([await answer("g(3)"), await answer("f(2)"), await answer("f(k)")]).toEqual(["9", "true", "k=2"]);
+    await giac("purge(f,g)");
+  });
+
   it.each([
     ["shift(41)", "20"],
     ["shift(41,3)", "328"],
@@ -77,6 +84,8 @@ describe.skipIf(!on)("On the engine", () => {
     ["sinh⁻¹(0)", "0"],
     ["sinh⁻¹(x)", "sinh⁻¹(x)"],
     ["tanh⁻¹(1/2)", "ln(3)/2"],
+    ["tanh⁻¹(1)", "undef"],
+    ["tanh⁻¹(-1.)", "undef"],
     ["solve(0.5*x=3,x)", "x=6."],
     ["solve(x^2=4.,x)", "x=-2. or x=2."],
     ["zeros(0.5*x^2-2,x)", "{-2.,2.}"],
@@ -133,6 +142,29 @@ describe.skipIf(!on)("On the engine", () => {
     const is = await under(entry, { angle: "deg" });
     await giac("angle_radian:=1");
     expect(is).toBe(want);
+  });
+
+  it.each([
+    // Vectors by length and angle, as they're typed on the handheld.
+    ["[5,∠π/3]", "[5/2,5*√(3)/2]"],
+    ["[5,∠π/3]+[1,1]", "[7/2,5*√(3)/2+1]"],
+    ["[5,∠π/3,2]", "[5/2,5*√(3)/2,2]"],
+    ["[2,∠π/3,∠π/4]", "[√(2)/2,√(6)/2,√(2)]"],
+    ["[5,∠π/3]▶Polar", "[5∠π/3]"],
+    ["norm([5,∠π/3])", "5"],
+    ["[(1∠π),2]", "[-1,2]"],
+    ["(2∠π/2+π/3)", "-√(3)+i"],
+    // Giac's normal() stops on roots of sums that share a letter.
+    ["(√(x+h)-√(x))/h", "(√(x+h)-√(x))/h"],
+    ["(√(2*x+2*h+1)-√(2*x+1))/h", "(√(2*x+2*h+1)-√(2*x+1))/h"],
+    ["((√(x+h)-√(x))*(√(x+h)+√(x)))/h", "1"],
+    ["1/(√(x+h)+√(x))", "1/(√(x+h)+√(x))"],
+  ])("%s is %s", async (entry, want) => expect(await answer(entry)).toBe(want));
+
+  it("(f(x+h)-f(x))/h with f a root", async () => {
+    await answer("Define f(x)=√(x)");
+    expect(await answer("(f(x+h)-f(x))/h")).toBe("(√(x+h)-√(x))/h");
+    await giac("purge(f)");
   });
 
   it("A solution worked out with a stored decimal is a decimal", async () => {

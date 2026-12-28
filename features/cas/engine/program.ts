@@ -15,6 +15,13 @@ import { TEST_COMMANDS } from "./stats-tests";
 // ─── Lines and blocks ───────────────────────────────────────────────────────
 
 /**
+ * Text with the " of an angle's seconds (85°56'37.2") as another mark, so it
+ * can't be taken for the start of a string. Strings themselves stay as they are.
+ */
+export const secondsAs = (s: string, mark: string): string =>
+  s.replace(/"(?:[^"]|"")*"|(°\s*[\d.]+\s*['′]\s*[\d.]+\s*)["″]/g, (m, angle?: string) => (angle === undefined ? m : angle + mark));
+
+/**
  * The lines of a block: split at ":" and newlines, but not inside quotes or
  * brackets, nor ":=". A © comment in text of several lines runs to the end of
  * its line, colons and all, as the handheld keeps it (©gcd(a,b): u,v); on one
@@ -31,6 +38,7 @@ export function splitLines(src: string, typed = false): string[] {
     while (kept.length && !kept.at(-1)!.trim()) kept.pop();
     return kept;
   }
+  src = secondsAs(src, "″");
   let depth = 0;
   let quoted = false;
   let comment = false;
