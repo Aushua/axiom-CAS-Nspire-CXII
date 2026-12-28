@@ -39,13 +39,21 @@ function normalise(a: Ast): Ast {
   return mapAst(a, (x) => (x.k === "sym" && x.name === "e" ? sym("ℯ") : x.k === "sym" && x.name === "pi" ? sym("π") : x));
 }
 
-/** Parsed and normalised, or null when it isn't maths the parser reads. */
+/**
+ * Parsed and normalised, or null when it isn't maths the parser reads. A comma
+ * between a matrix's rows, [[1,2],[3,4]], is a Syntax error on the calculator
+ * but no mistake in the maths, so an answer may have one.
+ */
 export function read(text: string): Ast | null {
-  try {
-    return normalise(parse(text.trim()));
-  } catch {
-    return null;
+  const t = text.trim();
+  for (const x of new Set([t, t.replace(/\]\s*,\s*\[/g, "][")])) {
+    try {
+      return normalise(parse(x));
+    } catch {
+      // The other way of writing it, if there is one.
+    }
   }
+  return null;
 }
 
 /** The variables in an answer, in order of first use. */
@@ -288,8 +296,7 @@ export async function sameValues(evaluate: Evaluate, answer: string, expected: s
 
 /** A matrix as it's typed, rows split by ; or each in its own brackets: [1,2;3,4] or [[1,2][3,4]], a comma between those allowed. Null for anything else. */
 export function readMatrix(text: string): Extract<Ast, { k: "mat" }> | null {
-  const t = text.trim();
-  const a = read(t.replace(/\]\s*,\s*\[/g, "]["));
+  const a = read(text);
   return a?.k === "mat" ? a : null;
 }
 

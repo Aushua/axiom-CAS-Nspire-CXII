@@ -84,7 +84,7 @@
 - **Automatically label points** names only the points drawn after it's turned on, as on the handheld.
 - **Geometry Angle on Auto follows the document's angle.** On a Radian page set to Auto, a stored angle is stored in radians, so a result that uses it can change.
 - **A new sequence or custom plot is coloured by its own number,** as on the handheld: u1 and p1 are blue, u2 and p2 red, whatever functions are on the page. Saved documents keep their colours.
-- **A comma between a matrix's rows,** as in `[[1,2],[3,4]]`, is a Syntax error, as on the handheld. Type `[1,2;3,4]` or `[[1,2][3,4]]`. Practice still accepts it in an answer.
+- **A comma between a matrix's rows,** as in `[[1,2],[3,4]]`, is a Syntax error, as on the handheld. Type `[1,2;3,4]` or `[[1,2][3,4]]`. Practice and Teacher Kit still accept it in an answer.
 - **A sequence starts at n=0 or later,** as on the handheld. A document saved with an earlier start still opens and draws.
 
 ### Fixed
