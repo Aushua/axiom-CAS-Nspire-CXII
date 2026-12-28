@@ -87,7 +87,7 @@ export function Toaster() {
       onResume={resume}
       position="bottom-center"
       placement="fixed"
-      classNames={{ description: "line-clamp-none" }}
+      classNames={{ description: "line-clamp-none wrap-anywhere" }}
     />
   );
 }

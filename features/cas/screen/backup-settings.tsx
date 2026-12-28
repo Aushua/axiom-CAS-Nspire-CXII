@@ -59,11 +59,11 @@ export function BackupSettings({ onDownload, bringIntoView }: { onDownload: () =
           <FolderSync size={16} aria-hidden className="mt-0.5 shrink-0 text-muted-foreground" />
           {/* Read out here: the page's own live region is behind this dialog. */}
           <div aria-live="polite" className="grid min-w-0 gap-1 text-sm">
-            <span className="font-medium break-words">{s.folder}</span>
+            <span className="font-medium wrap-anywhere">{s.folder}</span>
             {s.problem ? (
               <span className="flex items-start gap-2 text-muted-foreground">
                 <TriangleAlert size={14} aria-hidden className="mt-0.5 shrink-0 text-amber-400" />
-                <span className="min-w-0 break-words">{trouble(s.problem, s.folder, s.failed, refused)}</span>
+                <span className="min-w-0 wrap-anywhere">{trouble(s.problem, s.folder, s.failed, refused)}</span>
               </span>
             ) : (
               s.last !== undefined && (

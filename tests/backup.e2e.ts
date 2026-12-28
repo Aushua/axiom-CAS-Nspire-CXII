@@ -170,6 +170,21 @@ describe("folder backup", () => {
     expect(Object.keys(await browser.evaluate(inFolder))).toContain("Quiz (2).axiom");
   });
 
+  test("a long folder name wraps, and Settings doesn't scroll sideways", async ({ app, screen, browser }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await browser.addInitScript(pickable);
+    await browser.addInitScript(() =>
+      Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle("Everything_".repeat(8), { create: true }) }),
+    );
+    await openCalculator(app, screen);
+    await screen.getByRole("button", "Settings").tap();
+    const settings = screen.getByRole("dialog", "Settings");
+    await settings.getByRole("button", "Choose a folder").tap();
+    await settings.getByText(/^Backed up today/).waitFor();
+
+    expect(await browser.evaluate(() => [...document.querySelectorAll("[role=dialog] *")].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowY === "auto").length)).toBe(0);
+  });
+
   test("Settings has no Backup during Press-to-Test", async ({ app, screen, browser }) => {
     await browser.addInitScript(pickable);
     await browser.addInitScript(() => localStorage.setItem("axiom.ptt", JSON.stringify({ since: Date.now(), angle: "rad" })));
