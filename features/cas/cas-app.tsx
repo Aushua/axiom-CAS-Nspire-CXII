@@ -3977,7 +3977,7 @@ export function CasApp() {
     setDefined(definedNames(e.saved));
     if (home)
       updatePage(home.id, (q) =>
-        q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === Number(n) ? { ...f, text } : f)), selected: undefined } : q,
+        q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === Number(n) ? { ...f, text, row: rowOf(text) } : f)), selected: undefined } : q,
       );
   };
 
