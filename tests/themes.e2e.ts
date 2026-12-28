@@ -62,7 +62,39 @@ describe("themes on a phone", () => {
   });
 });
 
+/** How much of Formula Sheets' sheet is in the window, and whether the calculator's screen is all in view beside it. */
+const sideBySide = () => {
+  const sheet = document.querySelector('aside[aria-label="Formula Sheets"]')!.getBoundingClientRect();
+  const screen = document.querySelector("[data-cas-screen]")!.getBoundingClientRect();
+  return { tall: Math.min(sheet.bottom, innerHeight) - sheet.top, wide: sheet.width, clear: sheet.right <= screen.left, screenIn: screen.top >= 0 && screen.bottom <= innerHeight && screen.right <= innerWidth };
+};
+
+// Each theme puts its add-ons in a different place, and the header, tabs or toolbar over the calculator are of different heights.
+describe("themes on a phone held sideways", () => {
+  for (const [theme, width, height] of [["studio", 844, 390], ["graphite", 667, 375], ["paper", 932, 430], ["deck", 667, 375]] as const)
+    test(`an add-on opens beside the calculator's screen in ${theme} at ${width} × ${height}`, async ({ app, screen, browser }) => {
+      await openIn(app, screen, browser, theme, ADDONS, { width, height });
+      await screen.getByRole("button", "Formula Sheets").tap();
+      await screen.getByRole("button", "Close Formula Sheets").waitFor();
+
+      const at = await browser.evaluate(sideBySide);
+      expect(at.tall).toBeGreaterThan(300);
+      expect(at.wide).toBeGreaterThan(300);
+      expect(at.clear).toBe(true);
+      expect(at.screenIn).toBe(true);
+      await screen.getByRole("button", "Close Formula Sheets").tap();
+      await expect(screen.getByRole("group", "Keypad").getByRole("button", "menu")).toBeInViewport({ ratio: 1 });
+    });
+});
+
 describe("themes on a computer", () => {
+  test("an add-on's sheet isn't squeezed to its header in a short, narrow window", async ({ app, screen, browser }) => {
+    await openIn(app, screen, browser, "studio", ["formulas"], { width: 900, height: 600 });
+    await screen.getByRole("button", "Formula Sheets").tap();
+
+    await expect(screen.getByRole("searchbox", "Search formulas")).toBeInViewport({ ratio: 1 });
+  });
+
   test("Paper keeps the page it hasn't pulled out from making the window scroll sideways", async ({ app, screen, browser }) => {
     await openIn(app, screen, browser, "paper", ["practice"], { width: 1100, height: 700 });
     await screen.getByRole("button", "Practice").waitFor();

@@ -6530,15 +6530,20 @@ export function CasApp() {
     setFront(id);
   };
   const addonOpen = (id: string) => (slot ? id in surfaces : surfaces[id] === "panel");
-  // A phone's sheet starts under the strip (Split's add-ons under its tabs), measured as the page scrolls.
+  // A phone's sheet starts under the strip (Split's add-ons under its tabs), measured as the page scrolls. In a
+  // window too short for that it comes up over the screen's foot; on a phone on its side, where the strip is at
+  // the window's foot, it takes the keypad's side instead, the window's whole height, and the screen stays in view.
   const strip = useRef<HTMLDivElement>(null);
   const phoneTabs = useRef<HTMLDivElement>(null);
-  const [slotTop, setSlotTop] = useState(0);
+  const sideways = useMedia("(orientation: landscape) and (max-height: 499.98px) and (max-width: 1023.98px)");
+  const [slotPlace, setSlotPlace] = useState<{ top: number; left?: number; right?: number }>({ top: 0 });
   useLayoutEffect(() => {
     if (!narrow) return;
     const measure = () => {
-      const el = layout === "split" ? phoneTabs.current : strip.current;
-      if (el) setSlotTop(Math.round(el.getBoundingClientRect().bottom) + (layout === "split" ? 0 : 4));
+      const foot = (el: HTMLElement | null) => Math.round(el?.getBoundingClientRect().bottom ?? 0);
+      if (layout === "split") setSlotPlace({ top: foot(phoneTabs.current) });
+      else if (sideways && screenBox.current) setSlotPlace({ top: 8, left: 8, right: Math.round(document.documentElement.clientWidth - screenBox.current.getBoundingClientRect().left) + 8 });
+      else setSlotPlace({ top: Math.min(foot(strip.current) + 4, innerHeight - SHEET_MIN) });
     };
     measure();
     addEventListener("scroll", measure, { passive: true });
@@ -6547,7 +6552,7 @@ export function CasApp() {
       removeEventListener("scroll", measure);
       removeEventListener("resize", measure);
     };
-  }, [layout, narrow, slotShown]);
+  }, [layout, narrow, sideways, slotShown]);
   /** An add-on's panel, or its page when it has no panel. */
   const openAddon = (id: string) => {
     const a = addons.find((x) => x.id === id);
@@ -7793,8 +7798,9 @@ export function CasApp() {
           {/* The screen fills the width, but no taller than the window leaves room for.
               Over the keypad (phones), it stays pinned under the nav while the keys
               scroll beneath it, except on a phone on its side, where it would fill the window. */}
-          {/* The screen and its strip as one column (on a phone, just one after the other, so the screen still pins). */}
-          <div className={cn("max-lg:contents lg:flex lg:min-w-0 lg:flex-col lg:gap-2 sideways:flex sideways:shrink-0 sideways:flex-col", layout === "deck" ? "lg:w-full" : "lg:max-w-[calc(var(--cas-h)*4/3)] lg:flex-1")}>
+          {/* The screen and its strip as one column (on a phone, just one after the other, so the screen still pins;
+              on its side, as wide as the screen, or a long row of add-ons would squeeze the keypad). */}
+          <div className={cn("max-lg:contents lg:flex lg:min-w-0 lg:flex-col lg:gap-2 sideways:flex sideways:w-[calc(var(--cas-h)*4/3)] sideways:shrink-0 sideways:flex-col", layout === "deck" ? "lg:w-full" : "lg:max-w-[calc(var(--cas-h)*4/3)] lg:flex-1")}>
           <div
             ref={screenBox}
             data-cas-screen
@@ -8395,7 +8401,7 @@ export function CasApp() {
         )}
       </AnimatePresence>
       {/* A phone's add-ons: a sheet over the keypad (Studio, Deck), or Split's page under its tabs. */}
-      {narrow && <div ref={setSlotEl} className={cn("pointer-events-none fixed inset-x-0 bottom-0", layout === "split" ? "z-30" : "z-40")} style={{ top: slotTop }} />}
+      {narrow && <div ref={setSlotEl} className={cn("pointer-events-none fixed inset-x-0 bottom-0", layout === "split" ? "z-30" : "z-40")} style={slotPlace} />}
       <input
         ref={imageInput}
         type="file"
@@ -8763,6 +8769,9 @@ const PYTHON_MENU: Menu = [
   menuSub("TI Draw", [py("from ti_draw import *", "from ti_draw import *\n"), menuRule(menuOff("Shape")), menuOff("Control")]),
 ];
 const SHELL_MENU: Menu = [menuApp("Clear History", "pyClear")];
+
+/** The least a phone's sheet of an add-on is given, in px: its header and something under it. */
+const SHEET_MIN = 240;
 
 /**
  * A layout's sizes (screen/layouts.tsx): the screen as tall as the window allows, and no wider than the
