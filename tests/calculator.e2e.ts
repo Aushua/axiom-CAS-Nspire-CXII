@@ -3,6 +3,24 @@ import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { openCalculator, slowEngine } from "./helpers";
 
+/** Run in the page: at "count" it counts the engine's answers, and at "press" it presses a key with the last of as many. */
+function keyWithAnswer(key: string) {
+  const w = window as { engineAnswers?: string };
+  const post = Worker.prototype.postMessage as (this: Worker, m: unknown) => void;
+  const heard = new WeakSet<Worker>();
+  let [seen, count] = [0, 0];
+  Worker.prototype.postMessage = function (this: Worker, m: unknown) {
+    if (!heard.has(this)) {
+      heard.add(this);
+      this.addEventListener("message", () => {
+        if (w.engineAnswers === "count") seen++;
+        else if (w.engineAnswers === "press" && ++count === seen) document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      });
+    }
+    post.call(this, m);
+  };
+}
+
 // What only the browser can prove: a key goes through the shell, the Giac
 // worker evaluates it and the screen shows what the handheld would. `npm test`
 // runs no Giac, so these are the answers' own tests.
@@ -514,6 +532,27 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("x*3. Result: 15");
     await expect(calculator).toContainText(/\+\s*100[\s\S]*105/);
+  });
+
+  // The answer is worked out, but React hasn't drawn it: a key then went on the end of the line just entered.
+  test("takes a key pressed as the answer arrives as the start of the next entry", async ({ app, screen, browser }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await browser.evaluate(keyWithAnswer, "7");
+    const enter = async (n: number) => {
+      await calculator.pressSequentially(`x:=${n}`);
+      await calculator.press("Enter");
+      await expect(screen.getByRole("status")).toHaveText(`x:=${n}. Result: ${n}`);
+    };
+    // Once the engine is up: how many answers it gives for such a line, then the key with the last of the next one's.
+    await enter(4);
+    await browser.evaluate(() => void ((window as { engineAnswers?: string }).engineAnswers = "count"));
+    await enter(5);
+    await browser.evaluate(() => void ((window as { engineAnswers?: string }).engineAnswers = "press"));
+    await enter(6);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("7. Result: 7");
   });
 
   test("stops a program that never ends at Esc, and answers the next entry", async ({ app, screen }) => {

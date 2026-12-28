@@ -490,8 +490,10 @@ export function CasApp() {
   const waiting = useRef(new KeyQueue());
   /** What's running has waited its turn already, or is a key's own doing. */
   const passing = useRef(false);
-  /** Bumped when an entry ends and as each waiting key is done, so the next is given the screen as that left it. */
+  /** Bumped when an entry ends and as each waiting key is done, so the next is given the page as that left it. */
   const [turn, setTurn] = useState(0);
+  /** One of those is done but not on the page yet: a key taken now would work on the page before it, and undo it. */
+  const settling = useRef(false);
   /** An entry has taken a moment: the screen says so. */
   const [long, setLong] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -1075,7 +1077,7 @@ export function CasApp() {
 
   /** Keeps something the student did for when the entry being worked out is done; false when it can be done now. */
   const hold = useCallback((run: () => void): boolean => {
-    if (passing.current || (!busy.current && !waiting.current.size)) return false;
+    if (passing.current || (!busy.current && !waiting.current.size && !settling.current)) return false;
     waiting.current.push(run);
     return true;
   }, []);
@@ -1089,6 +1091,7 @@ export function CasApp() {
     return () => {
       clearTimeout(t);
       if (!--busy.current) setLong(false);
+      settling.current = true;
       setTurn((n) => n + 1);
     };
   }, [say]);
@@ -1105,6 +1108,9 @@ export function CasApp() {
     waiting.current.clear();
     engine.current?.stop();
   }, []);
+  useLayoutEffect(() => {
+    settling.current = false;
+  }, [turn]);
   // One waiting key at a time, each once the page shows what the one before it did.
   useEffect(() => {
     if (busy.current || definingDoc || !waiting.current.size) return;
@@ -1116,6 +1122,7 @@ export function CasApp() {
         waiting.current.take()?.();
       } finally {
         passing.current = false;
+        settling.current = true;
         setTurn((n) => n + 1);
       }
     });
