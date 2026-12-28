@@ -1578,6 +1578,11 @@ export function CasApp() {
       if (!e || !effect) return;
       // The page's own copies of its curves are in its Graphing Angle; a range typed with them is in the document's, as the one offered is.
       const asCurve = curveSettings(settings);
+      /** Says a graph is plotted, or why there's nothing to see of it; texts: what was typed for it. */
+      const sayPlotted = (graph: string, ...texts: string[]) => {
+        const functions = definedFunctions(e.saved);
+        say(texts.some((t) => undrawnTruth(t, functions)) ? `${graph} isn't drawn: true and false have no value` : `Plotted ${graph}`);
+      };
       if ("define" in effect) {
         const { n, text } = effect.define;
         // The label shows the definition laid out afresh, as the handheld does (a*x^2 → a·x²).
@@ -1599,7 +1604,7 @@ export function CasApp() {
         const own = await curveDefinition(`${fnName(p.id, n)}(x):=${fnBody(text, settings)}`, text, e.giac, settings);
         await e.giac(own);
         e.remember(own);
-        say(undrawnTruth(text, definedFunctions(e.saved)) ? `f${n}(x)=${text} isn't drawn: true and false have no value` : `Plotted f${n}(x)=${text}`);
+        sayPlotted(`f${n}(x)=${text}`, text);
         offerSliders([text], ["x"], p);
         setGraphs((g) => {
           const rest = g.functions.filter((f) => f.n !== n);
@@ -1646,7 +1651,7 @@ export function CasApp() {
         }
         e.remember(def);
         setDefined(definedNames(e.saved));
-        say(`Plotted rel${n}: ${text}`);
+        sayPlotted(`rel${n}: ${text}`, text);
         offerSliders([text], ["x", "y"], p);
         setGraphs((g) => {
           const rest = (g.relations ?? []).filter((r) => r.n !== n);
@@ -1703,7 +1708,8 @@ export function CasApp() {
           }
           e.remember(d);
         }
-        say(polar ? `Plotted r${n}(θ)=${texts[0]}` : `Plotted x${n}(t)=${texts[0]}, y${n}(t)=${texts[1]}`);
+        if (polar) sayPlotted(`r${n}(θ)=${texts[0]}`, texts[0]!);
+        else sayPlotted(`x${n}(t)=${texts[0]}, y${n}(t)=${texts[1]}`, texts[0]!, texts[1]!);
         offerSliders(polar ? texts.slice(0, 1) : texts.slice(0, 2), polar ? ["θ"] : ["t"], p);
         setGraphs((g) => {
           // Polar curves are numbered apart from parametric ones: r1 replaces r1, not x1.
@@ -1833,7 +1839,7 @@ export function CasApp() {
           e.remember(d);
         }
         setDefined(definedNames(e.saved));
-        say(`Plotted u${n}(n)=${texts[0]}`);
+        sayPlotted(`u${n}(n)=${texts[0]}`, texts[0]!);
         setGraphs((g) => {
           const rest = (g.sequences ?? []).filter((s) => s.n !== n);
           const { hidden: _hidden, ...look } = (g.sequences ?? []).find((s) => s.n === n) ?? { colour: numberColour(n) };
@@ -1881,7 +1887,7 @@ export function CasApp() {
           return;
         }
         e.remember(def);
-        say(`Plotted y${y}'=${texts[0]}`);
+        sayPlotted(`y${y}'=${texts[0]}`, texts[0]!);
         offerSliders([texts[0]!], ["x", `y${y}`], p);
         setGraphs((g) => {
           const rest = (g.des ?? []).filter((d) => d.n !== n);

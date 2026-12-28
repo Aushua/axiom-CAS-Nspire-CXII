@@ -182,6 +182,27 @@ describe("pages", () => {
     await expect(screen.getByRole("status")).toHaveText("f1(x)=true*x isn't drawn: true and false have no value");
   });
 
+  const undrawn: [string, RegExp[], string[], string][] = [
+    ["relation", [/Relation$/], ["y=true*x"], "rel1: y=true*x"],
+    ["parametric curve", [/Parametric$/], ["true*t", "Tab", "t"], "x1(t)=true*t, y1(t)=t"],
+    ["polar curve", [/Polar$/], ["true*3"], "r1(θ)=true*3"],
+    ["sequence", [/Sequence$/, /1 Sequence$/], ["true*n"], "u1(n)=true*n"],
+    ["differential equation", [/Diff Eq$/], ["true*x"], "y1'=true*x"],
+  ];
+  for (const [kind, menu, typed, graph] of undrawn)
+    test(`takes a ${kind} with true in it and says it isn't drawn`, async ({ app, screen }) => {
+      await openGraphs(app, screen);
+      const calculator = screen.getByRole("application", "CAS calculator");
+      await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+      await screen.getByRole("menuitem", /Graph Entry\/Edit$/).tap();
+      for (const item of menu) await screen.getByRole("menuitem", item).tap();
+
+      for (const k of typed) await (k === "Tab" ? calculator.press(k) : calculator.pressSequentially(k));
+      await calculator.press("Enter");
+
+      await expect(screen.getByRole("status")).toHaveText(`${graph} isn't drawn: true and false have no value`);
+    });
+
   test("draws a sequence defined from another one", async ({ app, screen, browser }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
