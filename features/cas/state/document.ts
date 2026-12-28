@@ -209,6 +209,8 @@ export type GraphsPage = {
   xml?: string;
   /** A picture behind the graph, as a .tns brings it: a data URL, and its box as fractions of the page's width (x, w) and height (y, h). */
   image?: { src: string; x: number; y: number; w: number; h: number };
+  /** Graphs take their colours by their own number, in the handheld's order (graphs/colours.ts); unset on pages from before, which keep theirs. */
+  numbered?: true;
   functions: GraphFunction[];
   /** Missing on documents saved before relations existed. */
   relations?: GraphRelation[];
@@ -656,6 +658,7 @@ export function newPage(kind: AppKind, problem = 1): Page {
     kind,
     id: newId(),
     problem,
+    numbered: true,
     functions: [],
     window: STANDARD,
     editing: 1,

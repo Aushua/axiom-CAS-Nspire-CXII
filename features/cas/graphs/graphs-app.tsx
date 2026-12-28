@@ -31,7 +31,7 @@ import {
 import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
-import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
+import { autoColour, dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
 import { acrossWindow, autoScale, deName, endNumber, fnName, isPar, isStandardWindow, labelRow, pageNumber, parNames, placePointLabels, relName, stopAt, tickNumber, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphTarget, type Labelled } from "./targets";
@@ -42,34 +42,17 @@ import { RENAME_IN } from "../engine/translate";
 import { FunctionTable } from "../table/function-table";
 import { openTable, sortFns, type TableFn } from "../table/fn-table";
 
-export const CURVE = [palette.casF1, palette.casF2, palette.casF3, palette.casF4, palette.casF5, palette.casF6];
-export const curveColour = (n: number) => CURVE[(n - 1) % CURVE.length]!;
-/** A function's colour: its Attributes' choice, or its place in the palette. */
-const fnColour = (page: GraphsPage, n: number) => {
-  const c = page.functions.find((f) => f.n === n)?.attrs?.colour ?? "";
-  // A name from Attributes, or a hex value from the context menu's Color ▸.
-  return NAMED_COLOURS[c] ?? (c.startsWith("#") ? c : curveColour(n));
-};
-/** A colour of its own (a palette name or hex), as a curve from a handheld file keeps it. */
-const ownColour = (c: string | undefined) => (c ? (NAMED_COLOURS[c] ?? (c.startsWith("#") ? c : undefined)) : undefined);
-/** Relations take the next colours after the functions', unless one has its own. */
-const relColour = (page: GraphsPage, n: number) => ownColour(page.relations?.find((r) => r.n === n)?.colour) ?? curveColour(page.functions.length + n);
-/** Parametric curves take the colours after the relations', and polar curves (numbered apart) after those, unless one has its own. */
+/** The colour a graph is drawn in: the one it has of its own (a palette name, or a hex from the context menu's Color ▸ or a handheld file), or its number's. */
+const drawnIn = (page: GraphsPage, kind: Parameters<typeof autoColour>[1], n: number, own?: string) =>
+  (own && (NAMED_COLOURS[own] ?? (own.startsWith("#") ? own : undefined))) || NAMED_COLOURS[autoColour(page, kind, n)]!;
+const fnColour = (page: GraphsPage, n: number) => drawnIn(page, "fn", n, page.functions.find((f) => f.n === n)?.attrs?.colour);
+const relColour = (page: GraphsPage, n: number) => drawnIn(page, "rel", n, page.relations?.find((r) => r.n === n)?.colour);
+/** Polar curves are numbered apart from parametric ones. */
 const parColour = (page: GraphsPage, c: { n: number; polar?: boolean; colour?: string }) =>
-  ownColour(c.colour ?? page.parametrics?.find((q) => q.n === c.n && !q.polar === !c.polar)?.colour) ??
-  curveColour(page.functions.length + (page.relations?.length ?? 0) + (c.polar ? (page.parametrics ?? []).filter((q) => !q.polar).length : 0) + c.n);
-/** Sequences, after the Diff Eqs', unless one has its own. */
-const seqColour = (page: GraphsPage, n: number) =>
-  ownColour(page.sequences?.find((s) => s.n === n)?.colour) ??
-  curveColour(page.functions.length + (page.relations?.length ?? 0) + (page.parametrics?.length ?? 0) + (page.des?.length ?? 0) + n);
-
-/** Diff Eq solution curves, after the parametric curves', unless one has its own. */
-const deColour = (page: GraphsPage, n: number) =>
-  ownColour(page.des?.find((d) => d.n === n)?.colour) ??
-  curveColour(page.functions.length + (page.relations?.length ?? 0) + (page.parametrics?.length ?? 0) + n);
-
-/** A Custom plot's, unless it has its own. */
-const customColour = (page: GraphsPage, n: number) => ownColour(page.customPlots?.find((c) => c.n === n)?.colour) ?? curveColour(n + 4);
+  drawnIn(page, c.polar ? "polar" : "par", c.n, c.colour ?? page.parametrics?.find((q) => q.n === c.n && !q.polar === !c.polar)?.colour);
+const seqColour = (page: GraphsPage, n: number) => drawnIn(page, "seq", n, page.sequences?.find((s) => s.n === n)?.colour);
+const deColour = (page: GraphsPage, n: number) => drawnIn(page, "de", n, page.des?.find((d) => d.n === n)?.colour);
+const customColour = (page: GraphsPage, n: number) => drawnIn(page, "custom", n, page.customPlots?.find((c) => c.n === n)?.colour);
 
 /** A Custom plot draws its sequences' terms from n=1 to this one, as the handheld's does each time a document opens. */
 const CUSTOM_LAST = 99;
@@ -818,7 +801,7 @@ export function GraphsApp({
       g.lineWidth = Math.max(1, size.w * 0.003);
       for (const set of ghosts.current)
         for (const s of set) {
-          g.strokeStyle = curveColour(s.n);
+          g.strokeStyle = fnColour(page, s.n);
           g.beginPath();
           let pen = false;
           s.xs.forEach((x, i) => {
@@ -891,7 +874,7 @@ export function GraphsApp({
     }
     // Scatter plots: a small square per point, in the plot's colour.
     for (const sc of scatterPts) {
-      g.fillStyle = curveColour(sc.n);
+      g.fillStyle = drawnIn(page, "scatter", sc.n);
       for (const [x, y] of sc.pts)
         g.fillRect(((x - ww.xmin) / (ww.xmax - ww.xmin)) * size.w - 2.5, ((ww.ymax - y) / (ww.ymax - ww.ymin)) * size.h - 2.5, 5, 5);
     }
@@ -1425,15 +1408,15 @@ function ToolOverlay({
       </>
     );
   }
-  const colour = curveColour(tool.fn);
+  const colour = fnColour(page, tool.fn);
   if (tool.kind === "trace" && tool.all) {
     // Trace All: a mark on each function, and each one's point listed in its colour.
     return (
       <>
-        {allYs.map((p) => Number.isFinite(p.y) && <TraceMark key={p.n} x={px(tool.x)} y={py(p.y)} colour={curveColour(p.n)} fs={fs} />)}
+        {allYs.map((p) => Number.isFinite(p.y) && <TraceMark key={p.n} x={px(tool.x)} y={py(p.y)} colour={fnColour(page, p.n)} fs={fs} />)}
         <div className="absolute bottom-[1.2cqw] right-[1.6cqw] flex flex-col items-end whitespace-nowrap" style={{ fontSize: fs }}>
           {allYs.map((p) => (
-            <span key={p.n} className="font-casui" style={{ color: curveColour(p.n) }}>
+            <span key={p.n} className="font-casui" style={{ color: fnColour(page, p.n) }}>
               <b className="font-casmath">f{p.n}:</b> ({pageNumber(page, tool.x)} , {Number.isFinite(p.y) ? pageNumber(page, p.y) : "undef"})
             </span>
           ))}

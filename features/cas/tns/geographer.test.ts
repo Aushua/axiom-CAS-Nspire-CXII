@@ -472,13 +472,13 @@ describe("readGeoGrapher on a Graphs page", () => {
     const g = readGeoGrapher([
       ...win({}),
       ...fn(1, 20, "x"),
-      // rel1 comes after one function: Axiom's second colour, red, is its own; rel2 is black.
-      o("graph_r", { id: "22", par: "1", graph_rg: "", rllb: "rel1", rlst: "y>x", alco: String(0xff0000 ^ 0x010000) }),
+      // rel1's is blue by its number, and rel2's would be red.
+      o("graph_r", { id: "22", par: "1", graph_rg: "", rllb: "rel1", rlst: "y>x", alco: String(0x0000ff ^ 0x010000) }),
       o("graph_r", { id: "23", par: "1", graph_rg: "", rllb: "rel2", rlst: "x=2", alco: "65536" }),
       o("graphp", { id: "24", par: "1", graphp_e: "", "graphp_e.tmin": "0", "graphp_e.tmax": "6", "graphp_e.step": "0.1", expu: "cos(t)", expv: "sin(t)", preu: "x1", alco: String(0x993300 ^ 0x010000) }),
     ]);
     expect(g.relations.map((r) => r.colour)).toEqual([undefined, "Black"]);
-    expect(g.parametrics.map((c) => c.colour)).toEqual(["#993300"]);
+    expect(g.parametrics.map((c) => c.colour)).toEqual(["Brown"]);
   });
 
   it("keeps a typed scale and works an Auto one out", () => {
@@ -509,12 +509,12 @@ describe("readGeoGrapher on a Graphs page", () => {
       ...win({}),
       // f1 in the handheld's blue (Axiom's own first colour), thick and dotted.
       ...fn(1, 20, "x^(2)", { alco: "65791", apth: "2", apst: "1" }),
-      // f2 medium (Axiom's own unset weight) and dashed, in black, which Axiom never picks by itself.
+      // f2 medium (Axiom's own unset weight) and dashed, in black, which isn't its number's.
       ...fn(2, 22, "sin(x)", { alco: "65536", apth: "1", apst: "2" }),
-      // f3 in the handheld's default thin, continuous line (thin is not Axiom's default), in a colour with no name.
+      // f3 in the handheld's default thin, continuous line (thin is not Axiom's default), in brown.
       ...fn(3, 24, "2*x", { alco: String(0x993300 ^ 0x010000), apth: "0", apst: "0" }),
     ]);
-    expect(g.functions.map((f) => f.attrs)).toEqual([{ weight: "Thick", style: "Dotted" }, { style: "Dashed", colour: "Black" }, { weight: "Thin", colour: "#993300" }]);
+    expect(g.functions.map((f) => f.attrs)).toEqual([{ weight: "Thick", style: "Dotted" }, { style: "Dashed", colour: "Black" }, { weight: "Thin", colour: "Brown" }]);
   });
 
   it("reads relations, parametric and polar curves and scatter plots", () => {

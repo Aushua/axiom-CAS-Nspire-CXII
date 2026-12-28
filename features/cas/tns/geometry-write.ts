@@ -63,6 +63,7 @@ const TI_COLOURS: Record<string, string> = {
   Purple: "#ff00ff",
   Teal: "#3399ff",
   Black: "#000000",
+  Brown: "#993300",
 };
 /** An object's line or point colour: black unless Attributes chose one. */
 const lineColour = (a?: GeoAttrs) => ggColour(a?.colour ? (TI_COLOURS[a.colour] ?? (a.colour.startsWith("#") ? a.colour : "#000000")) : "#000000");

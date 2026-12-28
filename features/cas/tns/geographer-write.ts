@@ -27,6 +27,7 @@
  */
 import { resolve, type GeoObj } from "../geometry/model";
 import { evalNumber, freeNames } from "../geometry/numeric";
+import { autoColour } from "../graphs/colours";
 import { windowNumber, type GraphWindow } from "../graphs/model";
 import { bin, mapAst, num, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
@@ -66,13 +67,11 @@ const TI_COLOURS: Record<string, string> = {
   Purple: "#ff00ff",
   Teal: "#3399ff",
   Black: "#000000",
+  Brown: "#993300",
 };
-/** The curve colours a page takes in turn when none is chosen (graphs-app.tsx's CURVE, by name). */
-const AUTO = ["Blue", "Red", "Green", "Orange", "Purple", "Teal"];
-const autoColour = (n: number) => TI_COLOURS[AUTO[(((n - 1) % AUTO.length) + AUTO.length) % AUTO.length]!]!;
-/** In the handheld's own shade: a curve in any other turns black there once a slider redraws it (checked on a real CX II CAS). */
-const colourOf = (chosen: string | undefined, n: number) =>
-  ggColour(shaded(chosen && chosen !== "Auto" ? (TI_COLOURS[chosen] ?? (chosen.startsWith("#") ? chosen : autoColour(n))) : autoColour(n)));
+/** A graph's colour, its own or the one the page draws it in, in the handheld's own shade: a curve in any other turns black there once a slider redraws it (checked on a real CX II CAS). */
+const colourOf = (p: GraphsPage, kind: Parameters<typeof autoColour>[1], n: number, chosen?: string) =>
+  ggColour(shaded((chosen && (TI_COLOURS[chosen] ?? (chosen.startsWith("#") ? chosen : undefined))) || TI_COLOURS[autoColour(p, kind, n)]!));
 
 /** The same colour as a variable's c: 0xRRGGBB, one less red than on the card (255 is its 254), as the handheld has its own brown and dark grey. */
 const rgb = (card: number) => (card >>> 16 === 0xfe ? card + 0x010000 : card - 0x010000);
@@ -519,9 +518,7 @@ export function graphsUnwritten(p: GraphsPage, functions?: ReadonlyMap<string, {
 /** A graph's label's asho: hidden with the graph, or on its own (Hide on the label), its graph shown (checked on a real CX II CAS). */
 const labelShown = (p: GraphsPage, name: string, hidden: boolean | undefined) => (hidden || p.hiddenLabels?.includes(`label:${name}`) ? 0 : 1);
 
-/** A sequence's colour: its own, or its place after the functions, relations, parametric curves and Diff Eqs, as the page draws it. */
-const seqColour = (p: GraphsPage, s: GraphSequence) =>
-  colourOf(s.colour, p.functions.length + (p.relations?.length ?? 0) + (p.parametrics?.length ?? 0) + (p.des?.length ?? 0) + s.n);
+const seqColour = (p: GraphsPage, s: GraphSequence) => colourOf(p, "seq", s.n, s.colour);
 
 /**
  * Whether the handheld can draw a sequence: its n starts at 0 or later, so one
@@ -633,7 +630,7 @@ function customPlotObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
     if (!pair) continue;
     const names = pair.map((s) => `u${s.n}`);
     // The colour the page draws it in.
-    const colour = colourOf(c.colour, c.n + 4);
+    const colour = colourOf(p, "custom", c.n, c.colour);
     const shown = c.hidden ? 0 : 1;
     const terms = names.map((u) =>
       objs.add("expression", "r_expr", [], [
@@ -691,9 +688,7 @@ export function sequenceSym(p: GraphsPage): (SymVar & { name: string })[] {
   });
 }
 
-/** A Diff Eq's colour: its own, or its place after the functions, relations and parametric curves, as the page draws it. */
-const deColour = (p: GraphsPage, d: GraphDE) =>
-  colourOf(d.colour, p.functions.length + (p.relations?.length ?? 0) + (p.parametrics?.length ?? 0) + d.n);
+const deColour = (p: GraphsPage, d: GraphDE) => colourOf(p, "de", d.n, d.colour);
 
 /**
  * The page's Diff Eqs that go in the handheld's system, in order. It solves a
@@ -877,8 +872,6 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   const w = p.window;
   const objs = new GgObjects();
   const sys = axesObjects(objs, w, { axes: p.axes, grid: p.grid, endValues: !p.hideEndValues });
-  const nF = p.functions.length;
-  const nR = p.relations?.length ?? 0;
   /** Each function's graph, for what Analyze Graph marked on it. */
   const graphs = new Map<number, number>();
   /** Each relation's, for what Analyze Conics did. */
@@ -902,7 +895,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   ];
 
   for (const f of [...p.functions].sort((a, b) => a.n - b.n)) {
-    const colour = colourOf(f.attrs?.colour, f.n);
+    const colour = colourOf(p, "fn", f.n, f.attrs?.colour);
     const text = tiExpression(f.text, f.condition?.text);
     const members = familyMembers(text);
     if (members) {
@@ -949,7 +942,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   }
 
   for (const r of [...(p.relations ?? [])].sort((a, b) => a.n - b.n)) {
-    const colour = colourOf(r.colour, nF + r.n);
+    const colour = colourOf(p, "rel", r.n, r.colour);
     // The side after the relation sign, where the handheld works the curve out for itself.
     const text = tiExpression(r.text);
     const rhs = text.split(/[=<>≤≥≠]/).slice(1).join("") || text;
@@ -967,10 +960,9 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
     relations.set(r.n, { graph, colour });
   }
 
-  // Polar curves are numbered apart from parametric ones (x1 and r1 both), and take the colours after theirs, as the page draws them.
-  const nP = (p.parametrics ?? []).filter((c) => !c.polar).length;
+  // Polar curves are numbered apart from parametric ones (x1 and r1 both).
   for (const c of [...(p.parametrics ?? [])].sort((a, b) => a.n - b.n)) {
-    const colour = colourOf(c.colour, nF + nR + (c.polar ? nP : 0) + c.n);
+    const colour = colourOf(p, c.polar ? "polar" : "par", c.n, c.colour);
     const range = `<gg:step>${ggNum(c.tstep)}</gg:step><gg:tmin>${ggNum(c.tmin)}</gg:tmin><gg:tmax>${ggNum(c.tmax)}</gg:tmax>`;
     if (c.polar) {
       const r = tiExpression(c.x);
@@ -1000,7 +992,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   }
 
   for (const s of [...(p.scatters ?? [])].sort((a, b) => a.n - b.n)) {
-    const colour = colourOf(undefined, s.n);
+    const colour = colourOf(p, "scatter", s.n);
     const ex = expression(s.x, "", s.x, ggColour("#000000"));
     const ey = expression(s.y, "", s.y, ggColour("#000000"));
     const pair = objs.add("systexpression", "r_systexpr", [ex, ey], [["lbl", `s${s.n}`]]);
@@ -1045,13 +1037,10 @@ export function graphsSym(p: GraphsPage, degree = Math.PI / 180): (SymVar & { na
   const out: (SymVar & { name: string })[] = [];
   // Each curve's colour goes with it as plain 0xRRGGBB (the entry's c): the handheld draws a
   // function from its entry's colour, black for 0 (checked on a real CX II CAS: f1 is c 255, blue).
-  const nF = p.functions.length;
-  const nR = p.relations?.length ?? 0;
-  const nP = (p.parametrics ?? []).filter((c) => !c.polar).length;
-  for (const f of p.functions) out.push({ t: 6, name: `f${f.n}`, params: "x", value: tiExpression(f.text, f.condition?.text), c: rgb(colourOf(f.attrs?.colour, f.n)) });
-  for (const r of p.relations ?? []) out.push({ t: 6, name: `rel${r.n}`, params: "x,y", value: tiExpression(r.text), c: rgb(colourOf(r.colour, nF + r.n)) });
+  for (const f of p.functions) out.push({ t: 6, name: `f${f.n}`, params: "x", value: tiExpression(f.text, f.condition?.text), c: rgb(colourOf(p, "fn", f.n, f.attrs?.colour)) });
+  for (const r of p.relations ?? []) out.push({ t: 6, name: `rel${r.n}`, params: "x,y", value: tiExpression(r.text), c: rgb(colourOf(p, "rel", r.n, r.colour)) });
   for (const c of p.parametrics ?? []) {
-    const k = rgb(colourOf(c.colour, nF + nR + (c.polar ? nP : 0) + c.n));
+    const k = rgb(colourOf(p, c.polar ? "polar" : "par", c.n, c.colour));
     if (c.polar) out.push({ t: 6, name: `r${c.n}`, params: "θ", value: tiExpression(c.x), c: k });
     else out.push({ t: 6, name: `x${c.n}`, params: "t", value: tiExpression(c.x), c: k }, { t: 6, name: `y${c.n}`, params: "t", value: tiExpression(c.y), c: k });
   }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** The colours the Attributes dialogs offer (Graphs' functions, Geometry's objects), by the names they list. */
 import { palette } from "@/shared/lib/tokens";
+import type { GraphsPage } from "../state/document";
 
 export const NAMED_COLOURS: Record<string, string> = {
   Blue: palette.casF1,
@@ -10,15 +11,47 @@ export const NAMED_COLOURS: Record<string, string> = {
   Purple: palette.casF5,
   Teal: palette.casF6,
   Black: palette.casInk,
+  Brown: palette.casF7,
 };
 
+/** The handheld's order, f1 to f7 and round again, Purple for its magenta (read off a real CX II CAS, f1 to f13). */
+const ORDER = ["Blue", "Red", "Black", "Purple", "Green", "Orange", "Brown"];
+/** The order pages had before `numbered`, which they keep. */
+const EARLIER = ["Blue", "Red", "Green", "Orange", "Purple", "Teal"];
+
 /**
- * The colour a new sequence or custom plot is given, by its own number: u1 and
- * p1 are blue and u2 red beside any f1 (checked on a real CX II CAS). It's
- * kept with the entry, as one without a colour takes the next after the page's
- * other curves, and those in documents already saved keep that.
+ * A graph's colour by its own number: u1, r1 and p1 are blue and u3 black
+ * beside any f1 (checked on a real CX II CAS). A new sequence or custom plot
+ * keeps it with the entry, for a page saved before `numbered`.
  */
-export const numberColour = (n: number): string => Object.keys(NAMED_COLOURS)[(n - 1) % 6]!;
+export const numberColour = (n: number): string => ORDER[(n - 1) % ORDER.length]!;
+
+/**
+ * A differential equation's solution: the handheld keeps four colours for each
+ * one's four solutions, y1's from the seventh on, so y1 is brown and y2
+ * magenta (checked on a real CX II CAS).
+ */
+export const solutionColour = (n: number): string => numberColour(4 * n + 3);
+
+/** A graph's colour while none is chosen for it, by name. */
+export function autoColour(p: GraphsPage, kind: "fn" | "rel" | "par" | "polar" | "de" | "seq" | "custom" | "scatter", n: number): string {
+  if (p.numbered) return kind === "de" ? solutionColour(n) : numberColour(n);
+  // Before, each kind took the colours after those of the kinds ahead of it.
+  const rel = p.functions.length;
+  const par = rel + (p.relations?.length ?? 0);
+  const de = par + (p.parametrics?.length ?? 0);
+  const before = {
+    fn: 0,
+    scatter: 0,
+    custom: 4,
+    rel,
+    par,
+    polar: par + (p.parametrics ?? []).filter((c) => !c.polar).length,
+    de,
+    seq: de + (p.des?.length ?? 0),
+  }[kind];
+  return EARLIER[(before + n - 1) % EARLIER.length]!;
+}
 
 /** The Colour field's choices: Auto (the default) first. */
 export const COLOUR_OPTIONS = ["Auto", ...Object.keys(NAMED_COLOURS)];

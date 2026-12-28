@@ -16,6 +16,7 @@
  * the student is told; labels, tick numbers and other decoration are not.
  */
 import { coordsFrom, meet, placeOn, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
+import { numberColour, solutionColour } from "../graphs/colours";
 import { autoScale, windowInput, type GraphWindow, type Mark } from "../graphs/model";
 import { DE_DEFAULTS, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
@@ -861,34 +862,17 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   // A plane Geometry page writes its axes as shown even when the analytic window is hidden:
   // the card's mode says which, 0 showing it and 2 not (checked on a real CX II CAS).
   const axes = app === "geometry" && fig.mode !== undefined ? fig.mode === "0" : axisShown;
-  // A relation or curve keeps its colour only when it isn't the one Axiom would give it in its
-  // place (after the functions, the relations …), so the page keeps Axiom's own palette otherwise.
+  // A graph keeps its colour only when it isn't the one its number gives it, so the page keeps Axiom's own palette otherwise.
   const system = readSystem(raw);
   if (system) lost += system.lost;
   const des = system?.des ?? [];
-  const nF = functions.length;
-  const nP = parametrics.filter((c) => !c.polar).length;
-  const own = (hex: string | undefined, place: number) => (hex && hex !== AUTO_TI[(place - 1) % AUTO_TI.length] ? (TI_NAMED[hex] ?? hex) : undefined);
-  for (const r of relations) {
-    const c = own(r.colour, nF + r.n);
-    if (c) r.colour = c;
-    else delete r.colour;
-  }
-  for (const c of parametrics) {
-    const k = own(c.colour, nF + relations.length + (c.polar ? nP : 0) + c.n);
-    if (k) c.colour = k;
-    else delete c.colour;
-  }
-  for (const d of des) {
-    const k = own(d.colour, nF + relations.length + parametrics.length + d.n);
-    if (k) d.colour = k;
-    else delete d.colour;
-  }
-  for (const s of sequences) {
-    const k = own(s.colour, nF + relations.length + parametrics.length + des.length + s.n);
-    if (k) s.colour = k;
-    else delete s.colour;
-  }
+  const own = (g: { n: number; colour?: string }, auto: string) => {
+    const c = ownColour(g.colour, auto);
+    if (c) g.colour = c;
+    else delete g.colour;
+  };
+  for (const g of [...relations, ...parametrics, ...sequences]) own(g, numberColour(g.n));
+  for (const d of des) own(d, solutionColour(d.n));
   const hideEndValues = axesSys?.fields.aalh === "1";
   // The analytic window as the file has it: nothing to say of one that's hidden, empty and as the handheld starts it (−10 to 10 across).
   const usual = Math.abs(umin + 10) + Math.abs(umax - 10) < 1e-6;
@@ -987,9 +971,9 @@ function readWindow(raw: RawObj[], f: Record<string, string>, xmin: number, xmax
 }
 
 /** The handheld's colours for Axiom's named ones, as export writes them (its list has no purple or teal: the nearest). */
-const TI_NAMED: Record<string, string> = { "#0000ff": "Blue", "#ff0000": "Red", "#008000": "Green", "#ff9933": "Orange", "#ff00ff": "Purple", "#3399ff": "Teal", "#000000": "Black" };
-/** The colours Axiom gives f1, f2 … in turn when none is chosen (graphs-app.tsx), as the handheld's. */
-const AUTO_TI = ["#0000ff", "#ff0000", "#008000", "#ff9933", "#ff00ff", "#3399ff"];
+const TI_NAMED: Record<string, string> = { "#0000ff": "Blue", "#ff0000": "Red", "#008000": "Green", "#ff9933": "Orange", "#ff00ff": "Purple", "#3399ff": "Teal", "#000000": "Black", "#993300": "Brown" };
+/** The handheld's colour as Axiom names it, or nothing when it's the one Axiom would give the graph anyway. */
+const ownColour = (hex: string | undefined, auto: string) => (hex && TI_NAMED[hex] !== auto ? (TI_NAMED[hex] ?? hex) : undefined);
 
 /**
  * A function graph's Line Weight (apth: 0 thin, the handheld's default, 1
@@ -1008,7 +992,7 @@ function graphAttrs(o: RawObj, n: number): GraphFunction["attrs"] | undefined {
   // 0 is no colour of its own (TI writes it on numbers and texts), not #010000.
   if (o.fields.alco && Number.isInteger(c) && c > 0) {
     const hex = unshaded(`#${((c ^ 0x010000) & 0xffffff).toString(16).padStart(6, "0")}`);
-    if (hex !== AUTO_TI[(n - 1) % AUTO_TI.length]) colour = TI_NAMED[hex] ?? hex;
+    colour = ownColour(hex, numberColour(n));
   }
   const attrs = { ...(weight ? { weight } : {}), ...(style ? { style } : {}), ...(colour ? { colour } : {}) };
   return Object.keys(attrs).length ? attrs : undefined;

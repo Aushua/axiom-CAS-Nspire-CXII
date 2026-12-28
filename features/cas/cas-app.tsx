@@ -351,6 +351,9 @@ function withScratchPages(doc: CasDocument): CasDocument {
   const pages = doc.pages.slice();
   if (!pages.some((p) => p.kind === "calculator")) pages.unshift(newPage("calculator"));
   if (!pages.some((p) => p.kind === "graphs")) pages.push(newPage("graphs"));
+  // The Graph page is the same one for good, so one from before with nothing on it takes a new page's colours.
+  const empty = (p: GraphsPage) => [p.functions, p.relations, p.parametrics, p.des, p.sequences, p.customPlots, p.scatters].every((l) => !l?.length);
+  pages.forEach((p, i) => p.kind === "graphs" && !p.numbered && empty(p) && (pages[i] = { ...p, numbered: true }));
   return { ...doc, title: "Scratchpad", pages };
 }
 const freshScratch = (): Saved => ({ doc: withScratchPages(newDocument()), settings: docDefaults(), definitions: [] });
@@ -3053,7 +3056,7 @@ export function CasApp() {
               { label: "Graph:", value: `f${picked!.n}`, options: fns },
               { label: "Line Weight:", value: a?.weight ?? "Medium", options: ["Thin", "Medium", "Thick"] },
               { label: "Line Style:", value: a?.style ?? "Continuous", options: ["Continuous", "Dotted", "Dashed"] },
-              { label: "Colour:", value: a?.colour ?? "Auto", options: ["Auto", "Blue", "Red", "Green", "Orange", "Purple", "Teal", "Black"] },
+              { label: "Colour:", value: a?.colour ?? "Auto", options: COLOUR_OPTIONS },
             ],
             build: "attrs:{0}:{1}:{2}:{3}",
           }),

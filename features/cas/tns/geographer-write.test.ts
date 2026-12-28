@@ -211,7 +211,7 @@ describe("graphsCard", () => {
     const g = readGeoGrapher(rawObjects(graphsCard(p)));
     expect(g.functions.map((f) => f.attrs)).toEqual([{ weight: "Thin" }, undefined]);
     expect(g.relations.map((r) => r.colour)).toEqual(["Black", undefined]);
-    expect(g.parametrics.map((c) => c.colour)).toEqual(["#993300"]);
+    expect(g.parametrics.map((c) => c.colour)).toEqual(["Brown"]);
     expect(g.hideEndValues).toBe(true);
   });
 
@@ -256,9 +256,9 @@ describe("sequences", () => {
 
   it("are the problem's variables u1(n), with how they're worked out and their initial terms", () => {
     expect(graphsSym(page).slice(1, 5)).toEqual([
-      { t: 6, f: 0x80000, name: "u1", params: "n", value: "0.8*u1(n-1)+2", c: 0xff0000, x: "1,−1,0,0.8*u1(n-1)+2" },
+      { t: 6, f: 0x80000, name: "u1", params: "n", value: "0.8*u1(n-1)+2", c: 0x0000ff, x: "1,−1,0,0.8*u1(n-1)+2" },
       { t: 1, f: 256, name: "u1.initialterms", value: "{5}" },
-      { t: 6, f: 0x80000, name: "u2", params: "n", value: "n^2/4-3", c: 0x008000, x: "0,0,0,n^2/4-3" },
+      { t: 6, f: 0x80000, name: "u2", params: "n", value: "n^2/4-3", c: 0xff0000, x: "0,0,0,n^2/4-3" },
       { t: 1, f: 256, name: "u2.initialterms", value: "{}" },
     ]);
   });
@@ -564,11 +564,11 @@ describe("graphsSym", () => {
       sliders: [{ name: "a", value: -1.5, min: -5, max: 5, step: "auto" } as NonNullable<GraphsPage["sliders"]>[number]],
     });
     expect(graphsSym(p)).toEqual([
-      // Each curve's colour as plain 0xRRGGBB, in turn after the functions: blue, red, green.
+      // Each curve's colour as plain 0xRRGGBB, by its own number: the first of each kind is blue.
       { t: 6, name: "f1", params: "x", value: "piecewise(x^2,x≤2)", c: 0x0000ff },
-      { t: 6, name: "rel1", params: "x,y", value: "y>x-3", c: 0xff0000 },
-      { t: 6, name: "x1", params: "t", value: "cos(t)", c: 0x008000 },
-      { t: 6, name: "y1", params: "t", value: "sin(t)", c: 0x008000 },
+      { t: 6, name: "rel1", params: "x,y", value: "y>x-3", c: 0x0000ff },
+      { t: 6, name: "x1", params: "t", value: "cos(t)", c: 0x0000ff },
+      { t: 6, name: "y1", params: "t", value: "sin(t)", c: 0x0000ff },
       { t: 3, name: "a", value: "−1.5" },
     ]);
   });
@@ -634,7 +634,23 @@ describe("the card's pieces", () => {
     const p = graphs({ functions: ["Teal", "#993300", "#555555", "Red"].map((colour, i) => ({ n: i + 1, text: "k*x", row: [], attrs: { colour } })) });
     expect(graphsSym(p).map((v) => v.c)).toEqual([0x1e90ff, 0x993300, 0x555555, 0xff0000]);
     expect([...graphsCard(p).matchAll(/<gg:acol>(\d+)<\/gg:acol><gg:relv>[^<]*<\/gg:relv><gg:lbl>f\d<\/gg:lbl><gg:stat>8208</g)].map((m) => Number(m[1]))).toEqual([0x1f90ff, 0x9a3300, 0x565555, 0xfe0000]);
-    expect(readGeoGrapher(rawObjects(graphsCard(p))).functions.map((g) => g.attrs?.colour)).toEqual(["Teal", "#993300", "#555555", "Red"]);
+    expect(readGeoGrapher(rawObjects(graphsCard(p))).functions.map((g) => g.attrs?.colour)).toEqual(["Teal", "Brown", "#555555", "Red"]);
+  });
+
+  it("carry a page from before in the colours it had, and a new one's in the handheld's", () => {
+    const over: Partial<GraphsPage> = {
+      functions: [1, 2, 3].map((n) => fn(n, `x+${n}`)),
+      relations: [{ n: 1, text: "x=2", row: [], op: "=" }],
+      scatters: [{ n: 3, x: "a", y: "b" }],
+    };
+    const colours = (p: GraphsPage) => {
+      const g = readGeoGrapher(rawObjects(graphsCard(p)));
+      return [...g.functions.map((f) => f.attrs?.colour), g.relations[0]!.colour];
+    };
+    // Read back, only what isn't the number's own colour is kept: f3's green, and rel1's orange, after the three functions.
+    expect(colours(graphs({ ...over, numbered: undefined }))).toEqual([undefined, undefined, "Green", "Orange"]);
+    expect(colours(graphs(over))).toEqual([undefined, undefined, undefined, undefined]);
+    expect(graphsSym(graphs(over)).map((v) => v.c)).toEqual([0x0000ff, 0xff0000, 0, 0x0000ff]);
   });
 
   it("wraps objects in one GeoGrapher widget", () => {
