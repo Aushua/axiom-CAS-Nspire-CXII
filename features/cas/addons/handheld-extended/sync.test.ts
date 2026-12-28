@@ -278,3 +278,75 @@ describe("before anything goes over a file on the handheld", () => {
     expect([plan.missing.map((f) => f.path), plan.different.map((f) => f.path)]).toEqual([["/Gone.tns"], [CALC]]);
   });
 });
+
+describe("a document renamed, moved or deleted on the handheld from Axiom", () => {
+  const rec = () => files.getFile(PATH);
+
+  it("is still the copy here's file after a rename, and Sync lists it once", async () => {
+    await opened("monday");
+    await files.renameOnHandheld(link, CALC, "/Term 1.tns");
+    expect((await rec())!.calc).toBe("/Term 1.tns");
+    expect((await compare(link)).map((r) => [r.path, r.action])).toEqual([["/Term 1.tns", "same"]]);
+  });
+
+  it("is followed when a folder it's in, at any depth, is renamed", async () => {
+    await opened("monday");
+    calc.dirs.add("/Maths");
+    calc.dirs.add("/Maths/Term 1");
+    await files.renameOnHandheld(link, CALC, "/Maths/Term 1/Homework.tns");
+    await files.renameOnHandheld(link, "/Maths", "/Methods");
+    expect((await rec())!.calc).toBe("/Methods/Term 1/Homework.tns");
+    expect((await compare(link)).map((r) => r.action)).toEqual(["same"]);
+  });
+
+  it("doesn't take a folder whose name only starts the same", async () => {
+    await opened("monday");
+    calc.dirs.add("/Home");
+    await files.renameOnHandheld(link, "/Home", "/House");
+    expect((await rec())!.calc).toBe(CALC);
+  });
+
+  it("keeps a change waiting to be sent, and sends it to the new name", async () => {
+    await opened("monday");
+    await files.saveDoc(PATH, saying("tuesday"));
+    await files.patch(PATH, { calcPending: true });
+    await files.renameOnHandheld(link, CALC, "/Term 1.tns");
+    await sendCopy(link, await row());
+    expect([...calc.files.keys()]).toEqual(["/Term 1.tns"]);
+    expect(says(calc.files.get("/Term 1.tns")!)).toBe("tuesday");
+  });
+
+  it("isn't renamed onto a name that's taken, and stays linked", async () => {
+    await opened("monday");
+    calc.files.set("/Other.tns", tns(saying("theirs")));
+    await expect(files.renameOnHandheld(link, CALC, "/Other.tns")).rejects.toThrow(/already there/);
+    expect((await rec())!.calc).toBe(CALC);
+  });
+
+  it("takes the place of a copy whose own file had gone from there", async () => {
+    await opened("monday");
+    const old = tns(saying("theirs"));
+    await files.put({ path: "My Documents/Old.tns", type: "file", bytes: old, size: old.length, modified: DATED, calc: "/Old.tns" });
+    await files.renameOnHandheld(link, CALC, "/Old.tns");
+    expect((await files.getFile("My Documents/Old.tns"))!.calc).toBeUndefined();
+    expect((await rec())!.calc).toBe("/Old.tns");
+  });
+
+  it("leaves the copy here, no longer linked, once it's deleted", async () => {
+    await opened("monday");
+    await files.deleteOnHandheld(link, CALC, false);
+    expect(calc.files.has(CALC)).toBe(false);
+    expect(await rec()).toMatchObject({ path: PATH, type: "file" });
+    expect(await rec()).not.toHaveProperty("calc");
+    expect(await rec()).not.toHaveProperty("calcSeen");
+    expect(await compare(link)).toEqual([]);
+  });
+
+  it("stays linked when the handheld won't delete it", async () => {
+    await opened("monday");
+    calc.dirs.add("/Maths");
+    await files.renameOnHandheld(link, CALC, "/Maths/Homework.tns");
+    await expect(files.deleteOnHandheld(link, "/Maths", true)).rejects.toThrow(/couldn't delete/);
+    expect((await rec())!.calc).toBe("/Maths/Homework.tns");
+  });
+});

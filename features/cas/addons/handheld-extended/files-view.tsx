@@ -23,7 +23,7 @@ import { cue } from "../../sound";
 import { toast } from "../../toast";
 import * as files from "../../files/store";
 import type { Entry } from "../../link/navnet";
-import { freeAt, replaceQuestion } from "../../link/seen";
+import { replaceQuestion } from "../../link/seen";
 import type { HandheldApi, HandheldLink } from "../api";
 import { baseName, batteryNote, crumbs, eta, isDoc, joinPath, parentPath, size, speed, warnRoom } from "./logic";
 import { Preview } from "./preview";
@@ -251,7 +251,7 @@ export function FilesTab({ api, link, setBusy }: { api: HandheldApi; link: Handh
     for (const e of was) {
       if (stopped()) break;
       const p = joinPath(dir, e.name);
-      await run(`Deleting ${e.name}`, async () => (e.dir ? link.rmdir(p) : link.remove(p)));
+      await run(`Deleting ${e.name}`, () => files.deleteOnHandheld(link, p, e.dir));
     }
     cue("close");
     toast.success(was.length === 1 ? `Deleted ${was[0]!.name}` : `Deleted ${was.length} items`);
@@ -270,7 +270,7 @@ export function FilesTab({ api, link, setBusy }: { api: HandheldApi; link: Handh
       const name = files.freeIn(taken, baseName(from));
       taken.add(name.toLowerCase());
       const to = joinPath(dir, name);
-      await run(`${clip.cut ? "Moving" : "Copying"} ${baseName(from)}`, async () => (clip.cut ? link.rename(from, to) : link.copy(from, to)));
+      await run(`${clip.cut ? "Moving" : "Copying"} ${baseName(from)}`, () => (clip.cut ? files.renameOnHandheld(link, from, to) : link.copy(from, to)));
     }
     if (clip.cut) setClip(null);
     toast.success(`${clip.cut ? "Moved" : "Copied"} into ${dir === "/" ? "Documents" : baseName(dir)}`);
@@ -402,11 +402,7 @@ export function FilesTab({ api, link, setBusy }: { api: HandheldApi; link: Handh
             else if (one) {
               const ext = !one.dir && !/\.\w+$/.test(name) ? (one.name.match(/\.\w+$/) ?? [""])[0]! : "";
               told(
-                run(`Renaming ${one.name}`, async () => {
-                  const [from, to] = [joinPath(dir, one.name), joinPath(dir, name + ext)];
-                  await freeAt(link, to, from);
-                  await link.rename(from, to);
-                }).then(() => load(dir)),
+                run(`Renaming ${one.name}`, () => files.renameOnHandheld(link, joinPath(dir, one.name), joinPath(dir, name + ext))).then(() => load(dir)),
               );
             }
           }}

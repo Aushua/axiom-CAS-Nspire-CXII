@@ -218,7 +218,16 @@ export class FakeCalc {
     if (op === 0x2101) {
       const to = s.name();
       const f = this.files.get(path);
-      if (!f || this.files.has(to)) return no();
+      if (this.files.has(to) || this.dirs.has(to)) return no();
+      if (this.dirs.has(path)) {
+        // A folder goes with everything in it.
+        const inside = <V>(m: Map<string, V>) => [...m].forEach(([k, v]) => k.startsWith(`${path}/`) && (m.delete(k), m.set(to + k.slice(path.length), v)));
+        inside(this.files);
+        inside(this.dates);
+        [...this.dirs].forEach((d) => (d === path || d.startsWith(`${path}/`)) && (this.dirs.delete(d), this.dirs.add(to + d.slice(path.length))));
+        return ok();
+      }
+      if (!f) return no();
       this.files.delete(path);
       this.files.set(to, f);
       this.dates.set(to, this.dates.get(path) ?? this.now);
@@ -233,7 +242,10 @@ export class FakeCalc {
       return ok();
     }
     if (op === 0x0a03) return this.dirs.has(path) ? no() : (this.dirs.add(path), ok());
-    if (op === 0x0b03) return this.dirs.delete(path) ? ok() : no();
+    if (op === 0x0b03) {
+      if ([...this.files.keys(), ...this.dirs].some((k) => k.startsWith(`${path}/`))) return no(); // Only an empty one.
+      return this.dirs.delete(path) ? ok() : no();
+    }
     no();
   }
 }

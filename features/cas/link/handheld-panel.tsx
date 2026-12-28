@@ -19,7 +19,7 @@ import { cn } from "@/shared/lib/utils";
 import { baseName, joinPath, parentPath, type Handheld } from "./handheld";
 import { disconnect, linkState, pickHandheld, subscribe } from "./manager";
 import type { Entry } from "./navnet";
-import { freeAt, replaceQuestion } from "./seen";
+import { replaceQuestion } from "./seen";
 
 export const useLink = () => useSyncExternalStore(subscribe, linkState, linkState);
 
@@ -257,10 +257,7 @@ export function HandheldPanel({
                   else if (item && path) {
                     // A document keeps its extension when it's left off.
                     const ext = !item.dir && !/\.\w+$/.test(name) ? item.name.match(/\.\w+$/)?.[0] ?? "" : "";
-                    void step(`Renaming ${item.name}…`, async (hh) => {
-                      await freeAt(hh, joinPath(dir, name + ext), path);
-                      await hh.rename(path, joinPath(dir, name + ext));
-                    });
+                    void step(`Renaming ${item.name}…`, (hh) => files.renameOnHandheld(hh, path, joinPath(dir, name + ext)));
                   }
                 }}
               >
@@ -316,7 +313,7 @@ export function HandheldPanel({
                   deleting: "Deleting",
                   deleted: "Deleted",
                 }}
-                onDelete={() => item && path && step(`Deleting ${item.name}…`, (hh) => (item.dir ? hh.rmdir(path) : hh.remove(path)))}
+                onDelete={() => item && path && step(`Deleting ${item.name}…`, (hh) => files.deleteOnHandheld(hh, path, item.dir))}
               />
               </span>
             </div>

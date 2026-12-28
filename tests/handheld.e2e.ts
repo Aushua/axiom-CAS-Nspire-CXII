@@ -70,6 +70,26 @@ describe("saving to the handheld", () => {
 
     await expect.poll(async () => (await browser.evaluate(onHandheld, DOC)) === theirs, { timeout: 20_000 }).toBe(false);
   });
+
+  test("a document renamed on the handheld is saved under its new name", async ({ app, screen, browser }) => {
+    const calculator = await savedBack(app, screen);
+    await screen.getByRole("button", "More").tap();
+    await screen.getByRole("menuitem", /^Handheld/).tap();
+    const dialog = screen.getByRole("dialog", "Handheld");
+    await dialog.getByRole("option", /^Homework 4/).tap();
+    await dialog.getByRole("button", "Rename").tap();
+    await dialog.getByRole("textbox", "New name").fill("Term 1");
+    await dialog.getByRole("textbox", "New name").press("Enter");
+    await dialog.getByRole("option", /^Term 1/).waitFor();
+    await dialog.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await add(screen, "4+5", "9");
+    await calculator.press("Control+s");
+
+    await expect(screen.getByText(/^Saved Term 1.tns on the handheld/).first()).toBeVisible();
+    const names = () => browser.evaluate(() => [...(globalThis as unknown as Sim).__fakeCalc.files.keys()].filter((f) => f.lastIndexOf("/") === 0));
+    expect(await names()).not.toContain(DOC);
+  });
 });
 
 describe("Handheld Extended's Sync", () => {

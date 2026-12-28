@@ -9,7 +9,7 @@ import { createStore, del, delMany, entries, get, set, setMany } from "idb-keyva
 import { strToU8, zipSync } from "fflate";
 import type { Saved } from "../state/persist";
 import { PTT } from "../state/ptt";
-import { fileAt, seenAs, type Seen, type SeenLink } from "../link/seen";
+import { fileAt, freeAt, seenAs, type Seen, type SeenLink } from "../link/seen";
 import { backupItems, zipMembers } from "./backup-plan";
 
 export const ROOT = "My Documents";
@@ -179,6 +179,32 @@ export async function savedToHandheld(link: SeenLink, rec: FileRecord, bytes: Ui
 export async function sentToHandheld(link: SeenLink, path: string, target: string, bytes: Uint8Array): Promise<void> {
   const rec = await getFile(path);
   if (rec?.calc?.toLowerCase() === target.toLowerCase()) await savedToHandheld(link, rec, bytes);
+}
+
+/** No longer the handheld's: Save keeps it here only, and Sync leaves it out. The copy itself stays as it is. */
+const unlinked = ({ calc: _calc, calcPending: _pending, calcSeen: _seen, disk, ...rec }: FileRecord): FileRecord => ({ ...rec, ...(rec.handle && disk ? { disk } : {}) });
+
+/** Where a file on the handheld is once `from`, it or a folder it's in, is at `to`; undefined when it isn't there. */
+const followed = (calc: string | undefined, from: string, to: string) =>
+  calc && `${calc}/`.toLowerCase().startsWith(`${from}/`.toLowerCase()) ? to + calc.slice(from.length) : undefined;
+
+/** Rename or move a file or folder on the handheld, never onto a name that's taken. The copies here of what's in it follow. */
+export async function renameOnHandheld(link: Pick<SeenLink, "list"> & { rename(from: string, to: string): Promise<void> }, from: string, to: string): Promise<void> {
+  await freeAt(link, to, from);
+  await link.rename(from, to);
+  const recs = await all();
+  const moved = recs.flatMap((r) => (followed(r.calc, from, to) ? [{ ...r, calc: followed(r.calc, from, to)! }] : []));
+  const taken = new Set(moved.map((r) => r.calc.toLowerCase()));
+  // A copy whose own file had gone from the new place isn't a copy of the one there now.
+  const stale = recs.filter((r) => r.calc && taken.has(r.calc.toLowerCase()) && !followed(r.calc, from, to)).map(unlinked);
+  if (moved.length) await setMany([...moved, ...stale].map((r) => [r.path, r]), store);
+}
+
+/** Delete a file or folder on the handheld. The copies here are kept, as documents of their own. */
+export async function deleteOnHandheld(link: { remove(path: string): Promise<void>; rmdir(path: string): Promise<void> }, path: string, folder: boolean): Promise<void> {
+  await (folder ? link.rmdir(path) : link.remove(path));
+  const gone = (await all()).filter((r) => followed(r.calc, path, path)).map(unlinked);
+  if (gone.length) await setMany(gone.map((r) => [r.path, r]), store);
 }
 
 /**
