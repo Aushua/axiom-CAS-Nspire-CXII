@@ -92,64 +92,67 @@ export function Preview({
   return (
     <CenterMorphModal open={Boolean(entry)} onOpenChange={(o) => !o && onClose()}>
       <CenterMorphModalContent ariaLabel="Look inside" showCloseButton className="dark max-w-sm font-sans text-foreground">
-        <div className="grid gap-3 p-5">
-          <div>
+        {/* In a short window what's inside scrolls, between the title and the buttons. */}
+        <div className="flex max-h-[85vh] flex-col gap-3 p-5">
+          <div className="shrink-0">
             <h2 className="truncate text-base font-semibold">{inside?.title || (entry ? baseName(entry.name) : "")}</h2>
             <p className="mt-0.5 truncate text-xs text-muted-foreground">{entry ? baseName(entry.name) : ""}</p>
           </div>
 
-          <AnimatePresence mode="wait" initial={false}>
-            {error ? (
-              <motion.p key="err" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-sm text-destructive">
-                {error}
-              </motion.p>
-            ) : !inside ? (
-              <motion.p key="wait" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-6 text-sm text-muted-foreground">
-                Reading it…
-              </motion.p>
-            ) : (
-              <motion.div key="in" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.22 } }} className="grid gap-2.5">
-                <div className="flex flex-wrap gap-1.5 text-[12px]">
-                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5">
-                    {inside.pages.length} page{inside.pages.length === 1 ? "" : "s"}
-                  </span>
-                  <span className="rounded-full bg-white/[0.06] px-2 py-0.5">
-                    {inside.problems} problem{inside.problems === 1 ? "" : "s"}
-                  </span>
-                  {inside.entries > 0 && (
+          <div className="min-h-0 overflow-y-auto">
+            <AnimatePresence mode="wait" initial={false}>
+              {error ? (
+                <motion.p key="err" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-sm text-destructive">
+                  {error}
+                </motion.p>
+              ) : !inside ? (
+                <motion.p key="wait" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-6 text-sm text-muted-foreground">
+                  Reading it…
+                </motion.p>
+              ) : (
+                <motion.div key="in" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: { duration: 0.22 } }} className="grid gap-2.5">
+                  <div className="flex flex-wrap gap-1.5 text-[12px]">
                     <span className="rounded-full bg-white/[0.06] px-2 py-0.5">
-                      {inside.entries} entr{inside.entries === 1 ? "y" : "ies"}
+                      {inside.pages.length} page{inside.pages.length === 1 ? "" : "s"}
                     </span>
-                  )}
-                  {inside.vars > 0 && (
                     <span className="rounded-full bg-white/[0.06] px-2 py-0.5">
-                      {inside.vars} variable{inside.vars === 1 ? "" : "s"}
+                      {inside.problems} problem{inside.problems === 1 ? "" : "s"}
                     </span>
-                  )}
-                </div>
-                <ul className="max-h-52 overflow-y-auto rounded-xl border border-white/[0.07] text-sm">
-                  {inside.pages.map((p, i) => (
-                    <li key={i} className="flex items-center gap-2 border-b border-white/[0.05] px-2.5 py-1.5 last:border-0">
-                      <FileText size={13} className="shrink-0 text-muted-foreground" aria-hidden />
-                      <span className="w-8 shrink-0 tabular-nums text-muted-foreground">{p.name}</span>
-                      <span className="truncate">{p.app}</span>
-                    </li>
-                  ))}
-                </ul>
-                {inside.first.length > 0 && (
-                  <div className="rounded-xl bg-black/25 p-2 font-mono text-[12px] leading-relaxed text-muted-foreground">
-                    {inside.first.map((t, i) => (
-                      <p key={i} className="truncate">
-                        {t}
-                      </p>
-                    ))}
+                    {inside.entries > 0 && (
+                      <span className="rounded-full bg-white/[0.06] px-2 py-0.5">
+                        {inside.entries} entr{inside.entries === 1 ? "y" : "ies"}
+                      </span>
+                    )}
+                    {inside.vars > 0 && (
+                      <span className="rounded-full bg-white/[0.06] px-2 py-0.5">
+                        {inside.vars} variable{inside.vars === 1 ? "" : "s"}
+                      </span>
+                    )}
                   </div>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>
+                  <ul className="max-h-52 overflow-y-auto rounded-xl border border-white/[0.07] text-sm">
+                    {inside.pages.map((p, i) => (
+                      <li key={i} className="flex items-center gap-2 border-b border-white/[0.05] px-2.5 py-1.5 last:border-0">
+                        <FileText size={13} className="shrink-0 text-muted-foreground" aria-hidden />
+                        <span className="w-8 shrink-0 tabular-nums text-muted-foreground">{p.name}</span>
+                        <span className="truncate">{p.app}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {inside.first.length > 0 && (
+                    <div className="rounded-xl bg-black/25 p-2 font-mono text-[12px] leading-relaxed text-muted-foreground">
+                      {inside.first.map((t, i) => (
+                        <p key={i} className="truncate">
+                          {t}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
-          <div className="flex justify-end gap-2">
+          <div className="flex shrink-0 justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={onClose}>
               Close
             </Button>

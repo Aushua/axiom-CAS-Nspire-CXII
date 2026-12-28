@@ -187,3 +187,32 @@ describe("Handheld Extended's projected screen", () => {
     expect(during).toBe(before);
   });
 });
+
+describe("Handheld Extended's look inside a document", () => {
+  test("a short window still shows its name and its buttons", async ({ app, screen, browser }) => {
+    await browser.addInitScript(() => localStorage.setItem("axiom.addons", JSON.stringify(["handheld-extended"])));
+    await browser.setViewport({ width: 1280, height: 340 });
+    // A document whose pages fill the list, longer than the window with its entries.
+    const { newDocument, newPage } = await import("../features/cas/state/document");
+    const { exportTns } = await import("../features/cas/tns/export");
+    const { DEFAULT_SETTINGS } = await import("../features/cas/engine/evaluate");
+    const doc = newDocument("notes", "Revision");
+    for (let i = 0; i < 11; i++) doc.pages.push(newPage("notes", 1));
+    const bytes = [...exportTns(doc, DEFAULT_SETTINGS).bytes];
+    await app.open("/?simcalc");
+    await screen.getByRole("button", "New Calculator document").waitFor();
+    await browser.evaluate(async (b: number[]) => {
+      while (!("__fakeCalc" in globalThis)) await new Promise((r) => setTimeout(r, 50));
+      (globalThis as unknown as Sim).__fakeCalc.files.set("/Revision.tns", Uint8Array.from(b));
+    }, bytes);
+    await screen.getByRole("button", /^Handheld Extended/).first().tap();
+    await screen.getByRole("button", "Connect handheld").tap();
+    await screen.getByRole("option", /Revision/).hover();
+    await screen.getByRole("button", "Look inside Revision.tns").tap();
+    const look = screen.getByRole("dialog", "Look inside");
+    await look.getByText("12 pages").waitFor();
+
+    await expect(look.getByRole("heading", "Revision")).toBeInViewport({ ratio: 1 });
+    await expect(look.getByRole("button", "Open it")).toBeInViewport({ ratio: 1 });
+  });
+});
