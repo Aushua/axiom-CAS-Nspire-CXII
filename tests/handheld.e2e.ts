@@ -84,3 +84,43 @@ describe("Handheld Extended's Sync", () => {
     await expect(screen.getByRole("checkbox", "Choose Homework 4.tns in Examples", { exact: true })).toBeVisible();
   });
 });
+
+describe("Handheld Extended's projected screen", () => {
+  test("Space pauses and resumes it without leaving full screen, and leaving full screen puts it away", async ({ app, screen, browser }) => {
+    await browser.addInitScript(() => {
+      localStorage.setItem("axiom.addons", JSON.stringify(["handheld-extended"]));
+      // Each time the page asks to enter or leave full screen.
+      const asked: string[] = [];
+      Object.assign(window, { __asked: asked });
+      const enter = Element.prototype.requestFullscreen;
+      Element.prototype.requestFullscreen = function (o) {
+        asked.push("enter");
+        return enter.call(this, o);
+      };
+      const leave = Document.prototype.exitFullscreen;
+      Document.prototype.exitFullscreen = function () {
+        asked.push("leave");
+        return leave.call(this);
+      };
+    });
+    const asked = () => browser.evaluate(() => (window as unknown as { __asked: string[] }).__asked.join());
+    await app.open("/?simcalc");
+    await screen.getByRole("button", /^Handheld Extended/).first().tap();
+    await screen.getByRole("button", "Connect handheld").tap();
+    await screen.getByRole("button", "Project the handheld's screen").tap();
+    const projected = screen.getByRole("dialog", "The handheld's screen, projected");
+    await expect.poll(() => browser.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+    const before = await asked();
+
+    await browser.keyboard.press("Space");
+    await projected.getByRole("button", "Resume").waitFor();
+    await browser.keyboard.press("Space");
+    await projected.getByRole("button", "Pause").waitFor();
+    const during = await asked();
+    // As the browser's own Escape does, which the page never sees.
+    await browser.evaluate(() => document.exitFullscreen().then(() => true));
+
+    await expect(projected).toHaveCount(0);
+    expect(during).toBe(before);
+  });
+});

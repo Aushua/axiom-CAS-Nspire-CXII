@@ -60,23 +60,36 @@ function Projected({ api, onClose }: { api: HandheldApi; onClose: () => void }) 
   const link = api.link();
   const frame = useRef<HTMLDivElement | null>(null);
 
+  const act = useRef({ onClose, toggle: () => {} });
+  act.current = {
+    onClose,
+    toggle: () => {
+      setPaused((p) => !p);
+      cue("toggle", { direction: paused ? "forward" : "back" });
+    },
+  };
+
+  // Once, as it opens: run again for a pause, it left full screen and asked for it back.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") act.current.onClose();
       if (e.key === " " && !(e.target as HTMLElement | null)?.closest("button, input, textarea")) {
         e.preventDefault();
-        setPaused((p) => !p);
-        cue("toggle", { direction: paused ? "forward" : "back" });
+        act.current.toggle();
       }
     };
+    // The browser keeps the Escape that leaves its full screen to itself.
+    const onChange = () => !document.fullscreenElement && act.current.onClose();
     window.addEventListener("keydown", onKey);
+    document.addEventListener("fullscreenchange", onChange);
     // The browser's own full screen, so nothing of the page shows around it.
     void frame.current?.requestFullscreen?.().catch(() => undefined);
     return () => {
       window.removeEventListener("keydown", onKey);
+      document.removeEventListener("fullscreenchange", onChange);
       if (document.fullscreenElement) void document.exitFullscreen?.().catch(() => undefined);
     };
-  }, [onClose, paused]);
+  }, []);
 
   return (
     <motion.div
@@ -99,7 +112,7 @@ function Projected({ api, onClose }: { api: HandheldApi; onClose: () => void }) 
         </div>
       )}
       <div className="absolute top-4 right-4 flex items-center gap-2">
-        <Button variant="secondary" size="sm" onClick={() => { setPaused((p) => !p); cue("toggle", { direction: paused ? "forward" : "back" }); }}>
+        <Button variant="secondary" size="sm" onClick={() => act.current.toggle()}>
           {paused ? "Resume" : "Pause"}
         </Button>
         <Button variant="ghost" size="sm" onClick={onClose} className="text-white/70">
