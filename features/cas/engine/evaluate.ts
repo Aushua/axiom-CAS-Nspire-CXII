@@ -4551,18 +4551,29 @@ async function nSolveForms(call: Extract<Ast, { k: "call" }>, giac: Giac, settin
     const { gap, size } = await residual(eL, eR, X0, String(x), giac, settings);
     return gap <= 1e-8 * Math.max(Math.abs(x), size);
   };
+  /**
+   * Whether the function dies away at a place rather than crossing 0 there: ℯ^x at −100 is 0
+   * to rounding, and as small all around it. `vanished` counts one that is exactly 0 all around.
+   */
+  const fades = async (r: number, vanished: boolean): Promise<boolean> => {
+    const [mid, ...beside] = (await giac(`evalf([${[0, -0.01, 0.01].map((d) => `subst(${diff(eq)},${X0},${r + d})`).join(",")}])`)).replace(/^\[|\]$/g, "").split(",").map((y) => Math.abs(Number(y)));
+    const most = Math.max(...beside.filter(Number.isFinite));
+    return mid === 0 ? vanished && most === 0 : mid! > most / 2;
+  };
   /** The root nearest a place, looking further and further out; a tie goes to the larger one, as format.ts does. */
   const outwards = async (from: number): Promise<number | null> => {
-    const f = `subst(${diff(eq)},${X0},X_)`;
+    // Never past where the function has died away: Giac's fsolve doesn't come back from 2^x near −1000.
+    let [least, most] = [-Infinity, Infinity];
     for (const span of [10, 100, 1000]) {
       const roots: number[] = [];
-      for (const r of await rootsIn(giac, `${f}=0`, from - span, from + span)) {
-        // ℯ^x is 0 to rounding at −100, and all around it: no root.
-        const beside = (await giac(`evalf([${[-0.01, 0.01].map((d) => `subst(${f},X_=${r + d})`).join(",")}])`)).replace(/^\[|\]$/g, "").split(",").map(Number);
-        if (!beside.every((y) => Math.abs(y) < 1e-12)) roots.push(r);
+      for (const r of await rootsIn(giac, `subst(${diff(eq)},${X0},X_)=0`, Math.max(least, from - span), Math.min(most, from + span))) {
+        if (!(await fades(r, true))) roots.push(r);
+        else if (r < from) least = Math.max(least, r);
+        else most = Math.min(most, r);
       }
       const away = (r: number) => Math.abs(r - from);
       if (roots.length) return roots.reduce((p, q) => (away(q) < away(p) - 1e-12 || (Math.abs(away(q) - away(p)) <= 1e-12 && q > p) ? q : p));
+      if (!(most > least)) return null;
     }
     return null;
   };
@@ -4583,14 +4594,16 @@ async function nSolveForms(call: Extract<Ast, { k: "call" }>, giac: Giac, settin
     if (hiA) {
       const hi = await num(hiA);
       if (!Number.isFinite(hi) || hi <= lo) return { ok: false, error: "Error: Argument error" };
-      const roots = await rootsIn(giac, at, lo, hi);
+      const roots: number[] = [];
+      for (const r of await rootsIn(giac, at, lo, hi)) if (!(await fades(r, false))) roots.push(r);
       if (!roots.length) return none;
       const best = guess === null ? roots[0]! : roots.reduce((p, q) => (Math.abs(q - guess) < Math.abs(p - guess) ? q : p));
       return { ok: true, output: show(best), outputText: print(show(best)) };
     }
     // A lower bound only: the first root above it, looking further and further out.
     for (const span of [1, 10, 100, 1000]) {
-      const roots = await rootsIn(giac, at, lo, lo + span);
+      const roots: number[] = [];
+      for (const r of await rootsIn(giac, at, lo, lo + span)) if (!(await fades(r, false))) roots.push(r);
       if (roots.length) return { ok: true, output: show(roots[0]!), outputText: print(show(roots[0]!)) };
     }
     return none;
