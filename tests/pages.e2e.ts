@@ -47,6 +47,26 @@ describe("pages", () => {
     await expect(screen.getByRole("button", "Page 1.1")).toHaveCount(1);
   });
 
+  for (const [how, saved] of [["Escape", false], ["Enter", true]] as const)
+    test(`closing an unsaved document and answering its Save As with ${how} ${saved ? "saves and closes it" : "leaves it open and unsaved"}`, async ({ app, screen }) => {
+      await openCalculator(app, screen);
+      const calculator = screen.getByRole("application", "CAS calculator");
+      for (const k of ["2", "+", "3", "Enter"]) await calculator.press(k);
+      await screen.getByRole("status").filter({ hasText: "2+3. Result: 5" }).waitFor();
+      await calculator.press("Control+k");
+      await screen.getByRole("menuitem", /^1 File/).tap();
+      await screen.getByRole("menuitem", /Close/).tap();
+      await screen.getByRole("alertdialog", "Save Document").getByRole("button", "Yes").tap();
+      await screen.getByRole("dialog", "Save As").waitFor();
+      await calculator.pressSequentially("Quiz");
+      await calculator.press(how);
+
+      await expect(screen.getByRole("dialog", "Save As")).toHaveCount(0);
+      // Closed, the document's page goes with it.
+      await expect(screen.getByText("*Untitled")).toHaveCount(saved ? 0 : 1);
+      await expect(screen.getByText(/^Saved as Quiz/).first()).toBeVisible({ visible: saved });
+    });
+
   test("Python's icon asks to turn Python on, and opens a Python document once it has downloaded", async ({ app, screen }) => {
     await app.open("/");
     const icon = screen.getByRole("button", "New Python document");

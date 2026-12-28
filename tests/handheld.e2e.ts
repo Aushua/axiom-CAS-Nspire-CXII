@@ -63,6 +63,38 @@ describe("saving to the handheld", () => {
     expect(await browser.evaluate(onHandheld, DOC)).toBe(theirs);
   });
 
+  test("Escape keeps a copy changed on the handheld", async ({ app, screen, browser }) => {
+    const { theirs } = await saveOverTheirs(app, screen, browser);
+
+    await screen.getByRole("application", "CAS calculator").press("Escape");
+
+    await expect(screen.getByText(/Homework 4.tns on the handheld wasn't changed/).first()).toBeVisible();
+    expect(await browser.evaluate(onHandheld, DOC)).toBe(theirs);
+  });
+
+  test("Escape at the first save's question sends nothing, and it's asked again next time", async ({ app, screen, browser }) => {
+    await app.open("/?simcalc");
+    await screen.getByRole("button", "More").tap();
+    await screen.getByRole("menuitem", /^Handheld/).tap();
+    const dialog = screen.getByRole("dialog", "Handheld");
+    await dialog.getByRole("button", "Connect handheld").tap();
+    await dialog.getByRole("option", /^Homework 4/).tap();
+    await dialog.getByRole("button", "Open", { exact: true }).tap();
+    await dialog.waitFor({ state: "hidden" });
+    const was = await browser.evaluate(onHandheld, DOC);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const question = screen.getByRole("alertdialog", "Save to Handheld");
+    await add(screen, "2+3", "5");
+    await calculator.press("Control+s");
+    await question.waitFor();
+    await calculator.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    await calculator.press("Control+s");
+
+    await expect(question).toBeVisible();
+    expect(await browser.evaluate(onHandheld, DOC)).toBe(was);
+  });
+
   test("a copy changed on the handheld is replaced once the student says so", async ({ app, screen, browser }) => {
     const { theirs, question } = await saveOverTheirs(app, screen, browser);
 

@@ -80,6 +80,8 @@ export type MenuAction =
        * cancelled or closed some other way.
        */
       resolve?: (r: { button: number; values: string[] } | null) => void;
+      /** The dialog has gone, whatever closed it: OK, Esc, or another dialog. */
+      closed?: () => void;
       build: string;
       /** Builds the command from the values instead of `build`: Math Actions' checked variables, a choice that drops an argument. */
       make?: (values: string[]) => string;

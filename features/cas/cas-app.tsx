@@ -437,7 +437,13 @@ export function CasApp() {
   const [wizard, setWizard] = useState<WizardState | null>(null);
   // A pack's dialog closed by anything but its own buttons (Esc, Cancel, another dialog) answers null, once.
   const openDialog = wizard?.wizard;
-  useEffect(() => () => openDialog?.resolve?.(null), [openDialog]);
+  useEffect(
+    () => () => {
+      openDialog?.resolve?.(null);
+      openDialog?.closed?.();
+    },
+    [openDialog],
+  );
   /** What packs add (extend.ts): commands, key combinations, dialogs and events, lent to the Packs add-on. */
   const ext = useMemo(() => new Extensions(), []);
   const extVersion = useSyncExternalStore(ext.subscribe, ext.version);
@@ -495,8 +501,8 @@ export function CasApp() {
     docOwnerRef.current = thread;
     setDocOwner(thread);
   }, []);
-  /** What to do once a Save As (asked for by "save changes?") is done. */
-  const afterSave = useRef<(() => void) | null>(null);
+  /** Tells whoever asked for a save what came of its Save As: true once it's saved, false when it failed or was cancelled. */
+  const saveAsked = useRef<((saved: boolean) => void) | null>(null);
   const scratchWarned = useRef(false);
   const [setup, setSetupState] = useState<Setup>(loadSetup);
   useEffect(() => setSounds(setup.sounds), [setup.sounds]);
@@ -581,7 +587,7 @@ export function CasApp() {
   const clipUsed = useRef(false);
   /** A Notes page in another region gets its own handle, so the active one's isn't replaced. */
   const otherNotes = useRef<NotesApi | null>(null);
-  const [confirm, setConfirm] = useState<{ title: string; lines: string[]; ok: () => void; buttons?: Choice[] } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; lines: string[]; ok: () => void; buttons?: Choice[]; /** Esc, where the last button isn't Cancel. */ cancel?: () => void } | null>(null);
 
   // Sounds for what the whole shell sees: the engine coming up (once: switching
   // problems restarts it too) or failing, an error box, and menus and dialogs opening and closing.
@@ -2568,6 +2574,7 @@ export function CasApp() {
               "Axiom's .tns writing is new: keep a copy if the file matters, in case TI's software can't open the result.",
             ],
             ok: () => resolve(null),
+            cancel: () => resolve(null),
             buttons: [
               { label: "Yes", run: () => resolve("yes") },
               { label: "No", run: () => resolve("no") },
@@ -2618,6 +2625,7 @@ export function CasApp() {
           title: "Save to Handheld",
           lines: [`Also save the changes to ${name} on the handheld?`, "", "Axiom's .tns writing is new: keep a copy if the document matters, in case the handheld can't open the result."],
           ok: () => resolve(null),
+          cancel: () => resolve(null),
           buttons: [
             { label: "Yes", run: () => resolve("yes") },
             { label: "No", run: () => resolve("no") },
@@ -2639,6 +2647,7 @@ export function CasApp() {
             title: "Save to Handheld",
             lines: [`${name} has changed on the handheld since this copy was made. Replace it and lose those changes?`, "", "Your own changes are saved in My Documents either way."],
             ok: () => resolve(false),
+            cancel: () => resolve(false),
             buttons: [
               { label: "Don't Replace", run: () => resolve(false) },
               { label: "Replace", run: () => resolve(true) },
@@ -2663,13 +2672,21 @@ export function CasApp() {
 
   /** Save: to the document's file, or Save As for one that hasn't been saved (or the Scratchpad). */
   const saveDocument = useCallback(
-    /** Resolves false when the save failed; true once saved, or once Save As has been asked for (it runs `then` itself). */
-    async (then?: () => void): Promise<boolean> => {
+    /** Resolves true once it's saved; false when that failed, or its Save As was cancelled. */
+    async (): Promise<boolean> => {
       const c = current.current;
       if (c.isScratch || !c.openPath) {
-        afterSave.current = then ?? null;
-        setWizard(openWizard({ kind: "wizard", title: "Save As", arrows: false, fields: [{ label: "File Name:", value: c.isScratch || c.doc.title === "Untitled" ? "" : c.doc.title }], build: "saveas:{0}" }));
-        return true;
+        return new Promise((resolve) => {
+          saveAsked.current?.(false);
+          saveAsked.current = resolve;
+          // OK has taken it by now, to answer once the document is in storage; anything else that closed the dialog is a cancel.
+          const closed = () => {
+            if (saveAsked.current !== resolve) return;
+            saveAsked.current = null;
+            resolve(false);
+          };
+          setWizard(openWizard({ kind: "wizard", title: "Save As", arrows: false, fields: [{ label: "File Name:", value: c.isScratch || c.doc.title === "Untitled" ? "" : c.doc.title }], build: "saveas:{0}", closed }));
+        });
       }
       const saved = snapshot();
       try {
@@ -2686,7 +2703,6 @@ export function CasApp() {
       toast.success(`Saved ${files.nameOf(c.openPath)}`);
       await saveToComputer(c.openPath, saved);
       await saveToHandheld(c.openPath, saved);
-      then?.();
       return true;
     },
     [snapshot, writeNow, refreshFiles, saveToComputer, saveToHandheld],
@@ -2707,7 +2723,7 @@ export function CasApp() {
           lines: [`Do you want to save changes to "${c.doc.title}"?`],
           ok: () => undefined,
           buttons: [
-            { label: "Yes", run: () => void saveDocument(() => resolve(true)).then((ok) => ok || resolve(false)) },
+            { label: "Yes", run: () => void saveDocument().then(resolve) },
             { label: "No", run: () => resolve(true) },
             { label: "Cancel", run: () => resolve(false) },
           ],
@@ -3947,7 +3963,6 @@ export function CasApp() {
       } else if (action.id === "fileClose") void closeDocument();
       else if (action.id === "fileSave") void saveDocument();
       else if (action.id === "fileSaveAs") {
-        afterSave.current = null;
         setWizard(openWizard({ kind: "wizard", title: "Save As", arrows: false, fields: [{ label: "File Name:", value: isScratch || doc.title === "Untitled" ? "" : doc.title }], build: "saveas:{0}" }));
       }
       else if (action.id === "fileDownload") {
@@ -5006,14 +5021,16 @@ export function CasApp() {
         saveFolder.current = files.ROOT;
         const name = field("saveas:").replace(/\.tns$/i, "");
         if (badName(name)) return setError("Error: Invalid file name");
+        const asked = saveAsked.current;
+        saveAsked.current = null;
         void (async () => {
           const path = files.join(folder, await files.freeName(folder, `${name}.tns`));
           const s: Saved = { doc: { ...current.current.doc, title: stem(files.nameOf(path)) }, settings: current.current.settings, definitions: engineDefs() };
           try {
             await files.put({ path, type: "file", doc: s, size: files.sizeOf(s), modified: Date.now() });
           } catch (err) {
-            afterSave.current = null;
             toast.error(`Couldn't save: ${(err as Error).message || "the browser refused"}`);
+            asked?.(false);
             return;
           }
           skipSave.current = true;
@@ -5026,9 +5043,7 @@ export function CasApp() {
           remember(path);
           await refreshFiles();
           toast.success(`Saved as ${files.nameOf(path)}`);
-          const then = afterSave.current;
-          afterSave.current = null;
-          then?.();
+          asked?.(true);
         })();
         return;
       }
@@ -5523,7 +5538,9 @@ export function CasApp() {
             key.k === "enter"
               ? confirm.buttons[0]
               : key.k === "esc"
-                ? confirm.buttons.at(-1)
+                ? confirm.cancel
+                  ? { run: confirm.cancel }
+                  : confirm.buttons.at(-1)
                 : key.k === "char"
                   ? confirm.buttons.find((b) => b.label[0]!.toLowerCase() === key.c.toLowerCase())
                   : undefined;
@@ -7045,6 +7062,8 @@ export function CasApp() {
     save: async (name, folder) => {
       if (folder) saveFolder.current = files.join(files.ROOT, folder);
       if (name) return wizardDone(`saveas:${name}`);
+      // A document never saved asks for its name; that's the student's to answer, not something to wait for here.
+      if (!current.current.openPath || current.current.isScratch) return void saveDocument();
       if (!(await saveDocument())) throw new Error("The browser couldn't save the document (its storage may be full); ask the student to free some space or download it instead.");
     },
     discard: () => {
