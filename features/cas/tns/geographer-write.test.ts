@@ -2,10 +2,13 @@
 // The Graphs card writer, read back with the card reader: Axiom-made pages only (no TI document's content).
 import { describe, expect, it } from "vitest";
 import { resolve, type GeoObj } from "../geometry/model";
+import { evalNumber } from "../geometry/numeric";
 import { newPage, type GraphDE, type GraphSequence, type GraphsPage } from "../state/document";
 import { readGeoGrapher, readSliders, type RawObj } from "./geographer";
+import { exactConic, feature } from "../graphs/conics";
+import { whole } from "../graphs/surd";
 import { onItsGraph } from "./marks";
-import { deSym, familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, otherSystems, textWidth, tiExpression, toPage, unchain } from "./geographer-write";
+import { deSym, familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, otherSystems, solvedRelation, textWidth, tiExpression, toPage, unchain } from "./geographer-write";
 
 type Node = { name: string; kids: Node[]; text: string };
 
@@ -651,6 +654,30 @@ describe("the card's pieces", () => {
   });
 });
 
+describe("a relation the handheld draws from its solution", () => {
+  const value = (relation: string, x: number) => {
+    const r = solvedRelation(relation);
+    return r && [r.for, Math.round(evalNumber(r.text, { x, y: x, a: 2 }, "rad") * 1e9) / 1e9];
+  };
+  it("is solved for y, or else for x", () => {
+    expect(value("y=x^2/4-3", 4)).toEqual(["y", 1]);
+    expect(value("x+2y=4", 1)).toEqual(["y", 1.5]);
+    expect(value("x^2+y=4", 3)).toEqual(["y", -5]);
+    expect(value("a*x-y/3=1", 2)).toEqual(["y", 9]);
+    expect(value("x=2", 7)).toEqual(["x", 2]);
+    expect(value("y^2=6*x", 3)).toEqual(["x", 1.5]);
+    expect(value("(y-1)^2=6*(x+2)", 7)).toEqual(["x", 4]);
+  });
+  it("isn't for a curve that's neither, which the handheld works out", () => {
+    for (const r of ["x^2+y^2=4", "x*y=4", "x*y+y=4", "y^2-x^3=1", "y>x-3"]) expect(solvedRelation(r)).toBeNull();
+  });
+  it("goes in the card as x=… with the relation as it was typed", () => {
+    const e = rawObjects(graphsCard(graphs({ relations: [{ n: 1, text: "y^2=6*x", row: [], op: "=" }] }))).find((o) => o.fields.lbl === "rel1")!.fields;
+    expect(e).toMatchObject({ expr: "y^2=6*x", xtpe: "2" });
+    expect(readGeoGrapher(rawObjects(graphsCard(graphs({ relations: [{ n: 1, text: "y^2=6*x", row: [], op: "=" }] })))).relations[0]!.text).toBe("y^2=6*x");
+  });
+});
+
 describe("what Analyze Graph marked", () => {
   const functions = [fn(1, "x^2-3"), fn(2, "2*x+1")];
   const zero = { kind: "point" as const, fn: 1, x: Math.sqrt(3), y: 3.9968028886506e-13, title: "zero", within: [1, 3] as [number, number] };
@@ -683,18 +710,32 @@ describe("what Analyze Graph marked", () => {
     expect(m).toMatchObject({ title: "zero", within: [expect.closeTo(Math.sqrt(3) - 0.1, 9), expect.closeTo(Math.sqrt(3) + 0.1, 9)] });
   });
 
-  it("counts the marks the card can't hold: a conic's, a family's, and an intersection with no second graph", () => {
+  it("counts the marks the card can't hold: an old ellipse's third vertex, a family's, and an intersection with no second graph", () => {
+    const vertex = (x: number, y: number) => ({ kind: "point" as const, fn: 0, x, y, title: "vertex", rel: 1 });
     const page = graphs({
       functions: [...functions, fn(3, "{1,2}*x")],
+      relations: [{ n: 1, text: "x^2/9+y^2/4=1", row: [], op: "=" }],
       marks: [
-        { kind: "point", fn: 1, x: 0, y: 2, title: "vertex", rel: 1 },
+        vertex(3, 0),
+        vertex(-3, 0),
+        vertex(0, 2),
         { kind: "point", fn: 3, x: 0, y: 0, title: "zero" },
         { kind: "point", fn: 1, x: 3, y: 6, title: "intersection" },
         zero,
       ],
     });
     expect(graphsUnwritten(page)).toEqual(["mark", "mark", "mark"]);
-    expect(readGeoGrapher(rawObjects(graphsCard(page))).marks).toHaveLength(1);
+    expect(readGeoGrapher(rawObjects(graphsCard(page))).marks).toHaveLength(3);
+  });
+
+  it("holds dy/dx: the point on the graph and the slope there", () => {
+    const slope = { kind: "slope" as const, fn: 1, x: 1.5, y: -0.75, value: 3 };
+    const page = graphs({ functions, marks: [slope] });
+    const g = readGeoGrapher(rawObjects(graphsCard(page)));
+    expect(g.marks).toEqual([{ ...slope, y: expect.closeTo(-0.75, 11) }]);
+    expect([g.objects, g.lost, graphsUnwritten(page)]).toEqual([[], 0, []]);
+    expect(onItsGraph(slope, functions, 1)).toBe(true);
+    expect(onItsGraph(slope, [fn(1, "x^2")], 1)).toBe(false);
   });
 
   it("leaves a result with something hidden or its label gone to be read as points", () => {
@@ -711,5 +752,76 @@ describe("what Analyze Graph marked", () => {
     expect(onItsGraph(marks[2]!, [fn(1, "x^2-3"), fn(2, "x")], 1)).toBe(false);
     // A function this can't work out is taken at the file's word.
     expect(onItsGraph(zero, [fn(1, "g(x)")], 1)).toBe(true);
+  });
+});
+
+describe("what Analyze Conics marked", () => {
+  /** The page once each item that applies has been picked, as the shell keeps the results. */
+  const analyzed = (text: string, terms: number[]) => {
+    const k = exactConic(terms.map(whole))!;
+    const of = { fn: 0, rel: 1 };
+    const marks = (["center", "vertices", "foci", "axes", "directrix", "asymptotes", "radius", "eccentricity", "latus"] as const).flatMap((f): GraphsPage["marks"] => {
+      const r = feature(k, f);
+      if (!r) return [];
+      return [
+        ...r.points.map((q, i) => ({ kind: "point" as const, ...of, ...q, i })),
+        ...r.lines.map((q, i) => ({ kind: "line" as const, rel: 1, ...q, i })),
+        ...r.chords.map((q, i) => ({ kind: "chord" as const, rel: 1, ...q, i })),
+        ...r.values.map((q) => ({ kind: "value" as const, rel: 1, ...q, at: [-7, 5] as [number, number] })),
+      ];
+    });
+    return graphs({ relations: [{ n: 1, text, row: [], op: "=" }], marks });
+  };
+  /** A line's a, b and c with its largest 1, as its equation can only give them to a factor. */
+  const scaled = (m: GraphsPage["marks"][number]) => {
+    if (m.kind !== "line") return m;
+    const by = Math.abs(m.b) > 1e-9 ? m.b : m.a;
+    return { ...m, a: m.a / by, b: m.b / by, c: m.c / by };
+  };
+  const close = (v: unknown): unknown =>
+    typeof v === "number" ? expect.closeTo(v, 9) : Array.isArray(v) ? v.map(close) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, close(x)])) : v;
+
+  const conics: [string, string, number[]][] = [
+    ["an ellipse", "x^2/16+y^2/9=1", [9, 0, 16, 0, 0, -144]],
+    ["a hyperbola", "x^2/4-y^2/9=1", [9, 0, -4, 0, 0, -36]],
+    ["a parabola", "y=x^2/4-3", [1, 0, 0, 0, -4, -12]],
+    ["a circle", "(x-1)^2+(y+2)^2=9", [1, 0, 1, -2, 4, -4]],
+  ];
+  it.each(conics)("comes back the same: %s", (_, text, terms) => {
+    const page = analyzed(text, terms);
+    const g = readGeoGrapher(rawObjects(graphsCard(page)));
+    const order = (m: GraphsPage["marks"][number]) => JSON.stringify([m.kind, "title" in m && m.title, "i" in m && m.i]);
+    const sorted = (ms: GraphsPage["marks"]) => ms.map(scaled).sort((a, b) => order(a).localeCompare(order(b)));
+    expect(sorted(g.marks)).toEqual(sorted(page.marks).map(close));
+    expect([g.objects, g.lost, graphsUnwritten(page)]).toEqual([[], 0, []]);
+  });
+
+  it("leaves out a parabola's second directrix, which the handheld keeps with no equation", () => {
+    const raw = rawObjects(graphsCard(analyzed("y=x^2/4-3", [1, 0, 0, 0, -4, -12])));
+    const line = raw.find((o) => o.type === "line" && o.fields.par?.trim() === raw.find((q) => "conic_directx" in q.fields)!.fields.id)!;
+    const label = raw.find((o) => o.type === "text" && o.fields.par?.includes(` ${line.fields.id} `))!;
+    const g = readGeoGrapher([
+      ...raw,
+      { ...line, fields: { ...line.fields, id: "900", "obj_seq.i": "1" } },
+      { ...label, fields: { ...label.fields, id: "901", par: label.fields.par!.replace(` ${line.fields.id} `, " 900 "), chrs: "1 1 2 1 0 0 y=1.*undef\n" } },
+    ]);
+    expect(g.marks.filter((m) => "title" in m && m.title === "directrix")).toEqual([expect.objectContaining({ text: "y=-4", i: 0 })]);
+    expect([g.objects, g.lost]).toEqual([[], 0]);
+  });
+
+  it("places a value from where the handheld starts to draw the conic, which it measures from", () => {
+    const off = (page: GraphsPage) => {
+      const f = rawObjects(graphsCard(page)).find((o) => o.type === "text" && o.fields["an_text_.px"] === "−7")!.fields;
+      const n = (s: string | undefined) => Number(s!.replace("−", "-"));
+      // 1.6 cm to a unit in this window.
+      return [-7 - n(f["an_text_.dx"]) / 1.6, 5 - n(f["an_text_.dy"]) / 1.6].map((v) => Math.round(v * 1e6) / 1e6 + 0);
+    };
+    const at = conics.map(([, text, terms]) => off({ ...analyzed(text, terms), marks: analyzed(text, terms).marks.filter((m) => m.kind === "value" && m.title === "eccentricity") }));
+    expect(at).toEqual([[4, 0], [2, 0], [0, -3], [4, -2]]);
+  });
+
+  it("isn't written for a value with no place of its own, from before it had one", () => {
+    const page = graphs({ relations: [{ n: 1, text: "x^2+y^2=9", row: [], op: "=" }], marks: [{ kind: "value", rel: 1, title: "radius", value: 3 }] });
+    expect(graphsUnwritten(page)).toEqual(["mark"]);
   });
 });

@@ -32,7 +32,7 @@ import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { autoScale, deName, endNumber, fnName, isPar, isStandardWindow, pageNumber, parNames, placePointLabels, relName, stopAt, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
+import { acrossWindow, autoScale, deName, endNumber, fnName, isPar, isStandardWindow, pageNumber, parNames, placePointLabels, relName, stopAt, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphTarget, type Labelled } from "./targets";
 import { seqTerms, type SeqTerms } from "./sequence";
@@ -950,7 +950,7 @@ export function GraphsApp({
   });
   const measured = (k: string) => (el: HTMLElement | null) => void (el ? labelEls.current.set(k, el) : labelEls.current.delete(k));
   const axisBoxes = axisNumberBoxes(page, size.w, size.h, size.sw);
-  const pointText = (m: { x: number; y: number }) => `${pageNumber(page, m.x)},${pageNumber(page, m.y)}`;
+  const pointText = (m: { x: number; y: number; text?: [string, string] }) => (m.text ? m.text.join() : `${pageNumber(page, m.x)},${pageNumber(page, m.y)}`);
   const points = page.marks.flatMap((m, i) =>
     m.kind === "point" ? [{ i, x: px(m.x), y: py(m.y), ...(labelSize[`p${i}`] ?? { w: fs * 0.95 * (0.56 * pointText(m).length + 0.9), h: fs * 0.95 * 1.3 }) }] : [],
   );
@@ -1259,15 +1259,21 @@ export function GraphsApp({
           </svg>
         )}
         {page.marks.map((m, i) =>
-          m.kind === "line" || m.kind === "value" ? null : m.kind === "point" ? (
+          m.kind === "line" || m.kind === "value" || m.kind === "chord" ? null : m.kind === "point" ? (
             <div
               key={i}
               ref={measured(`p${i}`)}
-              className="pointer-events-none absolute flex h-[1.3em] w-max items-center whitespace-nowrap font-casui text-casInk"
+              className={cn("pointer-events-none absolute flex w-max items-center whitespace-nowrap font-casui text-casInk", !m.text && "h-[1.3em]")}
               style={{ ...pointAt.get(i), fontSize: fs * 0.95 }}
             >
               <span className="font-casmath text-[1.3em] leading-none">(</span>
-              {pointText(m)}
+              {m.text ? (
+                <>
+                  <MathView row={rowFor(m.text[0])} />,<MathView row={rowFor(m.text[1])} />
+                </>
+              ) : (
+                pointText(m)
+              )}
               <span className="font-casmath text-[1.3em] leading-none">)</span>
             </div>
           ) : (
@@ -1275,8 +1281,8 @@ export function GraphsApp({
               key={i}
               className="pointer-events-none absolute whitespace-nowrap font-casui text-casInk"
               style={{
-                left: px((m.a + m.b) / 2) + fs * 0.4,
-                top: areaLabelY(m, samples, py, size.h) + fs * 0.2,
+                left: px(m.kind === "slope" ? m.x : (m.a + m.b) / 2) + fs * 0.4,
+                top: (m.kind === "slope" ? py(m.y) : areaLabelY(m, samples, py, size.h)) + fs * 0.2,
                 fontSize: fs * 0.95,
               }}
             >
@@ -1700,34 +1706,81 @@ function ZoomBoxOverlay({ box, px, py }: { box: NonNullable<GraphsPage["zoomBox"
   );
 }
 
+/** A mark's own maths (√(7)/4, y=3/2*x) as a row to draw. */
+const rowFor = (text: string) => {
+  try {
+    return astToRow(parse(text));
+  } catch {
+    return chars(text);
+  }
+};
+
 /**
- * Analyze Conics' lines (axes, directrices, asymptotes) drawn dashed across
- * the window, and its values (e, r, latus rectum) listed at the top left.
+ * Analyze Conics' lines (axes, directrices, asymptotes) dashed across the
+ * window with their equations, a latus rectum's chords with their length, a
+ * circle's radius, and the values (an eccentricity, a radius) where they were
+ * put, all as the handheld draws them. A value from before these had places is
+ * listed with its name at the top left.
  */
 function ConicMarks({ page, px, py, fs }: { page: GraphsPage; px: (x: number) => number; py: (y: number) => number; fs: number }) {
   const w = page.window;
-  const lines = page.marks.filter((m) => m.kind === "line");
+  const lines = page.marks.flatMap((m) => {
+    if (m.kind !== "line") return [];
+    const e = acrossWindow(m, w);
+    return e ? [{ m, e }] : [];
+  });
+  const chords = page.marks.filter((m) => m.kind === "chord");
   const values = page.marks.filter((m) => m.kind === "value");
-  if (!lines.length && !values.length) return null;
-  const ends = (m: { a: number; b: number; c: number }): [number, number, number, number] | null => {
-    if (Math.abs(m.b) > 1e-12) {
-      const y = (x: number) => (m.c - m.a * x) / m.b;
-      return [w.xmin, y(w.xmin), w.xmax, y(w.xmax)];
-    }
-    if (Math.abs(m.a) > 1e-12) return [m.c / m.a, w.ymin, m.c / m.a, w.ymax];
-    return null;
-  };
+  if (!lines.length && !chords.length && !values.length) return null;
+  const listed = values.filter((m) => !m.at);
+  const dot = Math.max(2.5, fs * 0.17);
+  const label = "pointer-events-none absolute flex w-max items-center whitespace-nowrap";
   return (
     <>
       <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-hidden">
-        {lines.map((m, i) => {
-          const e = ends(m);
-          return e && <line key={i} x1={px(e[0])} y1={py(e[1])} x2={px(e[2])} y2={py(e[3])} stroke={relColour(page, m.rel)} strokeWidth={1.2} strokeDasharray="6 4" />;
-        })}
+        {lines.map(({ m, e }, i) => (
+          <line key={i} x1={px(e[0])} y1={py(e[1])} x2={px(e[2])} y2={py(e[3])} stroke={relColour(page, m.rel)} strokeWidth={1.2} strokeDasharray="6 4" />
+        ))}
+        {[...chords.map((m) => ({ ...m, stroke: relColour(page, m.rel) })), ...values.flatMap((m) => (m.spoke ? [{ ...m.spoke, rel: m.rel, stroke: palette.casDim }] : []))].map((m, i) => (
+          <g key={`c${i}`} fill={relColour(page, m.rel)}>
+            <line x1={px(m.from[0])} y1={py(m.from[1])} x2={px(m.to[0])} y2={py(m.to[1])} stroke={m.stroke} strokeWidth={1.2} strokeDasharray="6 4" />
+            {[m.from, m.to].map(([x, y], j) => (
+              <circle key={j} cx={px(x)} cy={py(y)} r={dot} />
+            ))}
+          </g>
+        ))}
       </svg>
-      {values.length > 0 && (
+      {lines.map(({ m, e }, i) => {
+        if (!m.text) return null;
+        // Two thirds of the way along, below right of the line; the second of a pair nearer the middle, clear of the first.
+        const t = i % 2 ? 0.55 : 0.68;
+        const [x1, y1, x2, y2] = e;
+        return (
+          <div key={`l${i}`} className={label} style={{ left: px(x1 + (x2 - x1) * t) + fs * 0.1, top: py(y1 + (y2 - y1) * t) + fs * 0.05, color: relColour(page, m.rel), fontSize: fs }}>
+            <MathView row={rowFor(m.text)} />
+          </div>
+        );
+      })}
+      {chords.map((m, i) => {
+        const [x, y] = m.from;
+        return (
+          <div key={`d${i}`} className={cn(label, "gap-[0.3em] text-casInk")} style={{ left: px(x) + fs * 0.4, top: py(y), fontSize: fs * 0.95 }}>
+            <MathView row={rowFor(m.text)} />
+            <i className="font-casmath">u</i>
+          </div>
+        );
+      })}
+      {values.map(
+        (m, i) =>
+          m.at && (
+            <div key={`v${i}`} className={cn(label, "text-casInk")} style={{ left: px(m.at[0]), top: py(m.at[1]), fontSize: fs * 0.95 }}>
+              <MathView row={rowFor(m.text ?? pageNumber(page, m.value))} />
+            </div>
+          ),
+      )}
+      {listed.length > 0 && (
         <div className="pointer-events-none absolute left-[1.2cqw] top-[10cqw] flex flex-col font-casui text-casInk" style={{ fontSize: fs * 0.95 }}>
-          {values.map((m, i) => (
+          {listed.map((m, i) => (
             <span key={i}>
               {m.title}: {pageNumber(page, m.value)}
             </span>
@@ -2348,7 +2401,7 @@ function draw(
     g.fill();
   };
   for (const m of page.marks) {
-    if (m.kind === "point") dot(px(m.x), py(m.y));
+    if (m.kind === "point" || m.kind === "slope") dot(px(m.x), py(m.y));
     else if (m.kind === "area") {
       const s = samples.find((x) => x.n === m.fn);
       for (const b of [m.a, m.b]) {

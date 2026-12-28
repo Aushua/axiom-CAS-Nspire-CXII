@@ -8,6 +8,7 @@
  * CAS). The view (graphs-app.tsx) works out the target; this file is the
  * rest, pure.
  */
+import { functionMarks, relationMarks } from "./model";
 import type { GraphsPage } from "../state/document";
 import { parStart } from "./graph-keys";
 
@@ -157,10 +158,10 @@ export function deleteObjs(p: GraphsPage, objs: GraphObj[]): GraphsPage {
   const gone = (g: GraphRef) => keys.has(objKey(g));
   if (objs.some((o) => o.kind === "fn")) {
     const fns = new Set(objs.flatMap((o) => (o.kind === "fn" ? [o.n] : [])));
-    q = { ...q, functions: q.functions.filter((f) => !fns.has(f.n)), marks: q.marks.filter((m) => !("fn" in m) || !fns.has(m.fn)) };
+    q = { ...q, functions: q.functions.filter((f) => !fns.has(f.n)), marks: functionMarks(q.marks, (n) => fns.has(n)) };
     if (q.pick !== undefined && fns.has(q.pick)) q = { ...q, pick: undefined };
   }
-  if (objs.some((o) => o.kind === "rel")) q = { ...q, relations: (q.relations ?? []).filter((r) => !gone({ kind: "rel", n: r.n })) };
+  if (objs.some((o) => o.kind === "rel")) q = { ...q, relations: (q.relations ?? []).filter((r) => !gone({ kind: "rel", n: r.n })), marks: objs.reduce((marks, o) => (o.kind === "rel" ? relationMarks(marks, o.n) : marks), q.marks) };
   if (objs.some((o) => o.kind === "par")) q = { ...q, parametrics: (q.parametrics ?? []).filter((c) => !gone({ kind: "par", n: c.n, polar: c.polar })) };
   for (const o of objs) if (o.kind === "label") q = hideObj(q, o);
   const texts = objs.flatMap((o) => (o.kind === "text" ? [o.i] : []));

@@ -599,7 +599,7 @@ const UNWRITTEN_NAMES: Record<UnwrittenKind, [one: string, many: string]> = {
   system: ["a differential equation of a second Graphs page", "differential equations of a second Graphs page"],
   sequence: ["a recursive sequence starting before n=0", "recursive sequences starting before n=0"],
   customPlot: ["a custom plot of a sequence that isn't in the file", "custom plots of sequences that aren't in the file"],
-  surface: ["a 3D graph with a condition in its definition", "3D graphs with conditions in their definitions"],
+  surface: ["a 3D graph with a condition or a function 3D Graphing doesn't take", "3D graphs with conditions or functions 3D Graphing doesn't take"],
   coords: ["an object's coordinates or equation", "objects' coordinates and equations"],
   locusImage: ["an image of a locus in something that moves with it", "images of loci in things that move with them"],
   pointon: ["a point on an image of a locus", "points on images of loci"],
@@ -630,9 +630,9 @@ export function leftOut(r: ExportLoss): number {
  * The warning for what an export couldn't write, or null when it wrote
  * everything: pages left out, objects on a Graphs or Geometry page left out,
  * and objects written as they stand (they don't follow their parents on the
- * handheld, a hidden one has lost its condition, a surface with a condition in
- * it isn't drawn, a parabola is drawn turned, an arc past its ends, differential
- * equations are drawn against x).
+ * handheld, a hidden one has lost its condition, a surface 3D Graphing
+ * doesn't take isn't drawn, a parabola is drawn turned, an arc past its ends,
+ * differential equations are drawn against x).
  * rest: end by saying the rest is in the file (not when nothing was written).
  */
 export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | null {

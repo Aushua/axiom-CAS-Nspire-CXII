@@ -19,7 +19,7 @@ import { MathView } from "../math/render";
 import { chars } from "../math/tree";
 import type { GraphsPage } from "../state/document";
 import { SliderView } from "./sliders";
-import { basis, clipToRange, clipWhere, defaultFill, eyeAway, hasCondition, lit, LOOK, NEAR, num3, projector, rampColour, resolve3d, STEP_DEG, tickStep, type Look3D } from "./view3d";
+import { basis, clipToRange, clipWhere, defaultFill, eyeAway, lit, LOOK, NEAR, num3, projector, rampColour, refused3d, resolve3d, STEP_DEG, tickStep, type Look3D } from "./view3d";
 
 /** The engine's name for a page's surface. */
 export const surfaceName = (page: number, n: number) => `g${page}z${n}_`;
@@ -86,9 +86,12 @@ export function Graph3D({
   const key =
     [...list.map((s) => `${s.n}:${s.text}:${s.hidden ? 1 : 0}:${s.look?.xres}:${s.look?.yres}:${s.look?.when?.giac}`), ...plist.map((s) => `p${s.n}:${s.texts.join()}:${s.range.join()}:${s.hidden ? 1 : 0}:${s.look?.xres}:${s.look?.yres}:${s.look?.when?.giac}`)].join("|") +
     `:${x0}:${x1}:${y0}:${y1}:${sliders.map((sl) => sl.value).join()}`;
-  /** The surfaces with a condition in their definition, which 3D Graphing doesn't draw. */
-  const refused = [...list.filter((s) => hasCondition(s.text, functions)).map((s) => `z${s.n}`), ...plist.filter((s) => s.texts.some((t) => hasCondition(t, functions))).map((s) => `xp${s.n}`)];
-  const refusedKey = refused.join();
+  /** The surfaces 3D Graphing doesn't draw, with what in their definition it doesn't take. */
+  const refused = new Map<string, string>([...list.map((s) => [`z${s.n}`, [s.text]] as const), ...plist.map((s) => [`xp${s.n}`, s.texts] as const)].flatMap(([name, texts]) => {
+    const what = texts.map((t) => refused3d(t, functions)).find((r) => r !== null);
+    return what ? [[name, what] as const] : [];
+  }));
+  const refusedKey = [...refused.keys()].join();
   const looks = JSON.stringify([...list.map((s) => s.look), ...plist.map((s) => s.look)]);
 
   // Auto Rotation turns the view here, frame by frame, and hands the turn to the page when it stops.
@@ -146,13 +149,13 @@ export function Graph3D({
           .map((r) => r.split(",").map((t) => (/^[-+0-9.eE]+$/.test(t.trim()) ? Number(t) : NaN)));
       };
       for (const s of list) {
-        if (s.hidden || refused.includes(`z${s.n}`) || !(await shows(`z${s.n}`, s.look))) continue;
+        if (s.hidden || refused.has(`z${s.n}`) || !(await shows(`z${s.n}`, s.look))) continue;
         const [nx, ny] = [cells(s.look?.xres, LOOK.xres), cells(s.look?.yres, LOOK.yres)];
         const z = await grid(surfaceName(page.id, s.n), x0, x1, y0, y1, nx, ny);
         out.push({ name: `z${s.n}`, look: s.look ?? {}, pts: z.map((row, i) => row.map((h, j) => [x0 + (i * (x1 - x0)) / nx, y0 + (j * (y1 - y0)) / ny, h])) });
       }
       for (const s of plist) {
-        if (s.hidden || refused.includes(`xp${s.n}`) || !(await shows(`xp${s.n}`, s.look))) continue;
+        if (s.hidden || refused.has(`xp${s.n}`) || !(await shows(`xp${s.n}`, s.look))) continue;
         const [tmin, tmax, umin, umax] = s.range as [number, number, number, number];
         const [nx, ny] = [cells(s.look?.xres, LOOK.xres), cells(s.look?.yres, LOOK.yres)];
         const xyz: number[][][] = [];
@@ -451,7 +454,10 @@ export function Graph3D({
 
   const label = (name: string, look?: Look3D) => !look?.noLabel && !off.includes(name);
   /** Beside a definition that isn't drawn, why not. */
-  const why = (name: string) => refused.includes(name) && <span className="pl-[1.2cqw] font-casui text-[2.8cqw] text-casDim">Not drawn: a 3D graph can't have a condition</span>;
+  const why = (name: string) => {
+    const what = refused.get(name);
+    return what && <span className="pl-[1.2cqw] font-casui text-[2.8cqw] text-casDim">Not drawn: a 3D graph can't {what === "condition" ? "have a condition" : `use ${what}`}</span>;
+  };
   const badge = v.mode === "auto" ? "AUTO" : v.mode === "rotate" ? "⟲" : v.mode === "ztrace" ? "z" : null;
 
   return (

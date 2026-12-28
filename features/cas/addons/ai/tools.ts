@@ -350,7 +350,7 @@ export function describeScreen(s: AgentSnapshot): string {
         if (hidden.length) out.push(`Hidden: ${hidden.map((f) => `f${f.n}`).join(", ")}.`);
         if (p.relations?.length) out.push(`Relations: ${p.relations.map((r) => r.text).join("; ")}.`);
         if (p.marks.length)
-          out.push(`Marked: ${p.marks.map((m) => (m.kind === "area" ? `area ${said(m.value)} under f${m.fn} on [${said(m.a)}, ${said(m.b)}]` : m.kind === "line" ? `${m.title} ${said(m.a)}x+${said(m.b)}y=${said(m.c)}` : m.kind === "value" ? `${m.title} ${said(m.value)}` : `${m.title ?? "point"} (${said(m.x)}, ${said(m.y)})`)).join("; ")}.`);
+          out.push(`Marked: ${p.marks.map((m) => (m.kind === "area" ? `area ${said(m.value)} under f${m.fn} on [${said(m.a)}, ${said(m.b)}]` : m.kind === "slope" ? `dy/dx ${said(m.value)} of f${m.fn} at x=${said(m.x)}` : m.kind === "line" ? `${m.title} ${m.text ?? `${said(m.a)}x+${said(m.b)}y=${said(m.c)}`}` : m.kind === "chord" ? `${m.title} ${m.text}` : m.kind === "value" ? `${m.title} ${m.text ?? said(m.value)}` : `${m.title ?? "point"} (${m.text ? m.text.join(", ") : `${said(m.x)}, ${said(m.y)}`})`)).join("; ")}.`);
         if (p.sliders?.length) out.push(`Sliders: ${p.sliders.map((x) => `${x.name} = ${x.value}`).join(", ")}.`);
         if (p.geo?.objects.length && p.view !== "3d" && !p.table) {
           const objs = describeGeometry(p.geo.objects, graphEnvOf(p, s.geoValues, s.settings));
@@ -773,7 +773,7 @@ export const TOOLS: AgentTool[] = [
       }
       if (!mark) throw new Error("No result came back; try again.");
       const between = { lower: lo, upper: hi };
-      if (mark.kind === "line" || mark.kind === "value") throw new Error("No result came back; try again.");
+      if (mark.kind !== "area" && mark.kind !== "point") throw new Error("No result came back; try again.");
       return mark.kind === "area"
         ? { fn: `f${fn}(x)`, integral: sig(mark.value), ...between, shown: "shaded on the graph" }
         : { fn: `f${fn}(x)`, [mark.title ?? kind]: { x: sig(mark.x), y: sig(mark.y) }, ...(other !== undefined ? { with: `f${other}(x)` } : {}), ...between, shown: "marked on the graph" };

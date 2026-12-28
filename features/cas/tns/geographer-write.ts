@@ -26,7 +26,10 @@
  * `toPage`.
  */
 import { resolve, type GeoObj } from "../geometry/model";
+import { evalNumber, freeNames } from "../geometry/numeric";
 import { windowNumber, type GraphWindow } from "../graphs/model";
+import { bin, mapAst, num, parse, type Ast } from "../math/ast";
+import { print } from "../math/print";
 import { DE_DEFAULTS, type CustomPlot, type DESettings, type GeometryPage, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
 import type { SymVar } from "./sym";
 import { SOLUTION_LOOK } from "./geographer";
@@ -130,6 +133,42 @@ const TEXT_PX: Record<string, number> = {
   f: 5, i: 4, j: 4, l: 4, t: 4, r: 6, s: 6, c: 7, e: 7, k: 7, v: 7, x: 7, y: 7, m: 11,
   A: 9, B: 9, E: 9, F: 9, P: 9, R: 9, X: 9, S: 8, Y: 8, D: 11, Q: 11, M: 13,
 };
+
+/**
+ * An equation with a plain y or x in it, solved for that one: x+2y=4 is
+ * y=−(x−4)/2. The handheld draws such a relation from this and nothing else
+ * (given only the right side, x+2y=4 came out as the line y=4 and y²=6x as
+ * y=6x; checked on a real CX II CAS); one with no solution like that, a circle
+ * say, it works out for itself. null too where it can't be told here.
+ */
+export function solvedRelation(relation: string): { for: "y" | "x"; text: string } | null {
+  let eq: Ast;
+  try {
+    eq = parse(relation);
+  } catch {
+    return null;
+  }
+  if (eq.k !== "bin" || eq.op !== "=") return null;
+  const left = eq.a;
+  if (left.k === "sym" && !freeNames(print(eq.b)).includes(left.name) && (left.name === "y" || left.name === "x")) return { for: left.name, text: print(eq.b) };
+  const diff = bin("-", eq.a, eq.b);
+  const put = (vars: Record<string, number>) => mapAst(diff, (a) => (a.k === "sym" && vars[a.name] !== undefined ? num(vars[a.name]!) : a));
+  // Any other name (a slider, a variable) stands for some number or other.
+  const others = Object.fromEntries(freeNames(relation).map((name, i) => [name, 1.37 + 0.61 * i]));
+  const at = (x: number, y: number) => evalNumber(print(diff), { ...others, x, y }, "rad");
+  for (const v of ["y", "x"] as const) {
+    const value = (t: number, other: number) => (v === "y" ? at(other, t) : at(t, other));
+    const slope = value(1, 1) - value(0, 1);
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+    // A straight line in v, and the same one wherever the other is, at the places it can be worked out.
+    const steps = [0.3, 1, 1.9, 3.7].map((o) => [value(1, o) - value(0, o), (value(-2.6, o) - value(0, o)) / -2.6] as const).filter((s) => s.every(Number.isFinite));
+    if (!Number.isFinite(slope) || near(slope, 0) || steps.length < 2 || !steps.every((s) => s.every((k) => near(k, slope)))) continue;
+    const other = v === "y" ? "x" : "y";
+    const k = bin("-", put({ [v]: 1, [other]: 1 }), put({ [v]: 0, [other]: 1 }));
+    return { for: v, text: print({ k: "neg", a: bin("/", put({ [v]: 0 }), k) }) };
+  }
+  return null;
+}
 
 /**
  * A function's label as the handheld writes it, "f1(x)=x^2": its name and the
@@ -842,6 +881,8 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   const nR = p.relations?.length ?? 0;
   /** Each function's graph, for what Analyze Graph marked on it. */
   const graphs = new Map<number, number>();
+  /** Each relation's, for what Analyze Conics did. */
+  const relations = new Map<number, { graph: number; colour: number }>();
   objects3d(objs, p);
 
   // An expression the curves are drawn from: its text, its variables and its name (f1, rel1, x1 …).
@@ -909,11 +950,12 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
 
   for (const r of [...(p.relations ?? [])].sort((a, b) => a.n - b.n)) {
     const colour = colourOf(r.colour, nF + r.n);
-    // The side after the relation sign: how the handheld keeps a relation it has solved for y.
+    // The side after the relation sign, where the handheld works the curve out for itself.
     const text = tiExpression(r.text);
     const rhs = text.split(/[=<>≤≥≠]/).slice(1).join("") || text;
-    const e = expression(text, "x,y", `rel${r.n}`, colour, rhs);
-    objs.add("graph_r", "graph_rg", [sys, e], [
+    const solved = r.op === "=" ? solvedRelation(r.text) : null;
+    const e = expression(text, "x,y", `rel${r.n}`, colour, solved ? tiExpression(solved.text) : rhs, solved?.for === "x" ? 2 : 1);
+    const graph = objs.add("graph_r", "graph_rg", [sys, e], [
       ["rllb", `rel${r.n}`],
       ["rlst", text],
       ["expr", rhs],
@@ -922,6 +964,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["afco", colour],
       ["asho", r.hidden ? 0 : 1],
     ]);
+    relations.set(r.n, { graph, colour });
   }
 
   // Polar curves are numbered apart from parametric ones (x1 and r1 both), and take the colours after theirs, as the page draws them.
@@ -974,7 +1017,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
 
   graphConstruction(objs, sys, w, drawn(p), degree);
   // The x axis is the first object after the axes system (axesObjects).
-  markObjects(objs, { system: sys, x: sys + 1 }, graphs, p, degree);
+  markObjects(objs, { system: sys, x: sys + 1 }, graphs, relations, p, degree);
 
   for (const t of p.texts ?? []) {
     const at = toPage(w, t);

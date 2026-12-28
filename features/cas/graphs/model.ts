@@ -147,13 +147,23 @@ export type Mark =
   /**
    * rel: the point is on a relation (Analyze Conics), not a function. within: the bounds it was looked for
    * between, and other: an intersection's second function, which a .tns keeps with it (tns/marks.ts).
+   * text: its coordinates as the handheld writes them, exact (Analyze Conics: (√(7),0)), and i: which of a
+   * pair it is (a conic's two foci), as the handheld numbers them.
    */
-  | { kind: "point"; fn: number; x: number; y: number; title?: string; rel?: number; within?: [number, number]; other?: number }
+  | { kind: "point"; fn: number; x: number; y: number; title?: string; rel?: number; within?: [number, number]; other?: number; text?: [string, string]; i?: number }
   /** other: Bounded Area's second function; without it the area is under fn (∫). */
   | { kind: "area"; fn: number; a: number; b: number; value: number; other?: number }
-  /** Analyze Conics: a line a·x + b·y = c (an axis, a directrix, an asymptote), and a value (e, r, latus rectum) of relation rel. */
-  | { kind: "line"; rel: number; a: number; b: number; c: number; title: string }
-  | { kind: "value"; rel: number; title: string; value: number };
+  /** dy/dx at a point of a function's graph, as the handheld leaves it (from a .tns). */
+  | { kind: "slope"; fn: number; x: number; y: number; value: number }
+  /**
+   * Analyze Conics: a line a·x + b·y = c (an axis, a directrix, an asymptote), a chord (a latus rectum) and a value
+   * (an eccentricity, a radius) of relation rel. text: what the handheld writes beside it, exact where it can be;
+   * at: where a value is written (one from before has neither, and is listed with its name). i: which of a pair it is.
+   * spoke: the radius drawn, from the centre to this point of the circle.
+   */
+  | { kind: "line"; rel: number; a: number; b: number; c: number; title: string; text?: string; i?: number }
+  | { kind: "chord"; rel: number; from: [number, number]; to: [number, number]; value: number; title: string; text: string; i?: number }
+  | { kind: "value"; rel: number; title: string; value: number; text?: string; at?: [number, number]; spoke?: { from: [number, number]; to: [number, number] } };
 
 /**
  * A page's marks once function n has a new expression: the points and areas
@@ -163,14 +173,24 @@ export type Mark =
 export function marksAfterEdit(p: { functions: { n: number; text: string }[]; marks: Mark[] }, n: number, text: string): Mark[] {
   const old = p.functions.find((f) => f.n === n);
   if (!old || old.text === text) return p.marks;
-  return p.marks.filter((m) => !(m.kind === "point" ? m.rel === undefined && (m.fn === n || m.other === n) : m.kind === "area" && (m.fn === n || m.other === n)));
+  return functionMarks(p.marks, (k) => k === n);
 }
+
+/** The marks left without some functions' own: found on one of them, or between one and another. */
+export const functionMarks = (marks: Mark[], gone: (n: number) => boolean): Mark[] =>
+  marks.filter((m) => !(m.kind === "area" || m.kind === "slope" || (m.kind === "point" && m.rel === undefined)) || !(gone(m.fn) || ("other" in m && m.other !== undefined && gone(m.other))));
+
+/** A page's marks once relation n changes: what Analyze Conics found on the old one goes. */
+export const relationMarks = (marks: Mark[], n: number): Mark[] => marks.filter((m) => !("rel" in m) || m.rel !== n);
 
 /** Whether two marks are the same feature: the same kind on the same graph, at the same place to rounding. */
 export function sameMark(m: Mark, n: Mark): boolean {
   const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
   if (m.kind === "point" && n.kind === "point") return m.fn === n.fn && m.rel === n.rel && m.title === n.title && near(m.x, n.x) && near(m.y, n.y);
   if (m.kind === "area" && n.kind === "area") return m.fn === n.fn && m.other === n.other && near(m.a, n.a) && near(m.b, n.b);
+  if (m.kind === "line" && n.kind === "line") return m.rel === n.rel && m.title === n.title && near(m.a, n.a) && near(m.b, n.b) && near(m.c, n.c);
+  if (m.kind === "chord" && n.kind === "chord") return m.rel === n.rel && [0, 1].every((i) => near(m.from[i]!, n.from[i]!) && near(m.to[i]!, n.to[i]!));
+  if (m.kind === "value" && n.kind === "value") return m.rel === n.rel && m.title === n.title;
   return false;
 }
 
@@ -505,3 +525,19 @@ export const parNames = (page: number, n: number, polar?: boolean): [string, str
 export const isPar = (c: { n: number; polar?: boolean }, n: number, polar?: boolean) => c.n === n && !c.polar === !polar;
 /** A Diff Eq's slope, f(x, y). */
 export const deName = (page: number, n: number) => `g${page}d${n}_`;
+
+/** The stretch of a line a·x + b·y = c the window shows, left to right (or bottom to top): x1, y1, x2, y2. */
+export function acrossWindow({ a, b, c }: { a: number; b: number; c: number }, w: GraphWindow): [number, number, number, number] | null {
+  const pts: [number, number][] = [];
+  const add = (x: number, y: number) => {
+    const e = 1e-9;
+    const [dx, dy] = [(w.xmax - w.xmin) * e, (w.ymax - w.ymin) * e];
+    if (x >= w.xmin - dx && x <= w.xmax + dx && y >= w.ymin - dy && y <= w.ymax + dy) pts.push([x, y]);
+  };
+  if (Math.abs(b) > 1e-12) for (const x of [w.xmin, w.xmax]) add(x, (c - a * x) / b);
+  if (Math.abs(a) > 1e-12) for (const y of [w.ymin, w.ymax]) add((c - b * y) / a, y);
+  if (pts.length < 2) return null;
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const [p, q] = [pts[0]!, pts[pts.length - 1]!];
+  return [p[0], p[1], q[0], q[1]];
+}

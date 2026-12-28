@@ -32,7 +32,7 @@ import { textBoxKey } from "./text-box";
 import { historySaid, markSaid, menuSaid, pageSaid, toolSaid, wizardSaid } from "./a11y";
 import { calcKey, isTemplateWizard, mathActionEdit, wizardInsert, wizardLinear } from "./calculator/calc-keys";
 import { CalculatorApp } from "./calculator/calculator-app";
-import { CasEngine, definedFunctions, definedNames, definitionsFor, type EngineProgress, type EngineStatus } from "./engine/client";
+import { CasEngine, definedFunctions, definedNames, definitionsFor, givenNote, type EngineProgress, type EngineStatus } from "./engine/client";
 import { definedSources, readDefinition } from "./engine/program";
 import { fillRegion, groupIndex, groupWithNext, LAYOUTS, moveSplit, nextRegion, selectLayout, splitWith, swapApp, ungroup, unitOf, units } from "./state/layout";
 import { deletePage, deleteProblem, movePage, renameProblem } from "./state/pages";
@@ -76,10 +76,11 @@ import { columnMenu, tableContextMenu } from "./table/table-menu";
 import { curveSettings, deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
-import { graph3dDone, graph3dView, graph3dWizard, hasCondition, turn3d } from "./graphs/view3d";
-import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
+import { graph3dDone, graph3dView, graph3dWizard, refused3d, turn3d } from "./graphs/view3d";
+import { exactConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
+import { readSurd } from "./graphs/surd";
 import { seqCalls, seqDefinition, seqFaulty } from "./graphs/sequence";
-import { autoScale, fitLastX, fitWindow, fnName, isPar, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
+import { autoScale, fitLastX, fitWindow, fnName, functionMarks, isPar, marksAfterEdit, pageNumber, parNames, relationMarks, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
@@ -231,8 +232,11 @@ function shownAnswer(page: CalculatorPage): Ast | undefined {
  * opens it for a new slider (v1, v2 …). OK builds "slider:<old name>:<fields>",
  * handled in wizardDone.
  */
-/** Everything an evaluation defined, for the engine to replay. */
-const definitionsOf = (r: { definitions?: string[]; definition?: string }) => [...(r.definitions ?? []), ...(r.definition ? [r.definition] : [])];
+/** Everything an evaluation defined, for the engine to replay. A recursive function's helper (in definitions) comes before the function itself. */
+const definitionsOf = (r: { input: Ast; definitions?: string[]; definition?: string }) => {
+  const defs = [...(r.definitions ?? []), ...(r.definition ? [r.definition] : [])];
+  return defs.length ? [...defs, ...givenNote(print(r.input), defs)] : defs;
+};
 
 /** A page's sliders with `name`'s changed, or taken out when `change` gives null. */
 const changeSlider = (list: Slider[] | undefined, name: string, change: (sl: Slider) => Slider | null) =>
@@ -1324,8 +1328,7 @@ export function CasApp() {
           setSettings(res.settings);
           void e.applySettings(res.settings);
         }
-        // A recursive function's helper (in definitions) comes before the function itself.
-        const defs = [...(res.definitions ?? []), ...(res.definition ? [res.definition] : [])];
+        const defs = definitionsOf(res);
         if (defs.length) {
           for (const d of defs) e.remember(d);
           setDefined(definedNames(e.saved));
@@ -1608,7 +1611,8 @@ export function CasApp() {
         offerSliders([text], ["x", "y"], p);
         setGraphs((g) => {
           const rest = (g.relations ?? []).filter((r) => r.n !== n);
-          return { ...g, relations: [...rest, { n, text, row, op }].sort((a, b) => a.n - b.n) };
+          const old = g.relations?.find((r) => r.n === n);
+          return { ...g, relations: [...rest, { n, text, row, op }].sort((a, b) => a.n - b.n), ...(old && old.text !== text ? { marks: relationMarks(g.marks, n) } : {}) };
         });
       } else if ("parametric" in effect) {
         // x1(t), y1(t) become xp1_(t), yp1_(t); the t range is worked out to numbers.
@@ -1683,7 +1687,7 @@ export function CasApp() {
         const { n, text } = effect.surface;
         let def: string;
         try {
-          if (hasCondition(text, definedFunctions(e.saved))) throw new Error("no conditions in 3D");
+          if (refused3d(text, definedFunctions(e.saved))) throw new Error("not in 3D");
           def = `${surfaceName(p.id, n)}(x,y):=${translate(parse(text), asCurve).giac}`;
         } catch {
           setError("Error: Syntax");
@@ -1717,7 +1721,7 @@ export function CasApp() {
         const nums: number[] = [];
         try {
           const own = definedFunctions(e.saved);
-          if (texts.some((t) => hasCondition(t, own))) throw new Error("no conditions in 3D");
+          if (texts.some((t) => refused3d(t, own))) throw new Error("not in 3D");
           defs = psurfaceNames(p.id, n).map((name, i) => `${name}(t,u):=${translate(parse(texts[i]!), asCurve).giac}`);
           for (const r of range) nums.push(Number((await e.giac(`evalf(${translate(parse(r), settings).giac})`)).trim()));
         } catch {
@@ -2922,7 +2926,7 @@ export function CasApp() {
         note: "Colors: 1 navy · 2 blue · 3 light blue · 4 green · 5 brown · 6 magenta · 7 red · 8 orange · 9 yellow · 10 white · 11–14 light to dark grey · 15 black",
         arrows: false,
         fields: [
-          { label: "Show When:", value: c.show ?? "" },
+          { label: "Show When:", value: c.show ?? "", hint: "<Enter condition>" },
           { label: "Line Color:", value: c.line ?? "", hint: "<Enter expression>" },
           { label: "Fill Color:", value: c.fill ?? "", hint: "<Enter expression>" },
         ],
@@ -3064,7 +3068,7 @@ export function CasApp() {
         setGraphs((q) => ({ ...q, functions: q.functions.map((f) => (f.n === q.pick ? { ...f, hidden: true } : f)), pick: undefined }));
         return true;
       case "graphDeletePick":
-        setGraphs((q) => ({ ...q, functions: q.functions.filter((f) => f.n !== q.pick), marks: q.marks.filter((m) => !("fn" in m) || m.fn !== q.pick), pick: undefined }));
+        setGraphs((q) => ({ ...q, functions: q.functions.filter((f) => f.n !== q.pick), marks: functionMarks(q.marks, (n) => n === q.pick), pick: undefined }));
         return true;
       case "graphEditPick":
         if (g.pick !== undefined) setGraphs((q) => ({ ...openEntry(q, q.pick!), pick: undefined }));
@@ -3266,20 +3270,27 @@ export function CasApp() {
       await e.giac(`P_:=${P}`);
       // Second degree in x and y together, or it isn't a conic.
       const degree = Number((await e.giac("degree(subst(P_,[X_,Y_],[T_*X_,T_*Y_]),T_)")).trim());
-      const raw = degree === 2 ? await e.giac(`evalf([${terms.join(",")}])`) : "";
+      const read = async (of: string) => (degree === 2 ? await e.giac(of) : "").trim().replace(/^\[|\]$/g, "").split(",");
+      const exact = await read(`[${terms.join(",")}]`);
+      const coeffs = (await read(`evalf([${terms.join(",")}])`)).map(Number);
       await e.giac("purge(P_)");
-      const coeffs = raw.trim().replace(/^\[|\]$/g, "").split(",").map(Number);
       if (coeffs.length !== 6 || coeffs.some((v) => !Number.isFinite(v))) continue;
-      const k = classifyConic(coeffs);
+      // Exact answers from exact coefficients, as the handheld gives them; decimals in Approximate mode.
+      const k = exactConic(coeffs.map((v, i) => (settings.mode === "approx" || exact.length !== 6 ? { v, exact: null } : readSurd(exact[i]!, v))));
       if (!k) continue;
-      const res = conicFeature(k, f);
+      // In Approximate mode the page's Display Digits, not the document's (checked on a real CX II CAS).
+      const res = conicFeature(k, f, (v) => (settings.mode === "approx" ? pageNumber(g, v) : formatFloat(v, settings.digits)));
       if (!res) return setError(`Error: This ${k.kind} has no ${f === "latus" ? "latus rectum" : f === "axes" ? "axes of symmetry" : f}`);
+      // The handheld puts a value where it's clicked: here, in from the top left, under any already there.
+      const w = g.window;
+      const under = g.marks.filter((m) => m.kind === "value" && m.at).length;
       const marks: Mark[] = [
-        ...res.points.map((p) => ({ kind: "point" as const, fn: 0, rel: r.n, x: p.pt[0], y: p.pt[1], title: p.title })),
-        ...res.lines.map((l) => ({ kind: "line" as const, rel: r.n, ...l.line, title: l.title })),
-        ...res.values.map((v) => ({ kind: "value" as const, rel: r.n, ...v })),
+        ...res.points.map((q, i) => ({ kind: "point" as const, fn: 0, rel: r.n, ...q, i })),
+        ...res.lines.map((l, i) => ({ kind: "line" as const, rel: r.n, ...l, i })),
+        ...res.chords.map((c, i) => ({ kind: "chord" as const, rel: r.n, ...c, i })),
+        ...res.values.map((v) => ({ kind: "value" as const, rel: r.n, ...v, at: [w.xmin + (w.xmax - w.xmin) * 0.12, w.ymax - (w.ymax - w.ymin) * (0.1 + 0.12 * under)] as [number, number] })),
       ];
-      setGraphs((q) => ({ ...q, marks: [...q.marks, ...marks] }));
+      setGraphs((q) => ({ ...q, marks: [...q.marks, ...marks.filter((m) => !q.marks.some((o) => sameMark(o, m)))] }));
       say(marks.map(markSaid).join(". "));
       return;
     }

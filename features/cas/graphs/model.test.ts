@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests for the Graphs model's pure helpers.
 import { describe, expect, it } from "vitest";
-import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, marksAfterEdit, pageNumber, placePointLabels, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
+import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, marksAfterEdit, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
 
 describe("placePointLabels", () => {
   type Box = { left: number; top: number; w: number };
@@ -27,6 +27,22 @@ describe("placePointLabels", () => {
   it("keeps a label on screen at the right edge", () => {
     const [at] = placePointLabels([{ x: 390, y: 100, w: 40, h: 12 }], 400, 300, 3);
     expect(at!.left + 40).toBeLessThanOrEqual(400);
+  });
+});
+
+describe("what Analyze Conics marked", () => {
+  const focus = (rel: number, x: number) => ({ kind: "point" as const, fn: 0, rel, x, y: 0, title: "focus" });
+  const axis = { kind: "line" as const, rel: 1, a: 0, b: 1, c: 0, title: "axis of symmetry" };
+  it("goes with the relation it was found on, and leaves another's and a function's", () => {
+    const zero = { kind: "point" as const, fn: 1, x: 2, y: 0 };
+    expect(relationMarks([focus(1, 3), axis, focus(2, 3), zero], 1)).toEqual([focus(2, 3), zero]);
+    expect(marksAfterEdit({ functions: [{ n: 0, text: "x" }], marks: [focus(1, 3), axis] }, 0, "x^2")).toEqual([focus(1, 3), axis]);
+  });
+  it("is the same mark again when the item is picked twice", () => {
+    expect(sameMark(focus(1, 3), focus(1, 3 + 1e-12))).toBe(true);
+    expect(sameMark(focus(1, 3), focus(1, -3))).toBe(false);
+    expect(sameMark(axis, { ...axis })).toBe(true);
+    expect(sameMark(axis, { ...axis, title: "asymptote" })).toBe(false);
   });
 });
 

@@ -260,7 +260,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const checkLabel = (o: RawObj, name: string | undefined) => {
     if (name && shown(o) && !labels.has(o.fields.id ?? "")) hiddenLabels.push(`label:${name}`);
   };
-  const { marks, taken } = readMarks(raw);
+  const { marks, taken } = readMarks(raw, at);
   const texts: GeoGrapherPage["texts"] = [];
 
   for (const o of raw) {

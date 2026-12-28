@@ -32,6 +32,15 @@ describe("3D Graphing", () => {
     await expect(screen.getByRole("status")).toHaveText(/Plotted z2\(x,y\)=x$/);
   });
 
+  test("max(x,y) is refused as a syntax error in 3D", async ({ app, screen }) => {
+    const calculator = await open3d(app, screen);
+
+    for (const k of ["Enter", "m", "a", "x", "(", "x", ",", "y", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("alertdialog")).toContainText("Syntax");
+    await expect(screen.getByRole("status")).not.toHaveText(/Plotted z2/);
+  });
+
   test("Range/Zoom ▸ Range Settings shows the handheld's ranges and eye, and keeps what's typed", async ({ app, screen }) => {
     await open3d(app, screen);
     const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");

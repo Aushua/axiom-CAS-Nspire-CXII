@@ -290,11 +290,30 @@ export function definitionsFor(defs: string[], name: string): string[] {
   return out;
 }
 
-/** User functions and their stored bodies (Giac text), from the saved definitions: the latest of each, purged ones gone. */
-export function definedFunctions(defs: string[]): Map<string, { params: string[]; body: string }> {
-  const out = new Map<string, { params: string[]; body: string }>();
+/** Noted after a function typed with a | whose value has since gone into it: q(x):=x*k|k=2 is kept as q(x):=x*2. */
+const GIVEN = /^given_([A-Za-z]\w*)_:=1$/;
+
+/**
+ * That note for what an entry defined (its text as typed), or none. The entry's
+ * own function is the last: before it come those that call it, defined again. A
+ * line of several commands is left alone, as its | could be any one's.
+ */
+export function givenNote(typed: string, defs: string[]): string[] {
+  const name = /^([A-Za-z]\w*)\([^)]*\)\s*:=/.exec(defs.at(-1)?.trim() ?? "")?.[1];
+  const text = typed.replace(/"[^"]*"/g, "");
+  return name && text.includes("|") && !/:(?!=)/.test(text) ? [`given_${name}_:=1`] : [];
+}
+
+/** User functions and their stored bodies (Giac text), from the saved definitions: the latest of each, purged ones gone. given: typed with a |. */
+export function definedFunctions(defs: string[]): Map<string, { params: string[]; body: string; given?: true }> {
+  const out = new Map<string, { params: string[]; body: string; given?: true }>();
   for (const raw of defs) {
     const d = raw.trim();
+    const given = out.get(userName(GIVEN.exec(d)?.[1] ?? ""));
+    if (given) {
+      given.given = true;
+      continue;
+    }
     const purge = /^purge\((.*)\)$/.exec(d);
     if (purge) {
       for (const n of purge[1]!.split(",")) out.delete(userName(n.trim()));

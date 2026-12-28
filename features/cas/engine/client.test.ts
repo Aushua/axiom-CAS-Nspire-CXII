@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The engine handle's restart and replay, against a stand-in worker (no Giac).
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addDefinition, CasEngine, definedFunctions, definedNames, definitionsFor } from "./client";
+import { addDefinition, CasEngine, definedFunctions, definedNames, definitionsFor, givenNote } from "./client";
 import { DEFAULT_SETTINGS } from "./evaluate";
 
 /** A worker that answers each command with itself, and fails on any containing "bad". */
@@ -103,6 +103,27 @@ describe("definedFunctions", () => {
     const fns = definedFunctions(["f(x_p_):=x_p_^2", "g(x_p_,y_p_):=x_p_*y_p_+a"]);
     expect(fns.get("f")).toEqual({ params: ["x"], body: "x^2" });
     expect(fns.get("g")).toEqual({ params: ["x", "y"], body: "x*y+a" });
+  });
+});
+
+describe("givenNote", () => {
+  const typed = (text: string, def: string) => [def, ...givenNote(text, [def])];
+  it("keeps that a function was typed with a |, whose value its body has taken", () => {
+    const q = typed("q(x):=x*k|k=2", "q(x_p_):=x_p_*2");
+    expect(definedFunctions(q).get("q")).toEqual({ params: ["x"], body: "x*2", given: true });
+    // Typed again without one, or taken away, it's gone.
+    expect(definedFunctions([...q, ...typed("q(x):=x", "q(x_p_):=x_p_")]).get("q")).toEqual({ params: ["x"], body: "x" });
+    expect(definedFunctions([...q, "purge(q)"]).size).toBe(0);
+    expect([...definedNames(q)]).toEqual(["q"]);
+  });
+  it("is for the function typed, not one that calls it and was defined again", () => {
+    expect(givenNote("q(x):=x*k|k=2", ["w(x_p_):=x_p_*2+1", "q(x_p_):=x_p_*2"])).toEqual(["given_q_:=1"]);
+  });
+  it("isn't made for a plain function, a variable or a | in a string", () => {
+    expect(givenNote("f(x):=x^2", ["f(x_p_):=x_p_^2"])).toEqual([]);
+    expect(givenNote("a:=k|k=2", ["a:=2"])).toEqual([]);
+    expect(givenNote("a:=k|k=2:f(x):=x", ["a:=2", "f(x_p_):=x_p_"])).toEqual([]);
+    expect(givenNote('g(x):="a|b"', ['g(x_p_):="a|b"'])).toEqual([]);
   });
 });
 

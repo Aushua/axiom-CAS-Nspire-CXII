@@ -21,7 +21,7 @@
  *     Set Conditions' Show When is the graph's lhf, as typed. The handheld asks
  *     it once, not at each point, and so does graph3d.tsx.
  */
-import { defaultFill, EYE, hasCondition, LOOK, RANGE3D, resolve3d, tickStep, TRACE, type Look3D, type View3D } from "../graphs/view3d";
+import { defaultFill, EYE, LOOK, RANGE3D, refused3d, resolve3d, tickStep, TRACE, type Look3D, type View3D } from "../graphs/view3d";
 import { PALETTE } from "../lists/lists-menu";
 import type { GraphsPage } from "../state/document";
 import type { RawObj } from "./geographer";
@@ -49,12 +49,12 @@ const TRACE_FILL = 2003455;
 
 /**
  * The surfaces in the file that the handheld draws nothing for: those with a
- * condition in their definition (view3d.ts's hasCondition), as a document
- * made before Axiom refused them may hold. `functions`: the problem's own.
+ * condition or a function it doesn't take in their definition (view3d.ts's
+ * refused3d), as a document made before Axiom refused them may hold. `functions`: the problem's own.
  */
-export function unwritten3d(p: GraphsPage, functions?: ReadonlyMap<string, { body: string }>): UnwrittenKind[] {
+export function unwritten3d(p: GraphsPage, functions?: ReadonlyMap<string, { body: string; given?: true }>): UnwrittenKind[] {
   const all = [...(p.surfaces ?? []).map((s) => [s.text]), ...(p.psurfaces ?? []).map((s) => s.texts)];
-  return all.flatMap((texts): UnwrittenKind[] => (texts.some((t) => hasCondition(t, functions)) ? ["surface"] : []));
+  return all.flatMap((texts): UnwrittenKind[] => (texts.some((t) => refused3d(t, functions)) ? ["surface"] : []));
 }
 
 const rad = (d: number) => (d * Math.PI) / 180;

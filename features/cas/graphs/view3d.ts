@@ -229,25 +229,57 @@ export const num3 = (v: number) => String(Number(v.toPrecision(10))).replace("-"
 
 /** A condition as typed, or as the engine writes one: a |, a comparison, when or piecewise. */
 const CONDITION = /[<>≤≥≠|]|(?<!:)=|\b(?:when|piecewise)\(/;
+/** The only built-in functions the handheld takes in 3D (each, and the ones left out, tried on a real CX II CAS). */
+const TAKEN = new Set(
+  ["abs", "sign", "int", "floor", "ceiling", "exp", "ln", "log", "root", "√", "real", "imag", "conj", "arcsin", "arccos", "arctan"].concat(
+    ["sin", "cos", "tan", "csc", "sec", "cot"].flatMap((f) => [f, `${f}⁻¹`, `${f}h`, `${f}h⁻¹`]),
+  ),
+);
+/** The engine's names for those in a function's stored body, and what it wraps an answer in. */
+const TAKEN_STORED = new Set(
+  ["abs", "sign", "floor", "ceil", "exp", "ln", "log10", "logb", "surd", "sqrt", "re", "im", "conj", "evalf", "regroup", "normal", "simplify"].concat(
+    ["sin", "cos", "tan", "csc", "sec", "cot"].flatMap((f) => [f, `a${f}`, `${f}h`, `a${f}h`]),
+  ),
+);
+/** What has no name and isn't taken either: x!, a list, a matrix, text, an integral, 5% and 30°. */
+const SIGNS = /[!{["∫%°]/;
+/** round, which the engine keeps worked out (translate.ts). */
+const ROUND = "(1+10^(-13))";
 
 /**
- * Whether a 3D graph's expression has a condition in it, or calls a function
- * that has (h(x) after h(x):=x|x>0). The handheld takes none in 3D, not even
- * k=2 after a |: it says "Syntax" when one is typed, and draws nothing for one
- * in a file (checked on a real CX II CAS). `functions` are the problem's own,
- * as engine/client.ts's definedFunctions gives them.
+ * What the handheld refuses in a 3D graph's expression, or null when it takes
+ * it: "condition" for one it has in it, or in a function it calls (h(x) after
+ * h(x):=x|x>0; not even k=2 after a | will do), else the name or sign, as
+ * written. 3D Graphing works its graphs out with a few functions of its own:
+ * max(x,y), Σ and a derivative are "Syntax" when typed, and so are a function
+ * using one, a Func block, and k(x+1), which calls k. In a file it draws
+ * nothing for them (checked on a real CX II CAS). `functions` are the problem's
+ * own, as engine/client.ts's definedFunctions gives them (given: its | was
+ * typed, and its value has gone into the body).
  */
-export function hasCondition(text: string, functions: ReadonlyMap<string, { body: string }> = new Map()): boolean {
-  const seen = new Set<string>();
-  const has = (t: string): boolean =>
-    CONDITION.test(t) ||
-    [...t.matchAll(/([\p{L}_][\p{L}\p{N}_]*)\(/gu)].some(([, name]) => {
+export function refused3d(text: string, functions: ReadonlyMap<string, { body: string; given?: true }> = new Map()): string | null {
+  const seen = new Map<string, string | null>();
+  const refused = (t: string, taken: ReadonlySet<string>): string | null => {
+    if (CONDITION.test(t)) return "condition";
+    for (const [, name] of t.matchAll(/([\p{L}_√][\p{L}\p{N}_.]*(?:⁻¹)?)\(/gu)) {
       const f = functions.get(name!);
-      if (!f || seen.has(name!)) return false;
-      seen.add(name!);
-      return has(f.body);
-    });
-  return has(text);
+      if (!f) {
+        if (!taken.has(name!.toLowerCase())) return `${name}(`;
+        continue;
+      }
+      if (!seen.has(name!)) {
+        seen.set(name!, null);
+        // A block ({return(…)}) and mod's and det's own working hold signs that aren't the student's condition.
+        const working = /^\s*\{|->|ifte\(/.test(f.body) || f.body.includes(ROUND);
+        const inside = f.given ? "condition" : working ? "" : refused(f.body, TAKEN_STORED);
+        seen.set(name!, inside === null || inside === "condition" ? inside : `${name}(`);
+      }
+      const why = seen.get(name!);
+      if (why) return why;
+    }
+    return SIGNS.exec(t)?.[0] ?? null;
+  };
+  return refused(text, TAKEN);
 }
 
 /** A page's graphs in 3D by name: z1 …, then xp1 … for the parametric ones. */
@@ -483,8 +515,8 @@ export function graph3dWizard(p: GraphsPage, id: string, palette: [string, strin
     // mesh, top and bottom colours as the handheld's colour numbers 1 to 15.
     case "conditions":
     case "setConditions": {
-      const expr = (label: string, value = ""): WizardField => ({ label, value, hint: "<Enter expression>" });
-      const fields = [expr("Show When:", l.when?.text), expr("Mesh Color:"), expr("Top Color:"), expr("Bottom Color:")];
+      const expr = (label: string, value = "", hint = "<Enter expression>"): WizardField => ({ label, value, hint });
+      const fields = [expr("Show When:", l.when?.text, "<Enter condition>"), expr("Mesh Color:"), expr("Top Color:"), expr("Bottom Color:")];
       return id === "conditions"
         ? { kind: "wizard", title: "Conditional Attributes", arrows: false, fields, build: `g3dwhen:${pick}:{0}:{1}:{2}:{3}` }
         : { kind: "wizard", title: "Conditional Attributes", arrows: false, fields: [{ label: "Graph:", value: pick, options: all.map((s) => s.name) }, ...fields], build: "g3dwhen:{0}:{1}:{2}:{3}:{4}" };

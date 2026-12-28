@@ -456,4 +456,67 @@ describe("tns files", () => {
     await expect(screen.getByText(/1\.732/)).toBeVisible();
     await expect(screen.getByText(/−5\)|-5\)/)).toHaveCount(0);
   });
+
+  test("an older document's 3D graphs with a condition or max open and say why they aren't drawn", async ({ app, screen }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const surfaces = ["x*y/3|x>0", "q(x)", "max(x,y)", "x+y"].map((text, i) => ({ n: i + 1, text, row: astToRow(parse(text)) }));
+    const doc: CasDocument = { title: "conditional", active: 0, pages: [{ ...graphs, view: "3d", editing: null, surfaces }], pendingSym: { "1": ["Define q(x)=x*k|k=2"] } };
+
+    await openTns(app, screen, "conditional", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+
+    await screen.getByRole("img", "3D graph").waitFor();
+    await expect(screen.getByText(/^Not drawn: .* condition/)).toHaveCount(2);
+    await expect(screen.getByText("Not drawn: a 3D graph can't use max(")).toBeVisible();
+    await expect(screen.getByRole("alertdialog")).toHaveCount(0);
+  });
+
+  test("dy/dx comes back from a .tns as the slope beside its point", async ({ app, screen }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const f1 = { n: 1, text: "x^2-3", row: astToRow(parse("x^2-3")) };
+    const doc: CasDocument = { title: "slope", active: 0, pages: [{ ...graphs, editing: null, functions: [f1], marks: [{ kind: "slope", fn: 1, x: 1.234, y: 1.234 ** 2 - 3, value: 2.468 }] }] };
+
+    await openTns(app, screen, "slope", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+
+    await screen.getByRole("img", /^Graph of/).waitFor();
+    await expect(screen.getByText("2.468")).toBeVisible();
+  });
+
+  test("Analyze Graph ▸ Analyze Conics ▸ Vertices marks an ellipse's two, exactly, and they go into the .tns", async ({ app, screen, browser }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const text = "x^2/7+y^2/4=1";
+    const doc: CasDocument = { title: "ellipse", active: 0, pages: [{ ...graphs, editing: null, relations: [{ n: 1, text, row: astToRow(parse(text)), op: "=" }] }] };
+    await openTns(app, screen, "ellipse", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+    const keypad = screen.getByRole("group", "Keypad");
+    await screen.getByRole("img", /^Graph of/).waitFor();
+
+    await keypad.getByRole("button", "menu").tap();
+    for (const item of [/Analyze Graph/, /Analyze Conics/, /Vertices/]) await screen.getByRole("menuitem", item).tap();
+    const status = screen.getByRole("status");
+    await status.filter({ hasText: "vertex" }).waitFor();
+    const said = await status.textContent();
+    await keypad.getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /File$/).tap();
+    const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+
+    expect(said).toBe("vertex, rel1: (√(7), 0). vertex, rel1: (-√(7), 0)");
+    const problem = decodeTns(new Uint8Array(readFileSync(file.absolutePath))).xml.get("Problem1.xml") ?? "";
+    expect(problem.match(/<gg:conic_vertices>|<gg:tge>[^<]*√\(7\)<\/gg:tge>/g)).toEqual(["<gg:conic_vertices>", "<gg:tge>√(7)</gg:tge>", "<gg:tge>−√(7)</gg:tge>"]);
+  });
+
+  test("Analyze Conics in Approximate mode writes an ellipse's vertices to the page's four digits", async ({ app, screen }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const text = "x^2/7+y^2/4=1";
+    const doc: CasDocument = { title: "approx", active: 0, pages: [{ ...graphs, editing: null, relations: [{ n: 1, text, row: astToRow(parse(text)), op: "=" }] }] };
+    await openTns(app, screen, "approx", Buffer.from(exportTns(doc, { ...DEFAULT_SETTINGS, mode: "approx" }).bytes));
+    await screen.getByRole("img", /^Graph of/).waitFor();
+
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    for (const item of [/Analyze Graph/, /Analyze Conics/, /Vertices/]) await screen.getByRole("menuitem", item).tap();
+
+    await expect(screen.getByRole("status")).toHaveText("vertex, rel1: (2.646, 0). vertex, rel1: (-2.646, 0)");
+  });
 });
