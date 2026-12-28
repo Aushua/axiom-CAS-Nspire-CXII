@@ -61,12 +61,25 @@
 
 :::board 12
 
-- **Analyze Graph's results go to `.tns` and come back:** zeros, minimums, maximums, inflections, intersections, integrals, bounded areas, dy/dx and everything Analyze Conics marks. The handheld keeps working them out as the graph changes. They used to be left out.
+- **Analyze Graph's results go to `.tns` and come back:** zeros, minimums, maximums, inflections, intersections, integrals, bounded areas, dy/dx and everything Analyze Conics marks. The handheld keeps working them out as the graph changes. They used to be left out. Marks follow their graph when it's edited or a slider moves it, hide while there's nothing to show, and stay through a zoom. Analyze Graph ▸ dy/dx now leaves its point and slope on the graph.
 - **`u1(5)` in the Calculator** gives the term of a sequence graphed in the same problem, and works inside other maths: `seq(u1(k),k,1,4)`, `solve(u1(n)=4,n)`. A recursive sequence answers past its plotted range, and says "Invalid use of sequence" at an n it has no term for.
 - **`[1,2;3,4]` is a matrix** wherever maths is typed, the same as `[[1,2][3,4]]`. Rows of different lengths and empty entries are a Syntax error, as on the handheld.
 - **A custom sequence plot has its label,** `p1:(u1(n),u2(n))`, beside its first point in its own colour. The ctrl menu on it, or on a sequence's label, has Hide, Delete, Pin and Color.
 - **Display Digits has Auto** (Graphs & Geometry Settings), first in the list as on the handheld: the page shows as many digits as the document does.
 - **Practice: Review.** A question you get wrong, or whose answer you look up, waits in Review until you answer it right without looking. The button shows how many are waiting, and they stay in this browser (the `practiceReview` pref, at most 50).
+- **More of the handheld's Catalog.** The Calculator takes `nand`, `nor`, `⇒`, `⇔`, `getType`, `nDeriv`, `sumSeq`, `format`, `ifFn`, `exp▶list`, `centralDiff`, `avgRC`, `rk23`, `invBinom` and about 70 more, each with its Catalog entry.
+- **Conditions in variables and functions.** `x=1 and y=2→w`, `solve(…)→s` and `[solve(x=1,x),2]→m` keep the condition, and `x+y|w` uses it whatever x holds later. `Define f(x)=x=2` and `Define f(x)=x≥2` work too, and all of them go into `.tns`.
+- **`sign(0)` is ±1,** and ± can be copied and worked with.
+- **`.+ .− .* ./ .^` work element by element** on lists and matrices (Matrix & Vector ▸ Element Operations). The menu used to insert a Syntax error.
+- **Esc or On stops a long calculation or program.** After a moment the screen says "Working. Esc stops it". Before, nothing stopped one, and Esc left the document.
+- **Disp in a function.** A Func's Disp lines show above its answer.
+- **A function giving a list is a family of graphs.** `f1(x)={1,2,3}·x`, or `a·x` with `a:=[1,2,3]`, draws a graph for each number, up to 16, named f1_1, f1_2, f1_3. Each has its own label, trace, Analyze Graph and marks, and follows the list as it changes. It drew nothing before.
+- **Pictures on Graphs and Geometry pages** (doc ▸ Insert ▸ Image; Actions ▸ Select ▸ Image moves one). They go to `.tns` and come back, JPEGs and the ones on Data & Statistics pages included.
+- **Lists worked out from others can be plotted** in Data & Statistics: `seq(n,n,1,5)`, `ys:=xs*2`, `mat▶list(…)`, not only one typed out in braces.
+- **Set Conditions colours what it's set on** (Actions ▸ Set Conditions, or the ctrl menu's Conditions): Line Color and Fill Color take an expression whose number picks the colour, and Colors… shows the 15 numbers. It works on functions, relations, parametric and polar curves, sequences, drawings, texts, labels and 3D graphs, and goes to `.tns`. Hiding something that has a Show When offers its conditions instead.
+- **An image has its own points.** The image of a polygon, segment, ray, vector or circle comes with its vertices, ends or centre, named A′, B′ after the ones that have names.
+- **Undo and redo for what's drawn on a Graphs page,** for its marks and pictures, and for a change between Graphing and Plane Geometry.
+- **[Teacher Kit](#addon:teacher): Angles in Radians or Degrees** on a question that uses angles. Answers are marked in that unit whatever the document's Angle Mode. Older quiz links and answer codes still work.
 
 ### Changed
 
@@ -77,15 +90,26 @@
 - **Practice's topics are a dropdown** beside Review, in place of the row of tabs, and your streak and totals sit under the question. It says what to change when an answer isn't in the form asked for, and takes only an answer, not a command such as `solve(`.
 - **Geometry: Directed Angle reads 0° to 360° anticlockwise,** as the handheld does (315°, not −45°), and its arc is drawn past 180°.
 - **3D Graphing's eye distance** (Range/Zoom ▸ Range Settings) now changes the size of the picture, and Shrink and Magnify Box change it, as on the handheld.
-- **Analyze Conics answers as the handheld does** (Graphs ▸ Analyze Graph ▸ Analyze Conics): exact answers such as (√(7),0), an ellipse's two vertices rather than four, axes, directrices and asymptotes with their equations, the latus rectum as a chord with its length, and a circle's radius drawn. In Approximate mode they use the page's Display Digits.
-- **3D Graphing takes the functions the handheld takes.** `max(`, `min(`, `sum(`, `mod(`, `when(`, lists, matrices and `Func` blocks are a Syntax error, as is a condition (`z1(x,y)=… | …`), typed or inside a function of your own; the entry stays to be put right. Show When is worked out once for the whole surface. A saved document that has one still opens, and says beside it why it isn't drawn.
+- **Analyze Conics answers as the handheld does** (Graphs ▸ Analyze Graph ▸ Analyze Conics): exact answers such as (√(7),0), roots of roots for a tilted conic, an ellipse's two vertices rather than four, axes, directrices and asymptotes with their equations, the latus rectum as a chord with its length, and a circle's radius drawn. In Approximate mode they use the page's Display Digits. Eccentricity and Radius go where you click, or where the arrows and Enter put them. Labels keep clear of each other; where there's no room, a repeated length and then the oldest labels are left out, and pointing at a mark shows its label. A feature that isn't there, such as a circle's asymptotes, gives a short notice instead of an error.
+- **3D Graphing takes the functions the handheld takes.** `max(`, `min(`, `sum(`, `mod(`, `when(`, `approx(`, `and`, `or`, `not`, lists, matrices and `Func` blocks are a Syntax error, as is a condition (`z1(x,y)=… | …`), typed or inside a function of your own; the entry stays to be put right. `true` and `false` are taken but nothing is drawn, and the page says why. Show When is worked out once for the whole surface, and a colour condition follows its variables. A saved document that has one still opens, and says beside it why it isn't drawn.
 - **3D Graphing's surfaces** have the handheld's default colours and light, and Perspective View is as strong as the handheld's. Surfaces you've coloured keep their colours.
 - **A right angle is marked with an arc,** as on the handheld, instead of a square, on Geometry and Graphs pages.
-- **Automatically label points** names only the points drawn after it's turned on, as on the handheld.
+- **Automatically label points** names only the points drawn after it's turned on, from the first free letter, as on the handheld. Midpoint and the transformations no longer name points while it's off.
 - **Geometry Angle on Auto follows the document's angle.** On a Radian page set to Auto, a stored angle is stored in radians, so a result that uses it can change.
-- **A new sequence or custom plot is coloured by its own number,** as on the handheld: u1 and p1 are blue, u2 and p2 red, whatever functions are on the page. Saved documents keep their colours.
+- **New graphs take the handheld's colours,** each by its own number: blue, red, black, purple, green, orange, brown, then round again. f3 and u3 are black, and r1 or a first relation is blue whatever else is on the page. Attributes has Brown. Pages you've already saved keep their colours.
 - **A comma between a matrix's rows,** as in `[[1,2],[3,4]]`, is a Syntax error, as on the handheld. Type `[1,2;3,4]` or `[[1,2][3,4]]`. Practice and Teacher Kit still accept it in an answer.
 - **A sequence starts at n=0 or later,** as on the handheld. A document saved with an earlier start still opens and draws.
+- **Answers are written as the handheld writes them** in many more places. A decimal only makes decimals of the numbers it's worked out with (`2x+0.5` keeps its 2), quotients and derivatives keep their brackets (`d(x^2·(x+1)^3,x)` is x·(x+1)²·(5·x+2)), sin, cos and tan of one angle come together (`tan(x)·cos(x)` is sin(x)), and `∫(1/tan(x),x)` is ln(|sin(x)|).
+- **Conditions are joined and solved:** `x>1 and x<5` is 1<x<5, `not (x=1 and y=2)` is x≠1 or y≠2, and `2*x=4 and x>0` is x=2.
+- **`true` and `false` have no value in a calculation.** `true*3` is an error, and `f1(x)=true*x` is accepted but not drawn, with a message saying why, as is any other graph with one in it.
+- **`completeSquare` with a decimal** leaves an expression as it is, and completes an equation, as on the handheld.
+- **Refused as on the handheld:** a store inside another expression; a value stored over a graphed `f1` or `u1`, a function or a program; DelVar, Text, Request and stores outside its own variables in a function; and, as you type them, `i` or `π` as a variable and a list's item after `|`. Saved documents still open and work, but a program with `i` as a variable needs it renamed before it's stored again.
+- **Plane Geometry has its own drawings** (Graphs ▸ View), as on the handheld: it shows only what was drawn there, in cm and the Geometry Angle, and Graphing shows them in grey behind the graph's. Stored measurements keep their variables in both views. Documents saved in Plane Geometry open looking the same.
+- **Transformations take the centre, mirror or vector first,** then the object, as the handheld does. When only one pick can be the object, any order works.
+- **Fills are opaque** and go under the axes and curves, and inequality regions are half their colour, as on the handheld.
+- **Names and measurements go where the handheld puts them:** a point's name below and to the right of it, or in the nearest clear place, and a new measurement to the right of the click. A measurement follows its figure.
+- **Show When hides a graph only when it's false.** A condition in x, or on a variable with no value, leaves the graph drawn.
+- **Saving to the handheld asks before replacing a document that changed there.** Save, Browse ▸ Send to Handheld, the Handheld dialog and Handheld Extended all check the handheld's copy first. Paste gives a copy a free name, and Tools ▸ Put one back sends only what's missing or different.
 
 ### Fixed
 
@@ -101,48 +125,81 @@
 - **Working with drawings on a graph:** dragging the background and the wheel work with something drawn, right-click or ctrl then menu on a drawing opens its own menu, a polygon can be picked by its side, and drawings follow the page's Display Digits. Parabolas are drawn smoothly.
 - **A Graphs page with its own Graphing Angle** is drawn, traced and analysed in it, 3D graphs included. Its split-screen table stays in the document's angle, as on the handheld.
 - **A document saved or shared while tracing a graph** opens with its curves, its table and the traced point's values. Before, its first page could open with no curves and the trace said "undef".
-- **A function with ° or ∠ in it** gives the right values wherever it's used: on a graph, in its table and in the Calculator, also after the angle setting changes. A table that's open follows a change of the document's angle straight away.
-- **Display Digits on Fix** (or Auto in a document on Fix): a graph's traces, points and Analyze Graph results show that many decimal places, and a number too small for them goes to scientific form, on Geometry pages too. Float on its own shows 6 digits.
-- **Graphs ▸ View ▸ Plane Geometry** measures in cm and the Geometry Angle, and with nothing graphed goes into a `.tns` unstretched.
+- **A function with ° or ∠ in it** gives the right values wherever it's used: on a graph, in its table and in the Calculator, also after the angle setting changes. A table that's open follows a change of the document's angle straight away. So does a function with a derivative, an integral or a limit in it.
+- **Display Digits on Fix** (or Auto in a document on Fix): a graph's traces, points and Analyze Graph results show that many decimal places, and a number too small for them goes to scientific form, on Geometry pages too. Float on its own shows 6 digits. Very large and small numbers show the digits you've set, as in 1.111E+7, a graph's label rounds its numbers, and the ends of the axes read −20.48 or 1E+8.
+- **`.tns`: a page in Plane Geometry is written as that view,** with what's on its graph and on its plane. It used to be written as Graphing when something was graphed.
 - **Sine, cosine and tangent equations give every solution.** `solve(sin(x)=0.3,x)` and `zeros(sin(x),x)` gave those of one period only, and `solve(sin(x)=-1,x)|x>0` now says which n count: x=2·n1·π−π/2 and n1≥1.
 - **`fMin` and `fMax` of a function that repeats** give every place: `fMin(sin(x),x)` is x=(4·n1−1)·π/2, and `fMin(a·sin(x),x)` gives its places for a>0 and for a<0. They gave one place, or nothing that could be shown. `fMin(sin(x),x,0,2π)`, limits with `|` and Degree mode are right too. Where a wave's peaks keep growing, as in `fMax(x·sin(x),x)`, they say there's no maximum and suggest limits instead of giving a place that isn't one.
-- **A `solve` in a list or matrix keeps its equation:** `[solve(x=1,x),2]` is `[x=1,2]`.
-- **A condition kept in a variable works after `|`:** `x=1→w`, then `x^2|w`.
-- **A function can take an expression as text:** with `Define h(s,x)=expr(s)`, `h("x^2",3)` is 9.
+- **Lists and matrices work out each value on its own,** so a `solve` in one keeps its equation: `[solve(x=1,x),2]` is `[x=1,2]`.
+- **A function can take an expression as text:** with `Define h(s,x)=expr(s)`, `h("x^2",3)` is 9, and with `expr(s&"+1")`, `h("x",3)` is 4.
 - **`completeSquare` and `isPrime` of a list, `round` to a list of digits and the log of a row matrix** are refused, instead of showing the engine's own text or a wrong answer.
 - **`nCr`, `nPr`, `gcd` and the distributions work through a list,** as in `nCr({4,5},2)`. They showed the engine's own text or a wrong answer.
 - **`expr` reads its string as if you'd typed it,** matrices and lists included, and `string` writes a matrix as it's shown.
 - **A matrix can hold `1=1`,** which shows as true, and refuses a list or another matrix in a cell.
 - **`Define` of a Func that uses `det`, `mean` or `dotP`** no longer says it's invalid when it isn't.
-- **`.tns`: a label hidden on its own stays hidden,** with its graph still showing, for functions, sequences and custom plots, opening and saving.
+- **`.tns`: a graph's label comes with it,** for relations, parametric and polar curves too, and one hidden on its own stays hidden with its graph still showing.
 - **A graph that uses your own variable is right whatever the variable is called.** In a differential equation, one named `k`, `m`, `x0` or `k1` was read as the solver's own, and the curve was wrong. Sequences, polar curves, `LU`, `countIf` and `seqGen` had the same fault.
 - **A sequence can use another sequence,** as in u2(n)=u1(n−1)+u2(n−1), in any order. It used to draw nothing.
 - **`.tns`: relations such as `x+2y=4` and `x²+y=4`** draw correctly on the handheld. They came out as y=4.
-- **Geometry: several loci on one page** no longer freeze Axiom, and dragging stays smooth.
-- **Opening a `.tns`: a Geometry page's analytic window.** What's in it reads in the window's own units instead of cm, goes back out unchanged and hides with the window, and the figures behind it are greyed. Angle labels, coordinates and equations appear where they were placed, and an angle's label can be dragged.
+- **Geometry: loci stay smooth to drag,** several on a page or one built on another, however deep. Several on one page used to freeze Axiom. A point on a locus keeps its driver's place as the figure moves, as on the handheld.
+- **Opening a `.tns`: a Geometry page's analytic window.** What's in it reads in the window's own units instead of cm, goes back out unchanged and hides with the window, and the figures behind it are greyed. Angle labels, coordinates and equations appear where they were placed, and an angle's label can be dragged. Zoom – Square makes the window square, keeping its x range.
 - **Opening a `.tns`: differential equations.** Several initial conditions give each equation its own starting value. Editing the page no longer loses the handheld's extra initial conditions, direction field, custom axes or error tolerance, and Axiom says when a file holds parts it can't show.
 - **Opening a `.tns`: a graph with its axes hidden** opens as a graph, not as a Plane Geometry page in cm.
 - **Geometry pages keep their axes, images of loci and Graphs & Geometry Settings in a `.tns`,** and a tangent to a reflected or rotated circle still follows its point there.
 - **Reopening a `.tns` Axiom made:** measurement transfers, tangents, compasses and images of loci come back as they were, without extra hidden objects. Files downloaded before this version still show them.
-- **Handheld Extended ▸ Sync sends your document as it is now and opens the copy it brings back.** Before, it sent the file you first opened, and a newer copy still opened as the old one. A document changed on both sides is never replaced, and one open in Axiom has to be closed first. Opening a document from the handheld again keeps changes you haven't sent.
+- **Handheld Extended ▸ Sync sends your document as it is now and opens the copy it brings back.** Before, it sent the file you first opened, and a newer copy still opened as the old one. A document changed on both sides is never replaced, even when the date and size don't show the change, and one open in Axiom has to be closed first. What was just sent reads as the same on both, and a document deleted on the handheld says so and isn't ticked to go back. Opening a document from the handheld again keeps changes you haven't sent.
 - **Teacher Kit: a student's answer can't change your calculator.** Collect marks only answers that work out a value. One that stores something, runs a command or is too big to work out is left for you to read. The same equation or inequality written back is now marked right.
-- **Settings, Profiles and Browse add-ons can be reached at every width in every theme.** Paper, Graphite and Dock had no way to Settings on a narrower window. With many add-ons installed, their icons scroll in the header instead of widening the page.
-- **Paper: add-on panels are readable.** Hints, right and wrong marks, links, errors and faded text are drawn in deep shades, and so are the keypad's small labels.
+- **Settings, Profiles and Browse add-ons can be reached at every width in every theme.** Paper, Graphite and Dock had no way to Settings on a narrower window. With many add-ons installed, their icons scroll in the header instead of widening the page. On a phone held sideways, an add-on opens beside the calculator's screen instead of as a sliver at the bottom.
+- **Faded text is easier to read** in the Assistant, Read Aloud, What's new and the other panels, in every theme. In Paper, hints, marks, links and errors are drawn in deep shades, lines and hovers show on the cream, and so do the keypad's small labels.
 - **The Assistant** reads lengths and angles in the page's own units and settings, `look_at_screen` lists what's drawn on a graph, and a plot it sets up is taken back with one Ctrl+Z.
 - **`.tns`: a point on a perpendicular, parallel, bisector or tangent stays where it was on the handheld,** and a stored measurement takes its variable with it.
 - **Back Up Everything** keeps both documents when two would have the same name in the zip, and says when it's done.
 - **Adding several files at once:** one that can't be read no longer keeps the rest out, whether they're dropped, uploaded or in a zip. Axiom adds the others and names the one it couldn't read.
 - **Add-on panels:** fraction bars and root signs show (they were black on black), Escape closes an open dropdown rather than the panel, and on a phone a dropdown no longer opens where it can't be reached.
 - **Practice:** typing `x:=5` as an answer no longer changes your x.
+- **Typing fast is safe.** What you type while the calculator is working waits its turn, so `x:=5` Enter `x+y` Enter is two entries. Lines could join (`x:=6` then `7` became `x:=67`), Notes boxes could run together, and on Graphs, Lists & Spreadsheet and Geometry pages a key just as an answer arrived could undo a graph, a cell's value or a slider's.
+- **nSolve and solve give the same answer every time.** `nSolve(-x^3+8x^2+4x+2=0,x=0)` found its root only on some tries. A place where ℯ^x or 2^x is merely tiny is no longer given as a root.
+- **Edit Expression in a graph's split-screen table** changes the graph's label too.
+- **`solve` never shows a solution that breaks its own condition,** and equations joined by `or` are each checked against it.
+- **Values after a `|` that rest on each other or come with a limit:** `x|x=1 and x>0` is 1, and `x+y|x=y and y=2` is 4.
+- **`when(x=1,2,3)+1` keeps both pieces** instead of answering 4, and a function that solves gives x=−2 or x=2, not a list.
+- **Integrals to ∞ or past a pole** are ∞, −∞ or undef: `∫(1/x^2,x,-1,∞)` was −1, and `∫(0.5*x,x,1,∞)` was a list of two numbers.
+- **Piecewise functions** work at a point and in limits, sums, derivatives and integrals, so the median of a density typed in place can be solved for. The last value names where it holds: 0,x<0 or x>4.
+- **Binomial, geometric and Poisson probabilities** are 0 for what can't happen (`binomPdf(2,0.9,8)` was undef), and a domain error for impossible parameters.
+- **Real mode refuses every answer that isn't real,** such as `√(1-√(2))`, and limits at −∞ go through ln and √.
+- **`factor(x^4-1.)`** lost a factor and gave another in its place; `factor` splits over decimals in Approximate mode.
+- **`solve` for a letter gives its conditions:** `solve(y=(x-0.5)^2+3,x)` comes with y≥3.
+- **`nDerivative` is exact,** `Σ` with no closed form stays as typed, and `eigVc` gives unit-length decimals.
+- **`.tns`: programs, functions, Notes and history with ʳ, ᵍ, seconds, ² or ⁻¹** open on the handheld.
+- **`shift` moved whole numbers the wrong way** (`shift(41,3)` is 328) and filled lists with 0 instead of undef. `rotate` works in 64 bits.
+- **`cPolyRoots`** lost the complex roots of a polynomial typed with a decimal.
+- **`isPrime(x)`, `log(x)` and similar** stay as typed while x has no value.
+- **Greek and accented names** collect like any other: `2ω+3ω` is 5·ω.
+- **`angle` and ▶Polar are exact in degrees,** `sinh(ln(3))` is 4/3, and solutions in Approximate are decimals.
+- **Recall Definition and `.tns` keep a function as it was typed,** `x*k|k=2` and `approx(` included, and a matrix of one row goes into a `.tns` as a matrix.
+- **A derivative or integral inside a sequence or a differential equation** uses the document's angle.
+- **A function with `i` in it** answers in Real mode, and `cSolve` given a number inside a function tests it.
+- **`.tns`: labels, measurements, equations and an angle's words keep their places,** on Graphs pages too, and a figure turned by a number on the page opens turned in the page's own angle.
+- **`.tns`: Data & Statistics plots of lists from the Calculator, Notes or a program** keep their axes on the handheld, as do a list on the y-axis, numbers split by categories and a bar chart. A list such as `{1,2.5}*1.5` is no longer left out.
+- **`.tns`: two plots no longer freeze the handheld:** a dot chart of categories, and a histogram split by categories.
+- **An Analyze Graph result wider than the page** is written small enough to read whole.
+- **A parametric or polar curve entered again** keeps its colour.
+- **Documents linked to the handheld stay linked** when you rename or move them, or a folder they're in, from Axiom. Delete one there and your copy stays.
+- **Escape at Save As keeps your document open.** New, Open and Close went on as if it had been saved.
+- **Dialogs and the keyboard.** Tab stays inside Settings, Add-ons, What's new and Handheld, and closing one puts you back on the button that opened it. A dialog's OK works when the keys are on another button.
+- **Handheld Extended:** Space pauses the projected screen without leaving full screen, and the look inside keeps its buttons in view in a short window.
 
 ### Good to know
 
-- **Some things still can't go to `.tns`,** and Axiom names them when you save. The handheld can't hold a recursive sequence starting before n=0 (or a custom plot of one), a differential equation that doesn't start at the first one's x₀ or is past the eighth, a second Graphs page's different equations, or coordinates on a Geometry figure with angles unless its Graphing Angle and Geometry Angle are the same. It has one set of Graphs & Geometry Settings for a whole document, so pages that differ are named. Pictures behind graphs on a page you've changed aren't written yet. A 3D graph with a condition is in the file, but the handheld can't draw it.
-- **Circle arcs in a window that isn't square** are drawn past or short of their ends on the handheld, and a parabola with a slanting directrix is drawn turned. Downloading a `.tns` says so; Zoom – Square there puts it right.
+- **Some things still can't go to `.tns`,** and Axiom names them when you save. The handheld can't hold a recursive sequence starting before n=0 (or a custom plot of one), a differential equation that doesn't start at the first one's x₀ or is past the eighth, a second Graphs page's different equations, or coordinates on a Geometry figure with angles unless its Graphing Angle and Geometry Angle are the same. It has one set of Graphs & Geometry Settings for a whole document, so pages that differ are named. A 3D graph with a condition is in the file, but the handheld can't draw it.
+- **Circle arcs in a window that isn't square** are drawn past or short of their ends on the handheld, and a parabola with a slanting directrix is drawn turned. Downloading a `.tns` says so; Zoom – Square, here or there, puts it right.
 - **The folder backup** needs a browser that can write to a folder you pick. Elsewhere, Settings ▸ Backup downloads the zip.
 
 ### Under the hood
 
+- Engine: a function's typed definition is kept beside it as `src_<name>_` (`engine/eval-source.ts`), and conditions are `engine/conditions.ts`, `eval-conditions.ts` and `eval-given.ts`. The Catalog's additions are `engine/catalog-functions.ts` and `eval-catalog.ts`. How an answer is written has files of its own (`mixed.ts`, `phase.ts`, `trig.ts`, `eval-quotient.ts`, `eval-derivative.ts`, `eval-integral.ts`).
+- `scripts/check-cas-correctness.mjs` loads the calculator through Vite, and `npm test` runs a short version of it.
+- Handheld: `link/seen.ts` remembers what the handheld's file was when both sides last matched, and every write there reads the file back first.
 - Undo: `state/undo.ts` records a sheet's and a plot's steps, and `settleUndo` in `cas-app.tsx` brings the engine's variables back in step. Spreadsheet recalculation and variable-following (`recalcLists`, `followLists`) share one queue, and an out-of-date run no longer writes over newer cells.
 - Backup: `files/backup-plan.ts`, `files/backup-folder.ts`, `files/backup.ts` and `screen/backup-settings.tsx`; Back Up Everything shares the first. PRIVACY.md and /privacy cover the folder.
 - `.tns`: `tns/geographer-write.ts` writes sequences, custom plots and the problem's system of differential equations, `tns/graph3d.ts` writes and reads 3D Graphing, `tns/marks.ts` what Analyze Graph, Conics and dy/dx marked, and `tns/geometry-write.ts` a Geometry page and what's drawn on a graph; `tns/geographer.ts` reads them. Hidden objects an export adds are in `HELPER_COLOUR`, and `withoutHelpers` folds them back.
