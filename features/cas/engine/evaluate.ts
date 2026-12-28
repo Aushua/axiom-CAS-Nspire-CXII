@@ -23,6 +23,7 @@ import { joinRelations, oriented, relationEntry } from "./eval-relation";
 import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
 import { inBase, setNumberStyle } from "./number-style";
 import { beaten, divisors, exact, familyPlaces, goesTo, NoExtremum, peeledExtremum, periodicExtremum, places, uses, waves, type Family } from "./eval-extremum";
+import { familiesWithin, waveSolutions } from "./eval-families";
 import { cellsChecked, elementWise, hasParts, PartError, textCalls } from "./eval-parts";
 import { hasUnitSymbols, isUnitName, showUnits, UnitsError } from "./units";
 
@@ -616,6 +617,8 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
     return r.ok ? { ...r, output: decimal, outputText: print(decimal!) } : r;
   }
   const solveWith = conditionsAsDomain(withAns);
+  const wave = opts.values ? null : await waveSolutions(solveWith, giac, opts.settings, (t) => evaluate(t, giac, { settings: opts.settings }), containsUserCall);
+  if (wave) return { ok: true, input, output: wave, outputText: print(wave) };
   let r = (await eachDomain(input, solveWith, giac, opts)) ?? (await evaluateParsed(input, solveWith, giac, opts));
   if (r.ok) {
     // A user's function that calls one (Define p(k)=tvmPmt(k,…), then p(240)) comes back
@@ -630,6 +633,11 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
     if (collected !== r.output) r = { ...r, output: collected, outputText: print(collected) };
     const families = periodicFamilies(core(solveWith), r.output);
     if (families !== r.output) r = { ...r, output: families, outputText: print(families) };
+    const of = (core(solveWith) as { args: Ast[] }).args[1];
+    if (!opts.values && of?.k === "sym" && /\bn\d/.test(r.outputText)) {
+      const within = await familiesWithin(r.output, solveWith.k === "bin" && solveWith.op === "|" ? solveWith.b : null, of.name, giac, opts.settings);
+      if (within !== r.output) r = { ...r, output: within, outputText: print(within) };
+    }
   }
   // u4(x) of a Graphs page's recursive sequence has no answer; one with no such sequence stays as typed.
   if (r.ok) {
