@@ -1407,12 +1407,13 @@ SHOTS["handheld-extended"] = async () => {
   const look = page.getByRole("dialog", { name: "Look inside" });
   await look.getByText(/entries/).waitFor({ timeout: 20_000 });
   await still(page, 1000);
-  const g2 = await grab(page, "handheld-extended-2b", look);
+  // Its middle can fall between two pixels: a pixel in from its top and foot, no page shows at its edge.
+  const g2 = await grab(page, "handheld-extended-2b", await part(page, look, { y0: 1, y1: -1 }));
   void list;
   await frame("handheld-extended", 2, {
     caption: "See inside a document before you open it",
     sub: "Its pages and first entries, read straight off the cable.",
-    body: win(g, { left: 40, top: 142, scale: 0.86 }) + win(g2, { right: 40, top: 172, scale: 1, z: 2, radius: 24 }),
+    body: win(g, { left: 40, top: 142, scale: 0.86 }) + win(g2, { right: 40, bottom: 20, scale: 0.94, z: 2, radius: 24 }),
   });
   await look.getByRole("button", { name: "Close", exact: true }).click();
   await page.waitForTimeout(500);
