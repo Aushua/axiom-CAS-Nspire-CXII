@@ -12,7 +12,7 @@ import { rootIn, rootsIn } from "../graphs/analyze";
 import { angleBaseConversion } from "./eval-convert";
 import { inRadians, limitSides } from "./eval-limit";
 import { eigenvalues } from "./eigen";
-import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, RENAME_IN, RENAME_OUT, toGiac, translate, UnsupportedError } from "./translate";
+import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError } from "./translate";
 import { inputWarning, warning, type Warning } from "./warnings";
 import { programEntry, type ProgramIO } from "./eval-program";
 import { factorCommand, vectorConversion } from "./eval-matrix";
@@ -22,6 +22,8 @@ import { domainCommand } from "./eval-domain";
 import { joinRelations, oriented, relationEntry } from "./eval-relation";
 import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
 import { inBase, setNumberStyle } from "./number-style";
+import { divisors, exact, periodicExtremum, places, uses } from "./eval-extremum";
+import { cellsChecked, elementWise, hasParts, PartError, textCalls } from "./eval-parts";
 import { hasUnitSymbols, isUnitName, showUnits, UnitsError } from "./units";
 
 /**
@@ -132,7 +134,8 @@ export async function evaluate(
     }
     return await withExactValues(text, giac, async () => asSettingsShow(await evaluateText(text, giac, opts), text, giac, opts));
   } catch (e) {
-    if (e instanceof EngineError) return { ok: false, error: e.message };
+    if (e instanceof EngineError || e instanceof PartError) return { ok: false, error: e.message };
+    if (e instanceof ParseError) return { ok: false, error: "Error: Syntax" };
     if (e instanceof UnsupportedError) return { ok: false, error: "Error: Not available here yet" };
     return { ok: false, error: "Error: Invalid input" };
   } finally {
@@ -512,6 +515,12 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   }
   const refused = inputError(input);
   if (refused) return { ok: false, input, error: refused };
+  if (!(input.k === "bin" && input.op === ":")) {
+    const read = await textCalls(input, (t) => nested(t, giac, opts), (t) => evaluate(t, giac, opts));
+    const now = "typed" in read ? read.typed : print(read);
+    // Read again with the strings in it as maths, so what Press-to-Test switches off is still refused.
+    if (now !== print(input)) return { ...(await nested(now, giac, opts)), input };
+  }
   const vector = await vectorConversion(input, giac, opts, nested);
   if (vector) return vector;
   const units = await unitConversion(input, giac, opts);
@@ -582,6 +591,10 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   }
   const stats = await statVariables(input, giac);
   let typed = handheldForms(withAnswer(stats, opts.ans));
+  if (hasParts(typed)) {
+    const held = await containerVars(typed, giac);
+    typed = await elementWise(await cellsChecked(typed, held, inner), held, inner);
+  }
   const fin = await financeCalls(input, typed, giac, opts.settings);
   if (fin && "ok" in fin) return fin;
   if (fin) typed = fin;
@@ -617,6 +630,12 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
     if (collected !== r.output) r = { ...r, output: collected, outputText: print(collected) };
     const families = periodicFamilies(core(solveWith), r.output);
     if (families !== r.output) r = { ...r, output: families, outputText: print(families) };
+  }
+  // u4(x) of a Graphs page's recursive sequence has no answer; one with no such sequence stays as typed.
+  if (r.ok) {
+    let term = "";
+    mapAst(r.output, (x) => (x.k === "call" && /^u\d+$/.test(x.f) && (term = x.f), x));
+    if (term && (await giac(`type(${term})`)).trim() === "func") return { ok: false, input, error: `Error: ${SEQ_MISUSED}` };
   }
   if (r.ok && !r.warning) {
     const w = await inputWarning(withAns, r.output, giac, { ...opts.settings, approx: opts.approx });
@@ -2013,12 +2032,49 @@ async function globalExtremum(a: Ast, giac: Giac, settings: Settings): Promise<A
     const ex = await evaluate(print(fx), giac, { settings });
     if (ex.ok) whole = ex.output;
   }
+  // Nothing to vary: the handheld answers true, as it's least everywhere (|0≤x≤1 answers with the interval, below).
+  if (!cond && !uses(whole, xv.name)) return sym("true");
+  if (!L || !H) {
+    const every = await periodicExtremum(
+      whole,
+      xv.name,
+      { lo: L && { n: loN, closed: L.closed }, hi: H && { n: hiN, closed: H.closed } },
+      (T) => globalExtremum({ k: "bin", op: "|", a: call, b: { k: "bin", op: "≤", a: { k: "bin", op: "≤", a: { k: "num", v: "0" }, b: xv }, b: T } }, giac, settings),
+      async (raw, n) => format(exact(await giac(raw)), { hint: "plain", digits: settings.digits, decimal: hasDecimalIn(a), angle: settings.angle, counters: { c: 0, n: n - 1 } }),
+      giac,
+      settings,
+      num,
+      async () => {
+        const { c, n } = await readCounters(giac);
+        await giac(`cas_cnt_:=[${c},${n + 1}]`);
+        return n + 1;
+      },
+    );
+    if (every) return every;
+  }
   // A domain with a parameter in it (√(x−a): x≥a) is left to the general path too.
   // Inside a numeric interval it is false: the interval searched, max(0,a)≤x≤5 for
   // fMin(√(x−a),x)|0≤x≤5, then has a parameter end, and the handheld answers false
   // for one (fMax(x*(k−x),x)|0<x<k). Giac throws on these, uncatchably.
   const box = { L, H, loN, hiN };
-  const pieces = await realPieces(t(whole), X, box, giac, num);
+  let pieces = await realPieces(t(whole), X, box, giac, num);
+  // realPieces leaves a trig function whole: cut where it divides by 0, so tan(x)'s poles and sin(x)/x's gap are ends.
+  const cuts: { v: string; n: number }[] = [];
+  if (pieces?.length === 1 && pieces[0] === box && freeNames(whole).every((n) => n === xv.name)) {
+    for (const d of divisors(whole)) {
+      if (!uses(d, xv.name)) continue;
+      const zero = await evaluate(`solve(${print(d)}=0,${xv.name})${cond ? `|${print(cond)}` : ""}`, giac, { settings, values: true });
+      for (const x of (zero.ok && places(zero.output, xv.name)) || []) {
+        const at = numericValue(x);
+        if (at >= loN && at <= hiN && !cuts.some((c) => Math.abs(c.n - at) < 1e-9)) cuts.push({ v: t(x), n: at });
+      }
+    }
+    if (cuts.length) {
+      cuts.sort((p, q) => p.n - q.n);
+      const stops = [{ b: L, n: loN }, ...cuts.map((c) => ({ b: { v: c.v, closed: false }, n: c.n })), { b: H, n: hiN }];
+      pieces = stops.slice(1).flatMap((e, i) => (stops[i]!.n < e.n ? [{ L: stops[i]!.b, H: e.b, loN: stops[i]!.n, hiN: e.n }] : []));
+    }
+  }
   if (!pieces && cond && freeNames(whole).some((n) => n !== xv.name)) return sym("false");
   if (!pieces?.length) return null;
   const inside = (x: number) =>
@@ -2036,6 +2092,12 @@ async function globalExtremum(a: Ast, giac: Giac, settings: Settings): Promise<A
   // is the one-sided limit from inside: sin(3x)−1/(x−π/6)² on [−π/6,π/6) goes
   // to −∞ at π/6, so its max is x=−π/6, not π/6 (Giac's subst gives unsigned infinity).
   const ends: { at: string; value: number }[] = [];
+  const beside = async (at: string, dir: number): Promise<number> => {
+    if (settings.angle === "rad") return num(`limit(${F},${X},${at},${dir})`);
+    // Giac's limits are for radians only: the values closing in, growing without end or settling.
+    const [far, near] = [await num(`subst(${F},${X},${at}+${dir}*1e-3)`), await num(`subst(${F},${X},${at}+${dir}*1e-6)`)];
+    return Math.abs(near) > 100 * Math.abs(far) ? Math.sign(near) * Infinity : near;
+  };
   for (const p of pieces) {
     // Unbounded sides: the limit at ±∞.
     if (!p.L) ends.push({ at: "-inf", value: await num(`limit(${F},${X},-inf)`) });
@@ -2043,7 +2105,7 @@ async function globalExtremum(a: Ast, giac: Giac, settings: Settings): Promise<A
     for (const [end, dir] of [[p.L, 1], [p.H, -1]] as const) {
       if (!end) continue;
       let value = await num(`subst(${F},${X},${end.v})`);
-      if (!Number.isFinite(value)) value = await num(`limit(${F},${X},${end.v},${dir})`);
+      if (!Number.isFinite(value)) value = await beside(end.v, dir);
       ends.push({ at: end.v, value });
     }
   }
@@ -2062,6 +2124,15 @@ async function globalExtremum(a: Ast, giac: Giac, settings: Settings): Promise<A
   // Critical points: with a domain, through the calculator's own solve (trig's
   // general solutions are then cut to the interval); without, Giac's.
   let roots: string[];
+  // Places that repeat, of a function that doesn't (ℯ^(−x)·sin(x), (1−cos(x))/x^2): a run of each is compared.
+  const sampled = new Map<string, boolean>();
+  const some = (v: Ast): string[] => {
+    const n = freeNames(v).find((x) => /^n\d+$/.test(x));
+    if (!n) return [t(v)];
+    const run = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((k) => ({ k, x: t(mapAst(v, (y) => (y.k === "sym" && y.name === n ? { k: "num", v: String(k) } : y))) }));
+    run.forEach(({ k, x }) => sampled.set(x, Math.abs(k) === 4));
+    return run.map(({ x }) => x);
+  };
   if (cond) {
     const sub = await evaluate(`solve(d(${print(fx)},${xv.name})=0,${xv.name})|${print(cond)}`, giac, { settings, values: true });
     if (!sub.ok) return null;
@@ -2072,17 +2143,18 @@ async function globalExtremum(a: Ast, giac: Giac, settings: Settings): Promise<A
         walk(x.b);
       }
       else if (x.k === "bin" && x.op === "=" && !relational(x.b)) vals.push(x.b);
+      else if (x.k === "bin" && x.op === "and" && x.a.k === "bin" && x.a.op === "=") walk(x.a);
     };
     if (!(sub.output.k === "sym" && sub.output.name === "false")) walk(sub.output);
     // f′ is 0 throughout (fMax(2,x)|0≤x≤1, abs(x−1)+abs(x+1) on [−1,1]): every place is the
     // greatest and the least, and the handheld answers with the interval itself, 0≤x≤1.
     if (sub.output.k === "sym" && sub.output.name === "true") return flat(xv, L, H, loAst, hiAst);
     if (!(sub.output.k === "sym" && sub.output.name === "false") && !vals.length && !flats.length) return null;
-    roots = vals.map((v) => t(v));
+    roots = vals.flatMap(some);
   } else {
     // Through evaluate() as well, so a cubic derivative can't reach Giac's exact solver (numericRoots).
     const sub = await evaluate(`solve(d(${print(fx)},${xv.name})=0,${xv.name})`, giac, { settings, values: true });
-    if (!sub.ok || /\bn\d/.test(sub.outputText)) return null;
+    if (!sub.ok) return null;
     const vals: Ast[] = [];
     const walk = (x: Ast): void => {
       if (x.k === "bin" && x.op === "or") {
@@ -2092,7 +2164,7 @@ async function globalExtremum(a: Ast, giac: Giac, settings: Settings): Promise<A
       else if (x.k === "bin" && x.op === "=" && !relational(x.b)) vals.push(x.b);
     };
     if (!(sub.output.k === "sym" && sub.output.name === "false")) walk(sub.output);
-    roots = vals.map((v) => t(v));
+    roots = vals.flatMap(some);
   }
   for (const r of roots) {
     // solve can give the flat itself as a "root" in x ((1>x) for 2 on x<1): the flat stands for it.
@@ -2101,6 +2173,8 @@ async function globalExtremum(a: Ast, giac: Giac, settings: Settings): Promise<A
     // A critical point with a parameter in it ((a+b)/2) is left to the symbolic path.
     if (Number.isNaN(x)) return null;
     if (!inside(x) || onFlat(x)) continue;
+    // A numeric root closing in on a gap (sin(x)/x's 3.6E−8) is the gap, an end already.
+    if (cuts.some((c) => Math.abs(c.n - x) < 1e-6)) continue;
     cands.push({ at: r, value: await num(`subst(${F},${X},${r})`) });
   }
   // Corners of abs(…) and the edges of √(…) and ln(…)'s domains, where f′ doesn't exist,
@@ -2164,6 +2238,8 @@ async function globalExtremum(a: Ast, giac: Giac, settings: Settings): Promise<A
   const tol = Number.isFinite(best) ? 1e-9 * Math.max(1, Math.abs(best)) : 0;
   const wins = (v: number) => (Number.isFinite(best) ? Math.abs(sign * v - best) <= tol : sign * v === best);
   const winners = real.filter((c) => wins(c.value));
+  // One of them is the answer if it's the only one and further on is worse; if not, it's left to the general path.
+  if (winners.some((c) => sampled.get(c.at)) || (winners.length > 1 && winners.some((c) => sampled.has(c.at)))) return null;
   const level = flats.filter((f) => wins(f.value));
   if (!level.length) return answer([...new Set(winners.map((c) => c.at))]);
   // The greatest value is reached on a flat piece: the answer is that interval, closed at an
@@ -3925,7 +4001,7 @@ async function isolationConditions(output: Ast, call: Extract<Ast, { k: "call" }
 }
 
 /** Commands whose stored value should be the answer as shown. */
-const SHOWN_STORE = new Set(["nSolve", "zeros", "cZeros", "polyRoots", "cPolyRoots", "nfMin", "nfMax", "round", "median"]);
+const SHOWN_STORE = new Set(["fMin", "fMax", "nSolve", "zeros", "cZeros", "polyRoots", "cPolyRoots", "nfMin", "nfMax", "round", "median"]);
 
 /**
  * nSolve in the handheld's forms, numerically:

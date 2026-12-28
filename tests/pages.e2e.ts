@@ -165,6 +165,21 @@ describe("pages", () => {
     await expect.poll(() => browser.evaluate(() => document.querySelector('[data-gobj="label:u2"]')?.textContent ?? "")).toMatch(/^u2\(n\)=u1/);
   });
 
+  test("answers u1(5) on a Calculator page with the graphed sequence's term", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await openSequence(screen);
+    for (const k of ["2", "*", "u", "1", "(", "n", "-", "1", "Tab", "3", "Enter"]) await calculator.press(k);
+    await screen.getByRole("status").filter({ hasText: "Plotted u1(n)=2*u1(n-1)" }).waitFor();
+    await calculator.press("Control+i");
+    await screen.getByRole("menuitem", "1 Add Calculator").tap();
+    await screen.getByRole("status").filter({ hasText: "Page 1.2, Calculator" }).waitFor();
+
+    for (const k of ["u", "1", "(", "5", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("u1(5). Result: 48.");
+  });
+
   test("refuses a sequence that starts before n=0", async ({ app, screen }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

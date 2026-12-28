@@ -49,6 +49,8 @@ export type GeoGrapherPage = Read3d & {
   sequences: Omit<GraphSequence, "row" | "depth">[];
   /** Custom plots (p1 …) of one sequence's terms against another's. */
   customPlots: CustomPlot[];
+  /** The labels hidden or deleted on their own, their graphs shown, as the page keeps them (label:f1, label:u1, label:p1). */
+  hiddenLabels: string[];
   /** What Analyze Graph found and left marked. */
   marks: Mark[];
   /** Differential equations (d1 …), and their settings where they aren't Axiom's own defaults. */
@@ -253,6 +255,11 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const scatters: GeoGrapherPage["scatters"] = [];
   const sequences: GeoGrapherPage["sequences"] = [];
   const customPlots: CustomPlot[] = [];
+  const hiddenLabels: string[] = [];
+  /** A shown graph whose label isn't: one hidden is kept with asho 0, one deleted isn't in the file (both checked on a real CX II CAS). */
+  const checkLabel = (o: RawObj, name: string | undefined) => {
+    if (name && shown(o) && !labels.has(o.fields.id ?? "")) hiddenLabels.push(`label:${name}`);
+  };
   const { marks, taken } = readMarks(raw);
   const texts: GeoGrapherPage["texts"] = [];
 
@@ -512,6 +519,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const m = /^f(\d+)$/.exec((e?.fields.lbl ?? "").trim());
         const attrs = m ? graphAttrs(o, Number(m[1])) : undefined;
         if (text) functions.push({ ...(m ? { n: Number(m[1]) } : {}), text, ...(shown(o) ? {} : { hidden: true }), ...(attrs ? { attrs } : {}) });
+        if (text) checkLabel(o, m?.[0]);
         break;
       }
       case "graph_r": {
@@ -543,6 +551,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const s = readSequence(o, byId.get(par[1] ?? ""), sequences.length + 1);
         if (s) sequences.push({ ...s, ...(shown(o) ? {} : { hidden: true }) });
         else lose(o);
+        if (s) checkLabel(o, `u${s.n}`);
         break;
       }
       case "graphphs": {
@@ -552,6 +561,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const colour = curveHex(o.fields.alco);
         if (x && y) customPlots.push({ n: n || customPlots.length + 1, x, y, ...(shown(o) ? {} : { hidden: true }), ...(colour ? { colour } : {}), ...(o.fields.adcn === "1" ? { joined: true } : {}) });
         else lose(o);
+        if (x && y && n) checkLabel(o, `p${n}`);
         break;
       }
       case "scatter_plot": {
@@ -904,7 +914,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   }
   // An analytic window of 1 cm units with no end values is how Axiom's own axes, right across the page, are written (geometry-write.ts).
   const pageAxes = app === "geometry" && axes && hideEndValues && Math.abs(kx - 1) < 1e-9 && Math.abs(ky - 1) < 1e-9;
-  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost, unshown: system?.unshown ?? 0 };
+  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, hiddenLabels, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost, unshown: system?.unshown ?? 0 };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */

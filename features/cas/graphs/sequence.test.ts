@@ -6,8 +6,8 @@
  *   AXIOM_BENCH=1 npx vitest run features/cas/graphs/sequence
  */
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, type Giac } from "../engine/evaluate";
-import { seqDefinition, seqFaulty, seqTerms, type SeqTerms } from "./sequence";
+import { DEFAULT_SETTINGS, evaluate, type Giac } from "../engine/evaluate";
+import { seqCalls, seqDefinition, seqFaulty, seqTerms, type SeqTerms } from "./sequence";
 
 const def = (n: number, rhs: string) => seqDefinition(1, n, rhs, DEFAULT_SETTINGS);
 const seq = (n: number, rhs: string, initValues: number[] = [], nmin = 1): SeqTerms => ({ n, rhs, initValues, nmin });
@@ -107,5 +107,28 @@ describe.skipIf(!on)("…on the real engine", () => {
   it("reaches u1(198) without nesting that deep", async () => {
     const out = await terms([seq(1, "u1(n-1)+1", [1]), seq(2, "u1(2*n)")], 99);
     expect(out.split(" ").at(-1)).toBe("198");
+  });
+
+  it("is a function of n for the rest of the problem, exact where it's in n alone and by its terms where it isn't", async () => {
+    const seqs = [seq(1, "n/2"), seq(2, "2*u2(n-1)", [3]), seq(3, "a*u2(n-1)", [1])];
+    for (const s of seqs) await giac(def(s.n, s.rhs).def);
+    for (const d of seqCalls(1, seqs, DEFAULT_SETTINGS)) await giac(d);
+    const answer = async (line: string) => {
+      const r = await evaluate(line, giac, { settings: DEFAULT_SETTINGS });
+      return r.ok ? r.outputText : r.error;
+    };
+    const misused = "Error: Invalid use of a sequence";
+    // The handheld's answers, on a real CX II CAS.
+    for (const [line, want] of [
+      ["u1(5)", "5/2"], ["u1(x)", "x/2"], ["u1(2.5)", "1.25"], ["u1({1,2,3})", "{1/2,1,3/2}"], ["solve(u1(n)=4,n)", "n=8"], ["sum(seq(u1(k),k,1,4))", "5"],
+      ["u2(5)", "48."], ["u2(1)", "3."], ["u2(200)", "2.41041E60"], ["u2(3)+1/3", "12.3333"], ["u2(k)|k=3", "12."], ["seq(u2(k),k,1,4)", "{3.,6.,12.,24.}"],
+      ["u2(0)", misused], ["u2(2.5)", misused], ["u2(x)", misused],
+    ] as const)
+      expect([line, await answer(line)]).toEqual([line, want]);
+    // A variable in one is as it is now, not as it was when a term was last worked out.
+    await answer("3→a");
+    expect(await answer("u3(3)")).toBe("18.");
+    await answer("2→a");
+    expect(await answer("u3(3)")).toBe("12.");
   });
 });

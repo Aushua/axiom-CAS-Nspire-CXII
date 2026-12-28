@@ -348,4 +348,24 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("alertdialog", "Error")).toContainText("Syntax");
   });
+
+  test("gives every place sin(x) is least, not one of them", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "fMin(sin(x),x)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("fMin(sin(x),x). Result: x=(4*n1-1)*π/2");
+  });
+
+  test("works gcd out for each number in a list", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "gcd({12,18},6)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("gcd({12,18},6). Result: {6,6}");
+  });
 });

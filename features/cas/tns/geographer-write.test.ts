@@ -47,6 +47,23 @@ const graphs = (over: Partial<GraphsPage>): GraphsPage => {
 const fn = (n: number, text: string, more: Partial<GraphsPage["functions"][number]> = {}) => ({ n, text, row: [], ...more });
 
 describe("graphsCard", () => {
+  it("keeps a label hidden on its own hidden, its graph shown, and one deleted on the handheld away", () => {
+    const seq = (n: number, rhs: string): GraphSequence => ({ n, rhs, row: [], init: "", initValues: [], depth: 0, nmin: 1, nmax: 99, nstep: 1 });
+    const page = graphs({
+      functions: [fn(1, "x^2"), fn(2, "x"), fn(3, "2*x", { hidden: true })],
+      sequences: [seq(1, "n"), seq(2, "n/2")],
+      customPlots: [{ n: 1, x: 1, y: 2 }, { n: 2, x: 2, y: 1 }],
+      hiddenLabels: ["label:f1", "label:u2", "label:p1"],
+    });
+    const raw = rawObjects(graphsCard(page));
+    const label = (text: string) => raw.find((o) => o.type === "label" && o.fields.chrs?.includes(text))?.fields.asho;
+    expect(["f1(x)", "f2(x)", "f3(x)", "u1(n)=", "u2(n)=", "p1:", "p2:"].map(label)).toEqual(["0", "1", "0", "1", "0", "0", "1"]);
+    const g = readGeoGrapher(raw);
+    expect(g.hiddenLabels).toEqual(page.hiddenLabels);
+    expect(g.functions.map((f) => f.hidden)).toEqual([undefined, undefined, true]);
+    // Delete on a label takes its object out of the file altogether.
+    expect(readGeoGrapher(raw.filter((o) => !(o.type === "label" && o.fields.chrs?.includes("f2(x)")))).hiddenLabels).toEqual(["label:f1", "label:f2", "label:u2", "label:p1"]);
+  });
   it("writes functions, shown and hidden, that read back in order", () => {
     const card = graphsCard(graphs({ functions: [fn(1, "x^2"), fn(2, "sin(x)", { hidden: true }), fn(3, "2*x+1", { attrs: { colour: "Green", weight: "Thick", style: "Dashed" } })] }));
     const g = readGeoGrapher(rawObjects(card));

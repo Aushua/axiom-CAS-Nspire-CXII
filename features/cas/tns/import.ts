@@ -640,6 +640,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       return { ...s, rhs, row: mathRow(rhs), init: fromTiMath(s.init), depth };
     });
   if (g.customPlots.length) page.customPlots = g.customPlots;
+  if (g.hiddenLabels.length) page.hiddenLabels = g.hiddenLabels;
   page.marks = g.marks.filter((m) => onItsGraph(m, page.functions, degree));
   if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));
   if (g.deSettings) page.deSettings = g.deSettings;

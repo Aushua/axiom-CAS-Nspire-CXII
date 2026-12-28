@@ -107,6 +107,22 @@ describe("tns files", () => {
     await expect(screen.getByRole("img", /^Graph of f1\(x\)=x\+\{1,2,3\}; f2\(x\)=piecewise\(x\+3,x<-4 or x>4\)\. /)).toBeVisible();
   });
 
+  test("a sequence from a .tns gives its terms on a Calculator page, u1(5)", async ({ app, screen }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const u1 = { n: 1, rhs: "2*u1(n-1)", row: astToRow(parse("2*u1(n-1)")), init: "3", initValues: [3], depth: 1, nmin: 1, nmax: 99, nstep: 1 };
+    const doc: CasDocument = { title: "doubling", active: 0, pages: [{ ...graphs, editing: null, functions: [], sequences: [u1] }] };
+    const calculator = await openTns(app, screen, "doubling", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+    await screen.getByRole("img", /^Graph of/).waitFor();
+    await calculator.press("Control+i");
+    await screen.getByRole("menuitem", "1 Add Calculator").tap();
+    await screen.getByRole("status").filter({ hasText: "Page 1.2, Calculator" }).waitFor();
+
+    for (const k of ["u", "1", "(", "5", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("u1(5). Result: 48.");
+  });
+
   test("doc ▸ File ▸ Download .tns writes a Geometry page made here, with nothing left out", async ({ app, screen, browser }) => {
     await app.open("/");
     await screen.getByRole("button", "New Geometry document").tap();

@@ -117,6 +117,9 @@ describe("addDefinition", () => {
     expect(add(["a:=5", "a:=a+1"])).toEqual(["a:=5", "a:=a+1"]);
     expect(add(["a:=5", "a:=g()"])).toEqual(["a:=5", "a:=g()"]);
   });
+  it("keeps one of each of a page's own working on its sequences", () => {
+    expect(add(["g1SqR_(M_):=1", "a:=2", "g1SqRe_(M_):=1", "g2SqR_(M_):=1", "g1SqR_(M_):=3"])).toEqual(["a:=2", "g1SqRe_(M_):=1", "g2SqR_(M_):=1", "g1SqR_(M_):=3"]);
+  });
 });
 
 describe("definitionsFor", () => {

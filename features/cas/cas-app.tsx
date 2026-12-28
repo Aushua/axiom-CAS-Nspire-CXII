@@ -78,7 +78,7 @@ import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { graph3dDone, graph3dView, graph3dWizard, hasCondition, turn3d } from "./graphs/view3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
-import { seqDefinition, seqFaulty } from "./graphs/sequence";
+import { seqCalls, seqDefinition, seqFaulty } from "./graphs/sequence";
 import { autoScale, fitLastX, fitWindow, fnName, isPar, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
@@ -138,7 +138,7 @@ import { DataStatsApp } from "./data/data-app";
 import { dataContextMenu, dataMenu, type DataUnder } from "./data/data-menu";
 import { dataKey, dataTakesEsc } from "./data/keys";
 import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, VIEW as GEO_VIEW, withAnalyticWindow, withWindow, zoomed as zoomedGeo } from "./geometry/geometry-app";
-import { COLOUR_OPTIONS } from "./graphs/colours";
+import { COLOUR_OPTIONS, numberColour } from "./graphs/colours";
 import { geometryContextMenu, onGraphsPage, geometryMenu, type GeoUnder, type RecentItem } from "./geometry/geometry-menu";
 import { freeNames } from "./geometry/numeric";
 import { ASKS, geoAngleOf, graphAngleOf, inOwnUnits, labelNewPoints, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool } from "./geometry/model";
@@ -370,6 +370,19 @@ async function definePages(e: CasEngine, pages: Page[], problem: number, setting
         await e.giac(d);
         e.remember(d);
       }
+  // Its u1(n) for the rest of the problem, unless the name is already something (a student's own u1).
+  const names = definedNames(e.saved);
+  for (const pg of pages) {
+    if (pg.kind !== "graphs" || problemOf(pg) !== problem) continue;
+    const seqs = (pg.sequences ?? []).filter((s) => !names.has(`u${s.n}`));
+    for (const d of seqCalls(pg.id, pg.sequences ?? [], settings)) {
+      const call = /^u(\d+)\(/.exec(d)?.[1];
+      if (!seqs.length || (call && !seqs.some((s) => s.n === Number(call)))) continue;
+      await e.giac(d);
+      e.remember(d);
+    }
+    for (const s of seqs) names.add(`u${s.n}`);
+  }
 }
 
 /**
@@ -936,7 +949,10 @@ export function CasApp() {
     const e = engine.current;
     const stmts = latestDoc.current.pendingSym?.[String(problem)];
     if (!e || !stmts?.length) return;
+    // A Graphs page's own sequences are in already, by their terms (definePages): the file's u1 is only how it's worked out.
+    const sequences = new Set(latestDoc.current.pages.flatMap((pg) => (pg.kind === "graphs" && problemOf(pg) === problem ? (pg.sequences ?? []).map((s) => `u${s.n}`) : [])));
     for (const stmt of stmts) {
+      if (sequences.has(/^Define (u\d+)\(/.exec(stmt)?.[1] ?? "")) continue;
       try {
         const r = await evaluate(stmt, e.giac, { settings: current.current.settings });
         if (r.ok) for (const d of definitionsOf(r)) e.remember(d);
@@ -1763,10 +1779,16 @@ export function CasApp() {
           return fail("Error: Uses a term from before a sequence starts");
         }
         e.remember(def.def);
+        // u1(5) in the Calculator, and in every app of the problem.
+        for (const d of seqCalls(p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], settings)) {
+          await e.giac(d);
+          e.remember(d);
+        }
+        setDefined(definedNames(e.saved));
         say(`Plotted u${n}(n)=${texts[0]}`);
         setGraphs((g) => {
           const rest = (g.sequences ?? []).filter((s) => s.n !== n);
-          const { hidden: _hidden, ...look } = (g.sequences ?? []).find((s) => s.n === n) ?? {};
+          const { hidden: _hidden, ...look } = (g.sequences ?? []).find((s) => s.n === n) ?? { colour: numberColour(n) };
           const s = { ...look, n, rhs: texts[0]!, row: rowOf(texts[0]!), init: texts[1] ?? "", initValues: init, depth: def.depth, nmin, nmax, nstep };
           return showLabel({ ...g, sequences: [...rest, s].sort((a, b) => a.n - b.n) }, { kind: "seq", n });
         });
@@ -4762,7 +4784,7 @@ export function CasApp() {
         const [x, y] = built.slice(10).split(":").map((v) => Number(v.trim().slice(1)));
         setGraphs((g) => {
           const n = Math.max(0, ...(g.customPlots ?? []).map((c) => c.n)) + 1;
-          return { ...g, customPlots: [...(g.customPlots ?? []), { n, x: x!, y: y! }] };
+          return { ...g, customPlots: [...(g.customPlots ?? []), { n, x: x!, y: y!, colour: numberColour(n) }] };
         });
         return;
       }

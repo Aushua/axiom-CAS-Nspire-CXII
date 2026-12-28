@@ -234,9 +234,13 @@ const LITERAL_DEF = /^([A-Za-z]\w*)\s*:=\s*[\d\s.,[\]+\-*/^()]*$/;
  * pointless: a Lists column stores its list again on every cell typed, which
  * would otherwise pile up in every saved document and share link. Only a
  * literal value replaces, and only past other literal values, so nothing
- * replayed in between could have read the dropped one.
+ * replayed in between could have read the dropped one. A Graphs page's own
+ * working on its sequences (g1SqR_, graphs/sequence.ts) is replaced too, as
+ * each comes again whenever one of them is entered.
  */
 export function addDefinition(defs: string[], cmd: string): string[] {
+  const own = /^g\d+Sq\w*_\(/.exec(cmd)?.[0];
+  if (own) return [...defs.filter((d) => !d.startsWith(own)), cmd];
   const name = LITERAL_DEF.exec(cmd.trim())?.[1];
   if (!name) return [...defs, cmd];
   for (let j = defs.length - 1; j >= 0; j--) {
@@ -298,6 +302,8 @@ export function definedFunctions(defs: string[]): Map<string, { params: string[]
     }
     const m = /^([A-Za-z]\w*)\s*\(([^)]*)\)\s*:=([\s\S]*)$/.exec(d);
     if (!m || m[1]!.endsWith("_")) continue;
+    // A Graphs page's recursive sequence (seqCalls) is the working behind it, nothing to read back.
+    if (m[2] === "A_") continue;
     // Parameters are stored held (f(x_p_):=x_p_^2, see defineParts): given back as typed, so Recall Definition writes f(x), not f(x_p_).
     const typed = (t: string) => t.replace(/\b([A-Za-z]\w*?)_p_\b/g, "$1");
     const params = m[2]!.split(",").map((x) => userName(typed(x.trim())));

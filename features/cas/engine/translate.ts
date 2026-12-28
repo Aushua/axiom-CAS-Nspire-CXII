@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { GIAC_RESERVED } from "./giac-reserved";
-import { bin, mapAst, num, sym, type Ast } from "../math/ast";
+import { bin, mapAst, num, sym, toGiacText, type Ast } from "../math/ast";
 import { EngineError } from "./format";
 import { isUnitName, unitToGiac } from "./units";
 
@@ -140,6 +140,8 @@ function groupFromGiac(name: string): string | null {
 }
 /** The name Giac knows a user's variable or function by. */
 export const giacName = (name: string): string => RENAME_IN[name] ?? (name.includes(".") ? groupToGiac(name) : name);
+/** What a Graphs page's u1(n−1)-style sequence says at an n it has no term for (graphs/sequence.ts), and a u1(x) left in an answer. */
+export const SEQ_MISUSED = "Invalid use of a sequence";
 /** A Giac name back to the user's: Giac's reserved words and group members renamed on the way in. */
 export const userName = (name: string): string => RENAME_OUT[name] ?? groupFromGiac(name) ?? name;
 
@@ -713,6 +715,7 @@ function conjuncts(a: Ast): Ast[] {
 /**
  * Forms the handheld reads that Giac has no word for, rewritten before translating:
  * - solve(x=2y and x=2,x,y), zeros({x-2y,x-2},x,y): the variables one by one are the list {x,y}.
+ * - fMin(x^2,x,1,3): the two bounds are the condition |1≤x≤3 (one bound, |x≥1).
  * - Define f(t)=27ℯ^(−kt)|k=ln(3) (or :=, →): k=… is put into the body, and any
  *   other condition (|x≥0) restricts f's domain, f being undef outside it.
  */
@@ -720,6 +723,10 @@ export function handheldForms(input: Ast): Ast {
   return mapAst(input, (a) => {
     if (a.k === "call" && (a.f === "solve" || a.f === "cSolve" || a.f === "zeros" || a.f === "cZeros") && a.args.length > 2 && a.args.slice(1).every((x) => x.k === "sym"))
       return { ...a, args: [a.args[0]!, { k: "list", items: a.args.slice(1) }] };
+    if (a.k === "call" && (a.f === "fMin" || a.f === "fMax") && a.args[1]?.k === "sym" && (a.args.length === 3 || a.args.length === 4)) {
+      const [f, x, lo, hi] = a.args as [Ast, Ast, Ast, Ast | undefined];
+      return bin("|", { ...a, args: [f, x] }, hi ? bin("≤", bin("≤", lo, x), hi) : bin("≥", x, lo));
+    }
     if (a.k === "define") return { ...a, rhs: restricted(a.lhs, a.rhs) };
     if (a.k === "bin" && a.op === ":=" && a.a.k === "call") return { ...a, b: restricted(a.a, a.b) };
     if (a.k === "bin" && a.op === "→" && a.b.k === "call") return { ...a, a: restricted(a.b, a.a) };
@@ -776,7 +783,7 @@ function vectorCall(a: Ast | undefined, s: Ctx): boolean {
 const asRow = (v: string) => `(V_->ifte(type(V_[0])==DOM_LIST,V_,[V_]))(${v})`;
 
 /** True if the expression is a list on the handheld. */
-function listy(a: Ast, s: Ctx): boolean {
+export function listy(a: Ast, s: Ctx): boolean {
   switch (a.k) {
     case "list":
       return true;
@@ -810,7 +817,7 @@ export function toGiac(a: Ast, s: Ctx): string {
       if (isUnitName(a.name)) return unitToGiac(a.name);
       return SYMS[a.name] ?? a.name;
     case "str":
-      return JSON.stringify(a.v);
+      return JSON.stringify(toGiacText(a.v));
     case "list":
       return `[${a.items.map(t).join(",")}]`;
     case "mat":
@@ -1181,7 +1188,9 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       const [n, k] = args;
       if (n?.k === "mat" || k?.k === "mat") return elementwise(`(A_,B_)->${f}(A_,B_)`, args, A);
       const whole = k?.k === "num" && /^\d+$/.test(k.v) ? Number(k.v) : k?.k === "neg" && k.a.k === "num" && /^\d+$/.test(k.a.v) ? -Number(k.a.v) : null;
-      if (n && containsSym(n) && whole !== null) {
+      // A fraction too, or in a list it's left in terms of √(π): nCr({1/2,5},2) is {−1/8,10}.
+      const fraction = n?.k === "bin" && n.op === "/" && n.a.k === "num" && n.b.k === "num" && /^\d+$/.test(n.a.v + n.b.v);
+      if (n && whole !== null && (containsSym(n) || (fraction && whole >= 0))) {
         const falling = whole >= 0 ? (whole ? g("factor", `product((${a0})-K_,K_,0,${whole - 1})`) : "1") : `1/${g("factor", `product((${a0})+K_,K_,1,${-whole})`)}`;
         return f === "nPr" ? falling : `${falling}/${g("factorial", String(Math.abs(whole)))}`;
       }
@@ -1458,6 +1467,9 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       const matrixVar = args[0]?.k === "sym" && s.matrices?.has(RENAME_IN[args[0].name] ?? args[0].name);
       return matrixVar && args.length === 2 ? `[${at}]` : at;
     }
+    case "char":
+      // Past ASCII, Giac's char is one byte of the character.
+      return args[0]?.k === "num" && /^\d+$/.test(args[0].v) && Number(args[0].v) > 127 && Number(args[0].v) < 0xd800 ? JSON.stringify(toGiacText(String.fromCharCode(Number(args[0].v)))) : g("char", ...A);
     case "newMat":
       return g("matrix", a0!, a1!);
     case "dim":

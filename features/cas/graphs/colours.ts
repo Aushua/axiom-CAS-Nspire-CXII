@@ -12,6 +12,14 @@ export const NAMED_COLOURS: Record<string, string> = {
   Black: palette.casInk,
 };
 
+/**
+ * The colour a new sequence or custom plot is given, by its own number: u1 and
+ * p1 are blue and u2 red beside any f1 (checked on a real CX II CAS). It's
+ * kept with the entry, as one without a colour takes the next after the page's
+ * other curves, and those in documents already saved keep that.
+ */
+export const numberColour = (n: number): string => Object.keys(NAMED_COLOURS)[(n - 1) % 6]!;
+
 /** The Colour field's choices: Auto (the default) first. */
 export const COLOUR_OPTIONS = ["Auto", ...Object.keys(NAMED_COLOURS)];
 

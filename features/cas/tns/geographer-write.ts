@@ -477,6 +477,9 @@ export function graphsUnwritten(p: GraphsPage, functions?: ReadonlyMap<string, {
   ];
 }
 
+/** A graph's label's asho: hidden with the graph, or on its own (Hide on the label), its graph shown (checked on a real CX II CAS). */
+const labelShown = (p: GraphsPage, name: string, hidden: boolean | undefined) => (hidden || p.hiddenLabels?.includes(`label:${name}`) ? 0 : 1);
+
 /** A sequence's colour: its own, or its place after the functions, relations, parametric curves and Diff Eqs, as the page draws it. */
 const seqColour = (p: GraphsPage, s: GraphSequence) =>
   colourOf(s.colour, p.functions.length + (p.relations?.length ?? 0) + (p.parametrics?.length ?? 0) + (p.des?.length ?? 0) + s.n);
@@ -552,7 +555,7 @@ function sequenceObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
       ["atta", 1],
       ["atco", colour],
       ["afon", 0],
-      ["asho", shown],
+      ["asho", labelShown(p, name, s.hidden)],
     ]);
     if (s.hidden) continue;
     s.initValues.forEach((y, i) => {
@@ -625,7 +628,7 @@ function customPlotObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
       ["atta", 1],
       ["atco", colour],
       ["afon", 0],
-      ["asho", shown],
+      ["asho", labelShown(p, `p${c.n}`, c.hidden)],
     ]);
   }
 }
@@ -900,7 +903,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["atta", 1],
       ["atco", colour],
       ["afon", 0],
-      ["asho", f.hidden ? 0 : 1],
+      ["asho", labelShown(p, `f${f.n}`, f.hidden)],
     ]);
   }
 

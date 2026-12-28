@@ -286,10 +286,10 @@ export async function sameValues(evaluate: Evaluate, answer: string, expected: s
   return true;
 }
 
-/** A matrix as it's typed, rows split by ; or each in its own brackets: [1,2;3,4] or [[1,2][3,4]]. Null for anything else. */
+/** A matrix as it's typed, rows split by ; or each in its own brackets: [1,2;3,4] or [[1,2][3,4]], a comma between those allowed. Null for anything else. */
 export function readMatrix(text: string): Extract<Ast, { k: "mat" }> | null {
   const t = text.trim();
-  const a = read(/^\[[^[\]]*;[^[\]]*\]$/.test(t) ? `[[${t.slice(1, -1).split(";").join("][")}]]` : t);
+  const a = read(t.replace(/\]\s*,\s*\[/g, "]["));
   return a?.k === "mat" ? a : null;
 }
 

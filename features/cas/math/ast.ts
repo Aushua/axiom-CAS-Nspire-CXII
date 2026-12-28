@@ -64,6 +64,14 @@ export type BinOp =
 
 export class ParseError extends Error {}
 
+/**
+ * A string's characters Giac rewrites as its own maths even inside quotes
+ * ("cm²" came back as "cmmicro ²", "x≥2" as "x ≥ 2"), as private-use ones it
+ * leaves alone, and back again in what it answers.
+ */
+export const toGiacText = (s: string) => s.replace(/[\u00a0-\u00bf\u00d7\u2192\u2200-\u227f\u25b6\u25ba]/g, (c) => String.fromCharCode(0xe000 + (c.charCodeAt(0) & 0xfff)));
+export const fromGiacText = (s: string) => s.replace(/[\ue0a0-\ue0bf\ue0d7\ue192\ue200-\ue27f\ue5b6\ue5ba]/g, (c) => String.fromCharCode(c.charCodeAt(0) - (c < "\ue100" ? 0xe000 : 0xc000)));
+
 // ---------------------------------------------------------------- tokens
 
 type Tok =
@@ -583,7 +591,7 @@ class Parser {
     }
     if (t.t === "str") {
       this.next();
-      return { k: "str", v: t.v };
+      return { k: "str", v: this.typed ? t.v : fromGiacText(t.v) };
     }
     if (t.t === "id") {
       this.next();
@@ -619,10 +627,11 @@ class Parser {
   }
 
   /**
-   * [[1,2][3,4]], [[1,2],[3,4]] or [1,2;3,4] (matrix), [1,2,3] (row vector).
-   * The two ways of writing rows don't mix ([[1,2;3,4]]), and typed rows are
-   * all as long as each other with nothing left empty: anything else is a
-   * Syntax error (checked on a real CX II CAS).
+   * [[1,2][3,4]] or [1,2;3,4] (matrix), [1,2,3] (row vector). The two ways of
+   * writing rows don't mix ([[1,2;3,4]]), there's no comma between rows
+   * ([[1,2],[3,4]], as Giac writes them), and typed rows are all as long as
+   * each other with nothing left empty: anything else is a Syntax error
+   * (checked on a real CX II CAS).
    */
   private matrix(): Ast {
     this.eat("[");
@@ -631,7 +640,7 @@ class Parser {
       while (this.isOp("[")) {
         this.next();
         rows.push(this.args("]"));
-        if (this.isOp(",")) this.next();
+        if (!this.typed && this.isOp(",")) this.next();
       }
       this.eat("]");
     } else {

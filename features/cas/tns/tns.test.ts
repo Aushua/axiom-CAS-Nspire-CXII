@@ -224,6 +224,8 @@ describe("export", () => {
     expect(problemCurveNames([a, b]).get(2)?.functions.map((f) => f.n)).toEqual([2, 3]);
     // The same function on both pages is one f1 graphed twice.
     expect(problemCurveNames([a, page(2, [[1, "x^2-3"]])]).size).toBe(0);
+    // Its hidden label goes with it.
+    expect(problemCurveNames([a, { ...b, hiddenLabels: ["label:f1", "label:p1"] }]).get(2)?.hiddenLabels).toEqual(["label:f2", "label:p1"]);
     // A page kept as the file had it keeps its f1; the page made here moves, past a variable the problem already has.
     expect(problemCurveNames([page(2, [[1, "2*x"]]), page(1, [[1, "x^2-3"]], "<card/>")], new Set(["f2"])).get(2)?.functions.map((f) => f.n)).toEqual([3]);
     // A second page's u1 is u2, in its own terms and in a Custom plot of it too.

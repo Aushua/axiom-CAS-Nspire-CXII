@@ -789,6 +789,7 @@ export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> =
       ...(g.parametrics ? { parametrics: g.parametrics.map((c) => ({ ...c, n: to(c.polar ? "r" : "x", c.n) })) } : {}),
       ...(g.sequences ? { sequences: g.sequences.map((s) => ({ ...s, n: to("u", s.n), rhs: terms(s.rhs) })) } : {}),
       ...(g.customPlots ? { customPlots: g.customPlots.map((c) => ({ ...c, x: to("u", c.x), y: to("u", c.y) })) } : {}),
+      ...(g.hiddenLabels ? { hiddenLabels: g.hiddenLabels.map((k) => k.replace(/^label:([a-z]+)(\d+)$/, (_, kind: string, n: string) => `label:${kind}${to(kind, Number(n))}`)) } : {}),
       ...(g.surfaces ? { surfaces: g.surfaces.map((s) => ({ ...s, n: to("z", s.n) })) } : {}),
       ...(g.psurfaces ? { psurfaces: g.psurfaces.map((s) => ({ ...s, n: to("xp", s.n) })) } : {}),
     });

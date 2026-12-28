@@ -212,7 +212,9 @@ async function define(def: Definition, giac: Giac, settings: Settings, typed?: s
       const body = compileFunc(def.lines, (a) => translate(a, settings).giac);
       const code = `${giacName(def.name)}(${def.params.map(giacName).join(",")}):=${body}`;
       const out = await giac(code);
-      if (/error/i.test(out)) return { ok: false, input, error: "Error: Invalid in a Func...EndFunc block" };
+      // Giac shows the function back, with the messages det, mean or dotP answer with in its text: those aren't
+      // an error of its own. What it couldn't read comes back as text.
+      if (/^\s*"/.test(out) || /\berror\b(?!\()/i.test(out.replace(/"[^"]*"/g, ""))) return { ok: false, input, error: "Error: Invalid in a Func...EndFunc block" };
       definitions.push(code);
     } else {
       compileProgram(def.lines);

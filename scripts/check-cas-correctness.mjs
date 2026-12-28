@@ -17,7 +17,7 @@
  *   node scripts/check-cas-correctness.mjs [--n 40] [--seed 1] [--only solve,fmin] [--show 20]
  */
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -47,9 +47,6 @@ const { parse } = require(path.join(build, "math/ast.js"));
 const { analyze, sample, sampleGrid, sampleParametric, valueAt, slopeAt } = require(path.join(build, "graphs/analyze.js"));
 const { solveTvm } = require(path.join(build, "finance/tvm.js"));
 
-const M = require(path.join(root, "public/cas/giac/1.9.0/giacwasm.js"));
-await new Promise((res) => (M.calledRun ? res() : (M.onRuntimeInitialized = res)));
-const caseval = M.cwrap("caseval", "string", ["string"]);
 // Giac prints warnings to the console; keep the report readable.
 const quiet = (fn) => {
   const [log, err, warn] = [console.log, console.error, console.warn];
@@ -60,6 +57,14 @@ const quiet = (fn) => {
     Object.assign(console, { log, error: err, warn });
   }
 };
+// Giac's file is CommonJS, which require() won't take from a "type": "module" package: it's run as one here (as in node-engine.ts).
+const giacFile = path.join(root, "public/cas/giac/1.9.0/giacwasm.js");
+const giacModule = { exports: {} };
+// Quiet as it loads too: it keeps the console it's loaded with.
+quiet(() => new Function("module", "exports", "require", "__dirname", "__filename", readFileSync(giacFile, "utf8"))(giacModule, giacModule.exports, require, path.dirname(giacFile), giacFile));
+const M = giacModule.exports;
+await new Promise((res) => (M.calledRun ? res() : (M.onRuntimeInitialized = res)));
+const caseval = M.cwrap("caseval", "string", ["string"]);
 // As the page's worker does, a Giac exception comes back as an error string.
 // It also leaves the wasm runtime broken (the page restarts its worker), so
 // here it's reported as a crash and the run stops.
@@ -411,6 +416,29 @@ await family("fminmax-open", async () => {
   return input;
 });
 
+// fMin/fMax of a function that repeats: each place in the answer reaches the extreme for every n, and none is left out.
+await family("fminmax-periodic", async () => {
+  const [a, b, c, d] = [nz(-4, 4), pick(["", "2*", "3*", "π*", "π/6*", "0.5*"]), pick(["", "-π/3", "+1", "+π/4"]), sg(int(-3, 3))];
+  const trig = pick(["sin", "cos"]);
+  const F = pick([`${a}*${trig}(${b}x${c})${d}`, `${trig}(${b}x)^2${d}`, `abs(${trig}(${b}x))${d}`, `ℯ^(${trig}(${b}x))`, `${a}*sin(x)+cos(x)`, `sin(x)+${trig}(2*x)`]);
+  const which = pick(["fMin", "fMax"]);
+  const input = `${which}(${F},x)`;
+  const r = await run(input);
+  if (!r.ok) return fail("fminmax-periodic", input, out(r), "error"), input;
+  const sgn = which === "fMin" ? 1 : -1;
+  const steps = 60000;
+  const [lo, hi] = [-15, 15];
+  const g = Array.from({ length: steps + 1 }, (_, k) => sgn * f(F, lo + ((hi - lo) * k) / steps));
+  const best = Math.min(...g);
+  const sides = r.outputText.split(" or ").map((s) => s.replace(/^x=/, "").replace(/\bn\d+/g, "n"));
+  const found = sides.flatMap((s) => Array.from({ length: 33 }, (_, k) => num(parse(s), { n: k - 16 })));
+  const wrong = found.find((x) => !(sgn * f(F, x) <= best + 1e-4));
+  if (wrong !== undefined) return fail("fminmax-periodic", input, out(r), `x=${wrong} gives ${f(F, wrong)}, but ${sgn * best} is reached`), input;
+  const missed = g.findIndex((v, k) => k > 0 && k < steps && v <= g[k - 1] && v <= g[k + 1] && v < best + 1e-6 && !found.some((x) => Math.abs(x - (lo + ((hi - lo) * k) / steps)) < 2e-3));
+  if (missed >= 0) fail("fminmax-periodic", input, out(r), `x=${lo + ((hi - lo) * missed) / steps} is missing`);
+  return input;
+});
+
 // tangentLine / normalLine at a point: passes through it with the right slope.
 await family("lines", async () => {
   const F = fn();
@@ -503,8 +531,9 @@ await family("solve-vars", async () => {
   return sys;
 });
 
-// With a value stored in x: d(f(x),x) is f′ there, a definite integral doesn't depend on it,
-// and a command that needs x as a variable says so rather than answer with the value worked in.
+// With a value stored in x, as checked on a real CX II CAS: d(f(x),x) is f′ there, a definite integral
+// doesn't depend on it, tangentLine(f(x),x,1) and ∫(f(x),x) are worked out in x and then take its value,
+// and fMin(f(x),x) answers as it does with x clear.
 // x(…) is a call of the function x, an error with x a variable, never x times (…).
 await family("stored-var", async () => {
   const F = fn();
@@ -523,16 +552,24 @@ await family("stored-var", async () => {
   // Simpson's rule over [0,1].
   const simpson = Array.from({ length: 201 }, (_, k) => (k === 0 || k === 200 ? 1 : k % 2 ? 4 : 2) * f(F, k / 200)).reduce((p, q) => p + q, 0) / 600;
   checks.push([`∫(${F},x,0,1)`, simpson]);
+  const at1 = (f(F, 1 + h) - f(F, 1 - h)) / (2 * h);
+  const smooth = close((f(F, 1) - f(F, 1 - h)) / h, (f(F, 1 + h) - f(F, 1)) / h, 1e-3);
+  if (smooth) checks.push([`tangentLine(${F},x,1)`, f(F, 1) + at1 * (v - 1)]);
   for (const [input, want] of checks) {
     if (!Number.isFinite(want)) continue;
     const r = await run(input);
     if (!r.ok || !close(num(r.output), want, shownTol(r, 1e-4))) fail("stored-var", `${v}→x: ${input}`, out(r), `want ${want}`);
   }
-  for (const input of [`fMin(${F},x)`, `tangentLine(${F},x,1)`, `∫(${F},x)`, `x(x${sg(nz(-5, 5))})^2`]) {
-    const r = await run(input);
-    if (r.ok) fail("stored-var", `${v}→x: ${input}`, out(r), "want an error: x holds a value");
-  }
+  const called = `x(x${sg(nz(-5, 5))})^2`;
+  const refused = await run(called);
+  if (refused.ok) fail("stored-var", `${v}→x: ${called}`, out(refused), "want an error: x holds a value");
+  const [least, area] = [await run(`fMin(${F},x)`), await run(`∫(${F},x)`)];
   await run("DelVar x");
+  // n1, n2 … count on from one general solution to the next.
+  const counted = (r) => out(r).replace(/\bn\d+/g, "n");
+  const [leastClear, areaClear] = [await run(`fMin(${F},x)`), await run(`∫(${F},x)|x=${v}`)];
+  if (counted(least) !== counted(leastClear)) fail("stored-var", `${v}→x: fMin(${F},x)`, out(least), `want ${out(leastClear)}, as with x clear`);
+  if (area.ok !== areaClear.ok || (area.ok && !close(num(area.output), num(areaClear.output), shownTol(area, 1e-5)) && out(area) !== out(areaClear))) fail("stored-var", `${v}→x: ∫(${F},x)`, out(area), `want ${out(areaClear)}, as with |x=${v}`);
   const r = await run(`x(${nz(1, 6)}-x)^2`);
   if (r.ok) fail("stored-var", "x(6-x)^2", out(r), "want Invalid implied multiply");
   return F;
@@ -1721,7 +1758,8 @@ await family("spec-tools", async () => {
   const p = hyp < 0 ? Phi(z) : hyp > 0 ? 1 - Phi(z) : 2 * (1 - Phi(Math.abs(z)));
   const rows = statRows(r.output);
   if (!close(rows.get("z"), z, 1e-5)) fail("spec-tools", input, `z = ${rows.get("z")}`, `want ${z}`);
-  if (Math.abs(rows.get("PVal") - p) > 5e-6 * Math.max(1e-3, p) + 1e-9) fail("spec-tools", input, `PVal = ${rows.get("PVal")}`, `want ${p}`);
+  // Shown as Float 6 shows a number between 0.001 and 1: to six places (0.001811, as the handheld has it).
+  if (Math.abs(rows.get("PVal") - p) > (p < 1e-3 ? 5e-6 * Math.max(1e-3, p) : 5.1e-7) + 1e-9) fail("spec-tools", input, `PVal = ${rows.get("PVal")}`, `want ${p}`);
   return input;
 });
 

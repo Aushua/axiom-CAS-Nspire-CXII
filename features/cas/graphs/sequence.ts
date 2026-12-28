@@ -7,7 +7,7 @@
  * another's.
  */
 import type { Giac, Settings } from "../engine/evaluate";
-import { translate } from "../engine/translate";
+import { SEQ_MISUSED, translate } from "../engine/translate";
 import { call, mapAst, num, parse, type Ast } from "../math/ast";
 
 /** The engine's name for a page's sequence, a function of n. */
@@ -28,7 +28,7 @@ function shiftOf(arg: Ast): number | null {
  */
 const at = (page: number) => {
   const g = `g${page}Sq`;
-  return { ref: `${g}_`, term: `${g}R_`, value: `${g}F_`, draw: `${g}D_`, start: `${g}N_`, plain: `${g}P_`, terms: `${g}T_`, faults: `${g}X_`, busy: `${g}L_`, fault: `${g}E_` };
+  return { ref: `${g}_`, term: `${g}R_`, value: `${g}F_`, draw: `${g}D_`, start: `${g}N_`, plain: `${g}P_`, terms: `${g}T_`, faults: `${g}X_`, busy: `${g}L_`, fault: `${g}E_`, reset: `${g}I_` };
 };
 
 /**
@@ -61,6 +61,20 @@ export type SeqTerms = { n: number; rhs: string; initValues: number[]; nmin: num
 /** The most terms of one sequence worked out, for itself or for another. */
 const MOST = 5000;
 
+/** Whether a sequence uses a term by its place, u(n−1) (its own or another's). */
+function shifted(s: SeqTerms): boolean {
+  try {
+    let found = false;
+    mapAst(parse(s.rhs), (a) => {
+      if (a.k === "call" && /^u\d+$/.test(a.f) && a.args.length === 1 && shiftOf(a.args[0]!)) found = true;
+      return a;
+    });
+    return found;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The engine functions that give a page's sequences' terms, and the commands
  * that start them afresh, as the handheld works them (checked on a real
@@ -77,18 +91,6 @@ const MOST = 5000;
 function seqProgram(page: number, seqs: SeqTerms[]): string[] {
   const g = at(page);
   const list = (f: (s: SeqTerms) => string | number) => `[${seqs.map(f).join(",")}]`;
-  const shifted = (s: SeqTerms) => {
-    try {
-      let found = false;
-      mapAst(parse(s.rhs), (a) => {
-        if (a.k === "call" && /^u\d+$/.test(a.f) && a.args.length === 1 && shiftOf(a.args[0]!)) found = true;
-        return a;
-      });
-      return found;
-    } catch {
-      return false;
-    }
-  };
   const value = seqs.reduceRight((rest, s, i) => `ifte(M_==${i},${seqName(page, s.n)}(A_),${rest})`, "undef");
   // A number the page has no sequence for may be a function of the student's own, u9(n).
   const others = [...new Set(seqs.flatMap((s) => [...s.rhs.matchAll(/(?<![\p{L}\p{N}_.])u(\d+)(?=\()/gu)].map((m) => Number(m[1]))))].filter((n) => !seqs.some((s) => s.n === n));
@@ -105,11 +107,41 @@ function seqProgram(page: number, seqs: SeqTerms[]): string[] {
     `${g.ref}(U_,A_,K_):={ local M_; M_:=member(U_,${list((s) => s.n)})-1; if (M_<0) return ${missing}; ` +
       `if (K_ and evalf(A_)<${g.start}[M_]) { ${g.fault}:=1; return undef; } return ${g.term}(M_,A_); }`,
     `${g.draw}(M_,A_,C_,S_):={ local L_,V_,K_; L_:=[]; for (K_:=0;K_<C_;K_++) { ${g.fault}:=0; V_:=${g.term}(M_,A_+K_); if (${g.fault} and K_==S_) return L_; L_:=append(L_,V_); } return L_; }`,
-    // In one command, so another run of the page's can't come between them.
-    `((A_)->{ ${g.start}:=${list((s) => s.nmin)}; ${g.plain}:=${list((s) => (s.initValues.length || shifted(s) ? 0 : 1))}; ` +
+    // One command to start them, so another run of the page's can't come between its parts.
+    `${g.reset}(A_):={ ${g.start}:=${list((s) => s.nmin)}; ${g.plain}:=${list((s) => (s.initValues.length || shifted(s) ? 0 : 1))}; ` +
       `${g.terms}:=${list((s) => `[${s.initValues.join(",")}]`)}; ${g.faults}:=${list((s) => `[${s.initValues.map(() => 0).join(",")}]`)}; ` +
-      `${g.busy}:=${list(() => 0)}; ${g.fault}:=0; return A_; })(0)`,
+      `${g.busy}:=${list(() => 0)}; ${g.fault}:=0; return A_; }`,
   ];
+}
+
+/**
+ * u1(n) as the rest of the problem has it, for each of a page's sequences:
+ * u3(5) in the Calculator, seq(u4(k),k,1,4), solve(u3(n)=4,n). As on a real
+ * CX II CAS, one in n alone is a function of n, exact and at any n (n/2 at 5
+ * is 5/2), and one with initial terms or a u(n−1) has terms only: decimals,
+ * at whole n from its first, and an error anywhere else.
+ */
+export function seqCalls(page: number, seqs: SeqTerms[], settings: Settings): string[] {
+  const g = at(page);
+  const defs: string[] = [];
+  let terms = false;
+  for (const [i, s] of seqs.entries()) {
+    if (!s.initValues.length && !shifted(s)) {
+      try {
+        defs.push(`u${s.n}(n):=${translate(parse(s.rhs), settings).giac}`);
+      } catch {
+        // One that no longer parses isn't drawn either.
+      }
+      continue;
+    }
+    terms = true;
+    // A name with no value yet (u4(k)|k=3) waits for one. Everything starts afresh each time, as a variable in a sequence may have changed.
+    defs.push(
+      `u${s.n}(A_):={ local V_; V_:=evalf(A_); if (type(V_)!=DOM_FLOAT) return 'u${s.n}'(A_); if (abs(V_-round(V_))>1e-9 or V_<${s.nmin} or V_>=${s.nmin + MOST}) error("${SEQ_MISUSED}"); ` +
+        `${g.reset}(0); V_:=evalf(${g.term}(${i},V_)); if (${g.fault}) error("${SEQ_MISUSED}"); return V_; }`,
+    );
+  }
+  return terms ? [...seqProgram(page, seqs), ...defs] : defs;
 }
 
 /**
@@ -120,7 +152,7 @@ function seqProgram(page: number, seqs: SeqTerms[]): string[] {
 export async function seqTerms(giac: Giac, page: number, seqs: SeqTerms[], range: (s: SeqTerms) => [from: number, to: number]): Promise<Map<number, number[]>> {
   const out = new Map<number, number[]>();
   if (!seqs.length) return out;
-  for (const c of seqProgram(page, seqs)) await giac(c);
+  for (const c of [...seqProgram(page, seqs), `${at(page).reset}(0)`]) await giac(c);
   for (const [i, s] of seqs.entries()) {
     const [from, to] = range(s);
     const count = Math.max(0, Math.min(2000, Math.floor(to - from + 1)));

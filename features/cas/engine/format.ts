@@ -3,7 +3,7 @@
 import { mapAst, parse, sym, type Ast } from "../math/ast";
 import { canonical } from "./canonical";
 import { styled } from "./number-style";
-import { RENAME_OUT, userName, type Hint } from "./translate";
+import { RENAME_OUT, SEQ_MISUSED, userName, type Hint } from "./translate";
 import { hasUnitSymbols } from "./units";
 
 /**
@@ -833,6 +833,7 @@ export function formatFloat(x: number, digits = 6): string {
 function errorMessage(text: string): string {
   // A user's function past its depth limit (evaluate.ts, recursiveDefinition).
   if (/Too many nested calls/.test(text)) return "Error: Too many nested calls";
+  if (text.includes(SEQ_MISUSED)) return `Error: ${SEQ_MISUSED}`;
   // m[4,1] past the end: Giac's message ends "syntax compatibility mode xcas", which isn't a syntax error.
   if (/Index outside range/i.test(text)) return "Error: Dimension error";
   if (/syntax/i.test(text)) return "Error: Syntax";
