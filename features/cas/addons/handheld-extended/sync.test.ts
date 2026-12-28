@@ -203,12 +203,20 @@ describe("sending the copy here", () => {
     expect((await row()).action).toBe("both");
   });
 
+  it("puts a document deleted on the handheld back, once it's chosen", async () => {
+    await opened("monday");
+    calc.files.delete(CALC);
+    await sendCopy(link, await row());
+    expect(says(calc.files.get(CALC)!)).toBe("monday");
+    expect((await row()).action).toBe("same");
+  });
+
   it("stops when a file of that name turned up on the handheld after the two were compared", async () => {
     await opened("monday");
     const was = calc.files.get(CALC)!;
     calc.files.delete(CALC);
     const compared = await row();
-    expect(compared.action).toBe("send");
+    expect(compared.action).toBe("gone");
     calc.files.set(CALC, was);
     const theirs = savedThere();
 

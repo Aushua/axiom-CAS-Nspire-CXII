@@ -93,6 +93,17 @@ describe("saving to the handheld", () => {
 });
 
 describe("Handheld Extended's Sync", () => {
+  test("a document deleted on the handheld isn't ticked to be sent back", async ({ app, screen, browser }) => {
+    await browser.addInitScript(() => localStorage.setItem("axiom.addons", JSON.stringify(["handheld-extended"])));
+    await savedBack(app, screen);
+    await browser.evaluate((doc: string) => (globalThis as unknown as Sim).__fakeCalc.files.delete(doc), DOC);
+    await screen.getByRole("button", /^Handheld Extended/).first().tap();
+    await screen.getByRole("tab", "Sync").tap();
+
+    await expect(screen.getByText("No longer on the handheld", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("checkbox", "Choose Homework 4.tns", { exact: true })).not.toBeChecked();
+  });
+
   test("a document in a folder is named with it, so two of the same name can be told apart", async ({ app, screen, browser }) => {
     await browser.addInitScript(() => localStorage.setItem("axiom.addons", JSON.stringify(["handheld-extended"])));
     await app.open("/?simcalc");

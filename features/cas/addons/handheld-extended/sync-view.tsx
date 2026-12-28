@@ -9,14 +9,14 @@
  * own path, so nothing here can write over a document that never came from it.
  */
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, Check, GitCompareArrows, RefreshCw } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, Check, FileX, GitCompareArrows, RefreshCw } from "lucide-react";
 import { Button } from "@/components/motion/button/base";
 import { Checkbox } from "@/components/motion/checkbox";
 import { cn } from "@/lib/utils";
 import { cue } from "../../sound";
 import { toast } from "../../toast";
 import type { HandheldApi, HandheldLink } from "../api";
-import { parentPath, size, type SyncRow } from "./logic";
+import { parentPath, size, ticked, type SyncRow } from "./logic";
 import { compare, fetchCopy, sendCopy } from "./sync";
 import { MovingBar, useMoving } from "./files-view";
 
@@ -25,10 +25,11 @@ const HOW: Record<SyncRow["action"], { label: string; tone: string; icon: typeof
   fetch: { label: "Newer on the handheld: bring it back", tone: "text-emerald-300", icon: ArrowDownToLine },
   same: { label: "The same on both", tone: "text-muted-foreground", icon: Check },
   both: { label: "Changed on both", tone: "text-amber-300", icon: GitCompareArrows },
+  gone: { label: "No longer on the handheld", tone: "text-muted-foreground", icon: FileX },
 };
 
 /** What a row says: how the two sides differ, or which one hasn't got it. */
-const says = (r: SyncRow) => (r.action === "send" && !r.remote ? "Not on the handheld: send it" : r.action === "fetch" && !r.local ? "Only on the handheld: bring it here" : HOW[r.action].label);
+const says = (r: SyncRow) => (r.action === "fetch" && !r.local ? "Only on the handheld: bring it here" : HOW[r.action].label);
 
 export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: HandheldApi; setBusy: (b: boolean) => void }) {
   const [rows, setRows] = useState<SyncRow[] | null>(null);
@@ -47,7 +48,7 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
     try {
       const plan = await compare(link, (done, total) => setReading([done, total]));
       setRows(plan);
-      setChosen(plan.filter((r) => (r.action === "send" && !r.local?.refused) || r.action === "fetch").map((r) => r.path));
+      setChosen(ticked(plan));
       if (plan.length && plan.every((r) => r.action === "same")) cue("success", { emphasis: "subtle" });
     } catch (e) {
       setError((e as Error).message);
@@ -58,7 +59,8 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
     void scan();
   }, [scan]);
 
-  const moves = (rows ?? []).filter((r) => r.action === "send" || r.action === "fetch");
+  const moves = (rows ?? []).filter((r) => r.action !== "same" && r.action !== "both");
+  const gone = moves.filter((r) => r.action === "gone").length;
 
   const agree = async () => {
     const todo = moves.filter((r) => chosen.includes(r.path));
@@ -69,11 +71,11 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
     for (const r of todo) {
       if (stopped()) break;
       try {
-        if (r.action === "send" && r.local) {
+        if (r.action !== "fetch" && r.local) {
           const warn = await run(`Sending ${r.name}`, (p) => sendCopy(link, r, p));
           if (warn) toast(warn);
           sent++;
-        } else if (r.action === "fetch" && r.remote) {
+        } else if (r.remote) {
           await run(`Bringing ${r.name} back`, (p) => fetchCopy(link, r, api.openPaths, p));
           got++;
         }
@@ -120,7 +122,7 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
   return (
     <div className="grid gap-3 p-3">
       <div className="flex items-center gap-2">
-        <p className="mr-auto text-xs text-muted-foreground">{moves.length ? `${moves.length} to move` : "Both sides agree"}</p>
+        <p className="mr-auto text-xs text-muted-foreground">{moves.length > gone ? `${moves.length - gone} to move` : gone ? "Nothing to move" : "Both sides agree"}</p>
         <Button size="sm" variant="ghost" onClick={() => void scan()}>
           <RefreshCw size={14} aria-hidden /> Check again
         </Button>
@@ -131,7 +133,7 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
           const how = HOW[r.action];
           const on = chosen.includes(r.path);
           const folder = parentPath(r.path).slice(1);
-          const movable = r.action === "send" || r.action === "fetch";
+          const movable = moves.includes(r);
           return (
             <li
               key={r.path}
@@ -170,6 +172,9 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
         >
           Make them agree
         </Button>
+        {gone > 0 && (
+          <p className="text-[12px] leading-relaxed text-muted-foreground">No longer on the handheld? Your copy stays in My Documents. Tick it to send it back there.</p>
+        )}
         {rows.some((r) => r.action === "both") && (
           <p className="text-[12px] leading-relaxed text-muted-foreground">
             Changed on both sides? Open your copy and save it to replace the handheld&apos;s, or copy the handheld&apos;s to My Documents from Files to keep both.

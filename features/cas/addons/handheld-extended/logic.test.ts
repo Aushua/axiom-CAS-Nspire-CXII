@@ -15,6 +15,7 @@ import {
   hwName,
   osNote,
   planSync,
+  ticked,
   readBackup,
   size,
   speed,
@@ -52,10 +53,15 @@ describe("what to send and what to bring back", () => {
   const there = (name: string, size = 10, date = THEN) => ({ path: `/${name}`, size, date });
   const actions = (l: LocalCopy[], r: ReturnType<typeof there>[], read?: Map<string, boolean>) => planSync(l, r, read).map((x) => [x.name, x.action]);
 
-  it("sends what's only here, brings back what's only there, and leaves what matches", () => {
+  it("ticks what has changed on one side, but not a document the handheld no longer has", () => {
+    const rows = planSync([local("mine.tns", { changed: true }), local("gone.tns"), local("gone too.tns", { changed: true }), local("no.tns", { changed: true, refused: true })], [there("mine.tns"), there("new.tns"), there("no.tns")]);
+    expect(ticked(rows)).toEqual(["/mine.tns", "/new.tns"]);
+  });
+
+  it("says what the handheld no longer has, brings back what's only there, and leaves what matches", () => {
     expect(actions([local("a.tns"), local("b.tns")], [there("a.tns"), there("c.tns")])).toEqual([
       ["a.tns", "same"],
-      ["b.tns", "send"],
+      ["b.tns", "gone"],
       ["c.tns", "fetch"],
     ]);
   });

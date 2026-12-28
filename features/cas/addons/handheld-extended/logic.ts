@@ -49,13 +49,13 @@ export function crumbs(path: string): { name: string; path: string }[] {
 export type LocalCopy = { path: string; calc: string; size: number; modified: number; seen?: Seen; changed?: boolean; refused?: boolean };
 export type RemoteCopy = { path: string; size: number; date: number };
 
-/** One document as each side has it, and what would make them agree. */
+/** One document as each side has it, and what would make them agree. gone: it came from the handheld, which hasn't got it any more. */
 export type SyncRow = {
   path: string;
   name: string;
   local?: LocalCopy;
   remote?: RemoteCopy;
-  action: "send" | "fetch" | "same" | "both";
+  action: "send" | "fetch" | "same" | "both" | "gone";
 };
 
 /** A document in My Documents that came from the handheld, as Sync compares it. */
@@ -91,13 +91,16 @@ export function planSync(local: LocalCopy[], remote: RemoteCopy[], read: Map<str
     const l = here.get(path);
     const r = there.get(path);
     const name = baseName(path);
-    if (l && !r) return { path, name, local: l, action: "send" as const };
+    if (l && !r) return { path, name, local: l, action: "gone" as const };
     if (!l && r) return { path, name, remote: r, action: "fetch" as const };
     const asSeen = listedAsSeen(l!.seen, r!);
     const theirs = asSeen === null ? (read.get(path) ?? true) : !asSeen;
     return { path, name, local: l, remote: r, action: l!.changed ? (theirs ? ("both" as const) : ("send" as const)) : theirs ? ("fetch" as const) : ("same" as const) };
   });
 }
+
+/** What's ticked to begin with. Not one gone from the handheld: it was most likely deleted there, and would only come back. */
+export const ticked = (rows: SyncRow[]): string[] => rows.filter((r) => (r.action === "send" && !r.local?.refused) || r.action === "fetch").map((r) => r.path);
 
 // ---------------------------------------------------------------- storage
 
