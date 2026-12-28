@@ -130,6 +130,7 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
         {rows.map((r) => {
           const how = HOW[r.action];
           const on = chosen.includes(r.path);
+          const folder = parentPath(r.path).slice(1);
           const movable = r.action === "send" || r.action === "fetch";
           return (
             <li
@@ -138,7 +139,7 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
               onClick={() => movable && setChosen((c) => (on ? c.filter((x) => x !== r.path) : [...c, r.path]))}
             >
               <span className="mt-0.5" onClick={(e) => e.stopPropagation()}>
-                <Checkbox checked={on} disabled={!movable} onCheckedChange={() => setChosen((c) => (on ? c.filter((x) => x !== r.path) : [...c, r.path]))} aria-label={`Choose ${r.name}`} />
+                <Checkbox checked={on} disabled={!movable} onCheckedChange={() => setChosen((c) => (on ? c.filter((x) => x !== r.path) : [...c, r.path]))} aria-label={`Choose ${r.name}${folder && ` in ${folder}`}`} />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2">
@@ -149,7 +150,7 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
                   <how.icon size={11} className="shrink-0" aria-hidden />
                   <span className="min-w-0 truncate">
                     {says(r)}
-                    {parentPath(r.path) !== "/" && <span className="text-muted-foreground"> · in {parentPath(r.path).slice(1)}</span>}
+                    {folder && <span className="text-muted-foreground"> · in {folder}</span>}
                   </span>
                 </div>
               </div>

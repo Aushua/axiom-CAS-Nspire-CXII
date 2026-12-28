@@ -106,7 +106,7 @@ function Projected({ api, onClose }: { api: HandheldApi; onClose: () => void }) 
           Exit
         </Button>
       </div>
-      <p className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[12px] text-white/25">Space pauses · Esc leaves</p>
+      <p className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[12px] text-white/60">Space pauses · Esc leaves</p>
     </motion.div>
   );
 }

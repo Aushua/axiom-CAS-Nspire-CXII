@@ -329,7 +329,7 @@ export default function Practice({ surface, setSurface, host }: AddonProps) {
                 <div className="grid grid-cols-3 gap-1 rounded-full bg-white/[0.04] p-1">
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant={hint ? "secondary" : "ghost"}
                     size="sm"
                     className="rounded-full"
                     aria-pressed={hint}
@@ -342,7 +342,7 @@ export default function Practice({ surface, setSurface, host }: AddonProps) {
                   </Button>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant={shown ? "secondary" : "ghost"}
                     size="sm"
                     className="rounded-full"
                     aria-pressed={shown}

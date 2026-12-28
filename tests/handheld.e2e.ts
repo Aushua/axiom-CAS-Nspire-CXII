@@ -71,3 +71,16 @@ describe("saving to the handheld", () => {
     await expect.poll(async () => (await browser.evaluate(onHandheld, DOC)) === theirs, { timeout: 20_000 }).toBe(false);
   });
 });
+
+describe("Handheld Extended's Sync", () => {
+  test("a document in a folder is named with it, so two of the same name can be told apart", async ({ app, screen, browser }) => {
+    await browser.addInitScript(() => localStorage.setItem("axiom.addons", JSON.stringify(["handheld-extended"])));
+    await app.open("/?simcalc");
+    await screen.getByRole("button", /^Handheld Extended/).first().tap();
+    await screen.getByRole("button", "Connect handheld").tap();
+    await screen.getByRole("tab", "Sync").tap();
+
+    await expect(screen.getByRole("checkbox", "Choose Homework 4.tns", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("checkbox", "Choose Homework 4.tns in Examples", { exact: true })).toBeVisible();
+  });
+});
