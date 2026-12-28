@@ -120,6 +120,28 @@ describe.skipIf(!on)("On the engine", () => {
     [["Define f(x)=x*k|x=3 and k>0", "4→k", "f(2)"], "12"],
   ])("%j is %s", async (lines, want) => expect((await run(...lines)).said).toBe(want));
 
+  it.each([
+    [["Define g(x)=ℯ^(i*x)", "g(2)"], "ℯ^(2*i)"],
+    [["Define g(x)=ℯ^(i*x)", "g(π/3)"], "1/2+√(3)/2*i"],
+    [["Define g(x)=x+i", "Define h(x)=2*g(x)", "h(2)"], "4+2*i"],
+    [["Define g(x)=Func:Local z:x+2i→z:Return z:EndFunc", "g(3)"], "3+2*i"],
+    [["Define g(x)=cZeros(x^2+1,x)", "g(2)"], "{-i,i}"],
+    [["Define m(x)=√(x)", "m(-1)"], "Error: The result isn't a real number"],
+    [["Define m(x2i)=√(x2i)", "m(-1)"], "Error: The result isn't a real number"],
+  ])("answers with i in Real mode only where the function has it: %j is %s", async (lines, want) => expect((await run(...lines)).said).toBe(want));
+
+  it.each([
+    [["Define g(x)=cSolve(x^2+1=0,x)", "g(2)"], "false"],
+    [["Define g(x)=cSolve(x^2+1=0,x)", "g(π)"], "false"],
+    [["Define g(x)=cSolve(x^2=4,x)", "g(2)"], "true"],
+    [["Define g(x)=not cSolve(x^2=1,x)", "g(2)"], "true"],
+    [["Define g(x)=cSolve(k*x=1,x)", "g(3)"], "3=1/k"],
+    [["Define g(x)=cSolve(x^2+1=0 and y=x,{x,y})", "g(2)"], "false"],
+    [["Define g(x)=cSolve(y^2=x,y)", "g(-4)"], "y=2*i or y=-2*i"],
+    [["Define g(x)=solve(x^2=4,x)", "g(2)"], "Error: Expected a variable name"],
+    [["cSolve(4=4,2)"], "Error: Expected a variable name"],
+  ])("asks whether a number is a solution of a cSolve for the parameter: %j is %s", async (lines, want) => expect((await run(...lines)).said).toBe(want));
+
   it("forgets a program's lines with Clear a–z", async () => {
     const { said, defs } = await run("Define p()=Prgm:Disp 1:EndPrgm", "ClearAZ", "p()");
     expect(said).toBe("p");

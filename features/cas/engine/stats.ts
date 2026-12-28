@@ -23,6 +23,7 @@ export function memberName(label: string): string | null {
 
 export const STAT_COMMANDS = new Set([
   "OneVar",
+  "FiveNumSummary",
   "TwoVar",
   "LinRegMx",
   "LinRegBx",
@@ -121,6 +122,12 @@ export function oneVar(xs: number[], freq: number[] | number = 1): StatResult {
       ["SSX := Σ(x-x̄)²", s.ss],
     ],
   };
+}
+
+/** FiveNumSummary: OneVar's least, quartiles and greatest alone. */
+export function fiveNumSummary(xs: number[], freq: number[] | number = 1): StatResult {
+  const five = oneVar(xs, freq).rows.filter(([label]) => /^(Min|Q|Median|Max)/.test(label));
+  return { rows: [["Title", "Five-Number Summary"], ...five] };
 }
 
 function pearson(xs: number[], ys: number[]): number {

@@ -177,7 +177,7 @@ const conjuncts = (a: Ast): Ast[] => (a.k === "bin" && a.op === "and" ? [...conj
 
 /**
  * What a call comes to before it could be held: 10^(2·log(x)) is x^2,
- * sinh(sinh⁻¹(x)) is x, cot⁻¹(x) is π/2−tan⁻¹(x) and P▶Rx(r,t) is r·cos(t).
+ * sinh(sinh⁻¹(x)) is x and cot⁻¹(x) is π/2−tan⁻¹(x).
  */
 export const writtenOut = (x: Ast, quarter: Ast): Ast => {
   if (x.k === "bin" && x.op === "^") {
@@ -186,17 +186,9 @@ export const writtenOut = (x: Ast, quarter: Ast): Ast => {
     return k ? bin("^", log.args[0], k) : log.args[0];
   }
   if (x.k === "call") {
-    const [p, q] = x.args;
+    const [p] = x.args;
     if ((x.f === "sinh" || x.f === "cosh") && p?.k === "call" && p.f === `${x.f}⁻¹` && p.args[0]) return p.args[0];
     if (x.f === "cot⁻¹" && p && letters(p)) return bin("-", quarter, call("tan⁻¹", p));
-    if (!p || !q || x.args.length !== 2 || isBox(p) || isBox(q)) return x;
-    const square = (y: Ast) => bin("^", y, num("2"));
-    if (x.f === "P▶Rx") return bin("*", p, call("cos", q));
-    if (x.f === "P▶Ry") return bin("*", p, call("sin", q));
-    if (x.f === "R▶Pr") return call("√", bin("+", square(p), square(q)));
-    // On the x-axis the angle is the point's side of the origin.
-    if (x.f === "R▶Pθ") return print(q) === "0" ? call("angle", p) : bin("-", bin("*", quarter, call("sign", q)), call("tan⁻¹", bin("/", p, q)));
-    return x;
   }
   return x;
 };

@@ -319,8 +319,11 @@ describe("what a 3D graph can't have, which the handheld refuses", () => {
       ["q", { body: "x*2", source: "x*k|k=2" }],
       ["dd", { body: "2*x", source: "d(x^2,x)" }],
       ["sq", { body: "x^2", source: "x*x" }],
+      ["ap", { body: "x*0.333333333333", source: "approx(x/3)" }],
+      // One from before the text was kept.
+      ["old", { body: "sin(evalf(x))" }],
     ]);
-    expect(["q(x)", "dd(x)", "sq(x)*y"].map((t) => refused3d(t, typed))).toEqual(["condition", "dd(", null]);
+    expect(["q(x)", "dd(x)", "sq(x)*y", "ap(x)", "old(x)"].map((t) => refused3d(t, typed))).toEqual(["condition", "dd(", null, "ap(", "old("]);
   });
   it("any function but its own few, in the graph or in a function it calls", () => {
     const says: [string, string][] = [["max(x,y)", "max("], ["2*Σ(n*x,n,1,3)", "Σ("], ["d(x^2,x)", "d("], ["gcd(6,4)*x", "gcd("], ["approx(x)", "approx("], ["m(x)", "m("], ["n(x)", "n("], ["mo(x)", "mo("], ["ro(x)", "ro("], ["r(x)*y", "r("], ["median(x)", "median("], ["pc(x)", "pc("], ["deg(x)", "deg("], ["both(x)", "both("]];

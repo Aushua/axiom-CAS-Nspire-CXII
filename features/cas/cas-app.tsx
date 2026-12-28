@@ -74,13 +74,14 @@ import { FunctionTable } from "./table/function-table";
 import * as fnt from "./table/fn-table";
 import type { FnTableState, TableFn } from "./table/fn-table";
 import { columnMenu, tableContextMenu } from "./table/table-menu";
-import { curveDefinition, curveSettings, deDefinition, fnBody, listDefinition, pageDefinitions, polarXY } from "./graphs/definitions";
+import { undrawnTruth } from "./engine/truth";
+import { curveDefinition, curveSettings, deBody, deDefinition, fnBody, listDefinition, pageDefinitions, polarXY, sequenceCalls, sequenceDefinition } from "./graphs/definitions";
 import { graphName, graphsOf } from "./graphs/family";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { graph3dDone, graph3dView, graph3dWizard, refused3d, turn3d, undrawn3d } from "./graphs/view3d";
 import { feature as conicFeature, type ConicFeature } from "./graphs/conics";
-import { seqCalls, seqDefinition, seqFaulty } from "./graphs/sequence";
+import { seqFaulty } from "./graphs/sequence";
 import { autoScale, fitLastX, fitWindow, fnName, functionMarks, isPar, pageNumber, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
@@ -400,7 +401,7 @@ async function definePages(e: CasEngine, pages: Page[], problem: number, setting
   for (const pg of pages) {
     if (pg.kind !== "graphs" || problemOf(pg) !== problem) continue;
     const seqs = (pg.sequences ?? []).filter((s) => !names.has(`u${s.n}`));
-    for (const d of seqCalls(pg.id, pg.sequences ?? [], settings)) {
+    for (const d of await sequenceCalls(pg.id, pg.sequences ?? [], e.giac, settings)) {
       const call = /^u(\d+)\(/.exec(d)?.[1];
       if (!seqs.length || (call && !seqs.some((s) => s.n === Number(call)))) continue;
       await e.giac(d);
@@ -1257,7 +1258,7 @@ export function CasApp() {
       }
       const e = engine.current;
       if (!e) return false;
-      const r = await evaluate(p.source, e.giac, { settings: current.current.settings });
+      const r = await evaluate(p.source, e.giac, { settings: current.current.settings, typed: true });
       if (!r.ok) {
         setProgram((q) => ({ ...q, status: r.error.replace(/^Error: /, "") }));
         setError(r.error);
@@ -1347,7 +1348,7 @@ export function CasApp() {
       const text = rowToLinear(p.edit.row);
       try {
         const ans = lastAns.current ?? shownAnswer(p);
-        const res = await evaluate(text, e.giac, { settings, ans, approx, io: programIO });
+        const res = await evaluate(text, e.giac, { settings, ans, approx, io: programIO, typed: true });
         if (!res.ok) {
           setError(res.error);
           return;
@@ -1587,7 +1588,7 @@ export function CasApp() {
         const own = await curveDefinition(`${fnName(p.id, n)}(x):=${fnBody(text, settings)}`, text, e.giac, settings);
         await e.giac(own);
         e.remember(own);
-        say(`Plotted f${n}(x)=${text}`);
+        say(undrawnTruth(text, definedFunctions(e.saved)) ? `f${n}(x)=${text} isn't drawn: true and false have no value` : `Plotted f${n}(x)=${text}`);
         offerSliders([text], ["x"], p);
         setGraphs((g) => {
           const rest = g.functions.filter((f) => f.n !== n);
@@ -1787,7 +1788,7 @@ export function CasApp() {
         const init: number[] = [];
         const range: number[] = [];
         try {
-          def = seqDefinition(p.id, n, texts[0]!, asCurve);
+          def = await sequenceDefinition(p.id, n, texts[0]!, e.giac, settings);
           for (const t of (texts[1] ?? "").split(",").filter((x) => x.trim())) init.push(await value(t));
           for (const t of texts.slice(2, 5)) range.push(await value(t?.trim() ? t : "1"));
         } catch (err) {
@@ -1805,12 +1806,12 @@ export function CasApp() {
         if (init.length && (await seqFaulty(e.giac, p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], typed))) {
           // The sequence it would have replaced is as it was.
           const kept = (p.sequences ?? []).find((s) => s.n === n);
-          if (kept) await e.giac(seqDefinition(p.id, n, kept.rhs, settings).def);
+          if (kept) await e.giac((await sequenceDefinition(p.id, n, kept.rhs, e.giac, settings)).def);
           return fail("Error: Uses a term from before a sequence starts");
         }
         e.remember(def.def);
         // u1(5) in the Calculator, and in every app of the problem.
-        for (const d of seqCalls(p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], settings)) {
+        for (const d of await sequenceCalls(p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], e.giac, settings)) {
           await e.giac(d);
           e.remember(d);
         }
@@ -1846,7 +1847,7 @@ export function CasApp() {
         let def: string;
         const start: (number | undefined)[] = [];
         try {
-          def = deDefinition(p.id, n, y, texts[0]!, asCurve);
+          def = await curveDefinition(deDefinition(p.id, n, y, texts[0]!, asCurve), deBody(y, texts[0]!), e.giac, settings);
           for (const t of texts.slice(1, 3))
             start.push(t?.trim() ? Number((await e.giac(`evalf(${translate(parse(t), settings).giac})`)).trim()) : undefined);
         } catch {

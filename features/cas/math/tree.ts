@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { COMMAND_WORDS, type Ast } from "./ast";
-import { ampOperandBracketed, postBracketed, precOf } from "./print";
+import { ampOperandBracketed, dotted, postBracketed, precOf, SPACED } from "./print";
 
 /**
  * The 2D expression tree: what the entry line edits and what history rows
@@ -86,17 +86,17 @@ export function astToRow(a: Ast): Row {
           (a.a.k === "num" && a.a.v.includes(".")) || precOf(a.a) <= 10 || a.a.k === "bin" || (a.a.k === "call" && (a.a.f === "√" || a.a.f === "root"));
         return [...wrapped(a.a, baseNeedsGroup), { t: "sup", exp: r(a.b) }];
       }
-      if (a.op.length === 2 && a.op[0] === ".") return [...wrapped(a.a, precOf(a.a) < 11), ...chars(a.op), ...wrapped(a.b, precOf(a.b) < 11)];
+      if (a.op.length === 2 && a.op[0] === ".") return [...wrapped(a.a, precOf(a.a) < 11), ...chars(dotted(a.op, a.a)), ...wrapped(a.b, precOf(a.b) < 11)];
       if (a.op === "&") return [...wrapped(a.a, ampOperandBracketed(a.a)), ...chars("&"), ...wrapped(a.b, ampOperandBracketed(a.b))];
       const prec = precOf(a);
       const rightTight = a.op === "-" || prec === 6;
       // In 2D a fraction groups itself, so a·(b/c) needs no brackets.
       const lp = a.a.k === "bin" && a.a.op === "/" ? 12 : precOf(a.a);
       const rp = a.b.k === "bin" && a.b.op === "/" ? 12 : precOf(a.b);
-      const left = wrapped(a.a, lp < prec);
+      const left = wrapped(a.a, lp < prec || (lp === 6 && (a.op === "=" || a.op === "≠")));
       const right = wrapped(a.b, rp < prec || (rightTight && rp === prec));
       if (a.op === "+" && a.b.k === "call" && a.b.f === "±") return [...left, ...right];
-      const op = a.op === "and" || a.op === "or" || a.op === "xor" ? ` ${a.op} ` : a.op;
+      const op = SPACED.has(a.op) ? ` ${a.op} ` : a.op;
       return [...left, ...chars(op), ...right];
     }
   }

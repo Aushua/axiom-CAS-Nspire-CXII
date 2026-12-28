@@ -81,6 +81,12 @@ describe("TI's variables to statements", () => {
     expect(pendingVar("Define LibPub area(r)=π*r^2")).toEqual(["area", { t: 6, f: 65536, params: "r", value: "π*r^2" }]);
   });
 
+  it("writes approx in a function as approx, from what was typed or from the engine's own", () => {
+    const vars = definedVars([src("Define h(x)=approx(x/3)"), "h(x_p_):=x_p_*0.333333333333", "old(x):=max(evalf(x),2)"]);
+    expect(vars.get("h")).toEqual({ t: 6, params: "x", value: "approx(x/3)" });
+    expect(vars.get("old")).toEqual({ t: 6, params: "x", value: "max(2,approx(x))" });
+  });
+
   it("reads TI's own characters for 𝑖, ℯ, ᵀ, ᴇ and the derivative", () => {
     expect(fromSymChars("3+4*")).toBe("3+4*𝑖");
     expect(fromSymChars("^2")).toBe("ℯ^2");

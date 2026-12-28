@@ -14,7 +14,7 @@ import {
   meanInterval,
   meanTest,
   memberName,
-  oneVar,
+  fiveNumSummary, oneVar,
   propInterval,
   propStatistic,
   propTest,
@@ -192,6 +192,9 @@ export async function statistics(input: Extract<Ast, { k: "call" }>, giac: Giac,
       // OneVar List[, Freq[, Category, Include]].
       const xs = asList(first);
       result = oneVar(xs, await included(xs, (await values(a1)) ?? 1, a2, a3));
+    } else if (input.f === "FiveNumSummary") {
+      const xs = asList(await values(a0));
+      result = fiveNumSummary(xs, await included(xs, (await values(a1)) ?? 1, a2, a3));
     } else {
       // TwoVar and the regressions: X, Y[, [Freq][, Category, Include]].
       const [xs, ys] = [asList(await values(a0)), asList(await values(a1))];

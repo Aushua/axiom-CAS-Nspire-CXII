@@ -198,12 +198,40 @@ describe("calculator", () => {
     await expect(screen.getByRole("status")).toHaveText("intDiv(-7,2). Result: -3");
   });
 
+  test("refuses x|l[1], a list's item for the condition", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.pressSequentially("l:={x=1,2}");
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Result: {x=1,2}" }).waitFor();
+
+    await calculator.pressSequentially("x|l[1]");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("alertdialog", "Error")).toContainText("Store it in a variable first");
+  });
+
   test("lists domain( in the Catalog", async ({ app, screen }) => {
     await openCalculator(app, screen);
 
     await screen.getByRole("group", "Keypad").getByRole("button", /^Catalog/).tap();
 
     await expect(screen.getByRole("dialog", "Catalog").getByRole("option", "domain(")).toBeVisible();
+  });
+
+  test("works 5 nand 3 out bit by bit, nand picked from the Catalog", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    await calculator.press("5");
+    await screen.getByRole("group", "Keypad").getByRole("button", /^Catalog/).tap();
+    const nand = screen.getByRole("dialog", "Catalog").getByRole("option", "nand");
+    await nand.tap();
+    await calculator.press("Enter");
+    await calculator.press("3");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("5 nand 3. Result: -2");
   });
 
   test("converts 1_m to feet with ▶ from the Catalog's Units tab", async ({ app, screen }) => {

@@ -7,6 +7,7 @@
  */
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, evaluate, type Giac } from "../engine/evaluate";
+import { deBody, deDefinition, curveDefinition, sequenceCalls, sequenceDefinition } from "./definitions";
 import { seqCalls, seqDefinition, seqFaulty, seqTerms, type SeqTerms } from "./sequence";
 
 const def = (n: number, rhs: string) => seqDefinition(1, n, rhs, DEFAULT_SETTINGS);
@@ -132,5 +133,34 @@ describe.skipIf(!on)("…on the real engine", () => {
     expect(await answer("u3(3)")).toBe("18.");
     await answer("2→a");
     expect(await answer("u3(3)")).toBe("12.");
+  });
+
+  it("works out a derivative, an integral or a limit in the angle the document is in", async () => {
+    // Checked on a real CX II CAS in degrees, where the integral of sin(x) from 0 to 60 is 90/π and a derivative of sin(x) at 60 is π/360.
+    const seqs = [seq(1, "∫(sin(x),x,0,n)"), seq(2, "derivative(sin(x),x)|x=n"), seq(3, "derivative(sin(n),n)"), seq(4, "u4(n-1)+∫(sin(x),x,0,n)", [0]), seq(5, "limit(sin(x)/x,x,0)*n")];
+    const rad = Math.PI / 180;
+    for (const [angle, worked, calls] of [
+      ["deg", [0.113425, rad / 2], ["π/360", "π/360", "0.113425", "π/60"]],
+      ["rad", [1.416147 + 1.989992, Math.cos(60)], ["cos(60)", "cos(60)", "3.40614", "3"]],
+    ] as const) {
+      await restart();
+      const settings = { ...DEFAULT_SETTINGS, angle };
+      await evaluate("1", giac, { settings });
+      for (const s of seqs) await giac((await sequenceDefinition(1, s.n, s.rhs, giac, settings)).def);
+      for (const d of await sequenceCalls(1, seqs, giac, settings)) await giac(d);
+      const got = await seqTerms(giac, 1, seqs, (s) => (s.n === 4 ? [1, 3] : [60, 60]));
+      expect(got.get(4)!.at(-1)).toBeCloseTo(worked[0], 5);
+      for (const n of [2, 3]) expect([angle, n, got.get(n)![0]!.toFixed(8)]).toEqual([angle, n, worked[1].toFixed(8)]);
+      const answers = [];
+      for (const line of ["u1(60)", "∫(sin(x),x,0,60)", "u2(60)", "u3(60)", "u4(3)", "u5(3)"]) {
+        const r = await evaluate(line, giac, { settings });
+        answers.push(r.ok ? r.outputText : r.error);
+      }
+      expect([angle, ...answers]).toEqual([angle, answers[1], answers[1], ...calls]);
+      // y1′ = 100·d/dx(sin(x)) has the slope 100·π/180 at 0 in degrees.
+      const rhs = "100*derivative(sin(x),x)+0*y1";
+      await giac(await curveDefinition(deDefinition(1, 1, 1, rhs, settings), deBody(1, rhs), giac, settings));
+      expect(Number(await giac("evalf(g1d1_(0,1))"))).toBeCloseTo(angle === "deg" ? 100 * rad : 100, 6);
+    }
   });
 });

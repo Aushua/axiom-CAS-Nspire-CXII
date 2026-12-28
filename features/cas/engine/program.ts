@@ -8,6 +8,7 @@
  */
 import { mapAst, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
+import { plainJoins } from "./conditions";
 import { STAT_COMMANDS } from "./stats";
 import { TEST_COMMANDS } from "./stats-tests";
 
@@ -340,7 +341,7 @@ function condition(text: string, tr: Translator): string {
     if (a.k === "bin" && a.op === "=") return `(${tr(a.a)})==(${tr(a.b)})`;
     return tr(a);
   };
-  return go(parse(text));
+  return go(plainJoins(parse(text)));
 }
 
 /**

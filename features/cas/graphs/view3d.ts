@@ -235,16 +235,16 @@ const TAKEN = new Set(
     ["sin", "cos", "tan", "csc", "sec", "cot"].flatMap((f) => [f, `${f}⁻¹`, `${f}h`, `${f}h⁻¹`]),
   ),
 );
-/** The engine's names for those in a function's stored body, and what it wraps an answer in. */
+/** The engine's names for those in a function's stored body, and what it wraps an answer in. evalf is only ever approx, or a derivative's value, which aren't taken. */
 const TAKEN_STORED = new Set(
-  ["abs", "sign", "floor", "ceil", "exp", "ln", "log10", "logb", "surd", "sqrt", "re", "im", "conj", "evalf", "regroup", "normal", "simplify"].concat(
+  ["abs", "sign", "floor", "ceil", "exp", "ln", "log10", "logb", "surd", "sqrt", "re", "im", "conj", "regroup", "normal", "simplify"].concat(
     ["sin", "cos", "tan", "csc", "sec", "cot"].flatMap((f) => [f, `a${f}`, `${f}h`, `a${f}h`]),
   ),
 );
 /** true or false in a graph: taken, and nothing is drawn. */
 const LOGIC = /(?<![\p{L}\p{N}_])(?:true|false)(?![\p{L}\p{N}_(])/iu;
 /** What has no name and isn't taken either: x!, a list, a matrix, text, an integral, 5%, 30° and x and y. */
-const SIGNS = /[!{["∫%°]|(?<![\p{L}\p{N}_])(?:and|or|not|xor|nand|nor)(?![\p{L}\p{N}_(])/u;
+const SIGNS = /[!{["∫%°⇒⇔]|(?<![\p{L}\p{N}_])(?:and|or|not|xor|nand|nor)(?![\p{L}\p{N}_(])/u;
 /** 5% and (x+1)° as the engine keeps them in a function: ((5)/100), brackets only a % writes, and (x+1)*acos(-1)/180. */
 const STORED_SIGNS = /\(\([\w.]+\)\/100\)|\)\*acos\(-1\)\/180/;
 /** round, which the engine keeps worked out (translate.ts). */

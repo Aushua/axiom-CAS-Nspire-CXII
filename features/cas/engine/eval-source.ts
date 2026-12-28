@@ -6,9 +6,9 @@
  * the function table read it, and expr( works on the parameters in it. It's
  * kept in the engine beside the function (sourceVar), as a Func's lines are.
  */
-import { mapAst, parse, type Ast } from "../math/ast";
+import { isCommand, mapAst, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
-import { encodeSource, sourceVar } from "./program";
+import { decodeSource, encodeSource, sourceVar } from "./program";
 
 const RELATIONS = new Set(["=", "≠", "<", ">", "≤", "≥"]);
 const and = (list: Ast[]): Ast => list.reduce((a, b) => ({ k: "bin", op: "and", a, b }));
@@ -88,4 +88,27 @@ export function parsedSource(text: string | null): { params: string[]; body: Ast
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether a function an entry calls has i in it, or a command that works in
+ * complex numbers, itself or in one it calls. In Real mode the handheld then
+ * answers with i all the same, as for one typed: g(2) of ℯ^(i·x) is ℯ^(2·i),
+ * where √(x) of −1 is an error.
+ */
+export async function callsComplex(a: Ast, giac: (cmd: string) => Promise<string>): Promise<boolean> {
+  const seen = new Set<string>();
+  const calls = (text: string) => [...text.matchAll(/([\p{L}][\p{L}\p{N}_]*)\(/gu)].map((m) => m[1]!).filter((f) => !isCommand(f) && !seen.has(f));
+  const next = calls(print(a));
+  while (next.length) {
+    const f = next.pop()!;
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const body = decodeSource(await giac(sourceVar(f)))?.replace(/"[^"]*"/g, "");
+    if (!body) continue;
+    // 2i is 2·i, and x2i a name.
+    if (/(?<![\p{L}_][\p{L}\p{N}_]*)(i(?![\p{L}\p{N}_(])|(cSolve|cZeros|cPolyRoots|cFactor)\()/u.test(body.replace(/^Define [^=]*=/, ""))) return true;
+    next.push(...calls(body));
+  }
+  return false;
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { openCalculator } from "./helpers";
+import { openCalculator, openGraphs } from "./helpers";
 
 // Document Settings reach the engine: Display Digits is the number format the
 // answer is written to, not a display-only preference.
@@ -97,6 +97,33 @@ describe("settings", () => {
     await calculator.press("Enter");
 
     await expect(screen.getByRole("status")).toHaveText("g(60). Result: π/360");
+  });
+
+  test("works u1(60) of a sequence u1(n)=derivative(sin(n),n) out in degrees after Angle is Degree", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Graph Entry\/Edit$/).tap();
+    await screen.getByRole("menuitem", "7 Sequence").tap();
+    await screen.getByRole("menuitem", "1 Sequence").tap();
+    await calculator.pressSequentially("derivative(sin(n),n)");
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Plotted u1(n)" }).waitFor();
+    await calculator.press("Control+i");
+    await screen.getByRole("menuitem", "1 Add Calculator").tap();
+    await screen.getByRole("status").filter({ hasText: "Page 1.2, Calculator" }).waitFor();
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "Radian").tap();
+    await screen.getByRole("listbox", "Angle").getByRole("option", "Degree").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    await calculator.pressSequentially("u1(60)");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("u1(60). Result: π/360");
   });
 
   test("shows 1_m in feet after Unit System is Eng/US", async ({ app, screen }) => {

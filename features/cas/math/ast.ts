@@ -51,6 +51,10 @@ export type BinOp =
   | "and"
   | "or"
   | "xor"
+  | "nand"
+  | "nor"
+  | "⇒"
+  | "⇔"
   | "|"
   | "→"
   | ":="
@@ -94,7 +98,7 @@ const SYMBOL_CHARS = new Set(["π", "ℯ", "∞", "𝑖", "?"]);
 /** Prefix operators that take a parenthesised argument: √(x), ∫(…), Σ(…). */
 const PREFIX_FUNCS = new Set(["√", "∫", "Σ", "Π", "∂"]);
 const POSTFIX = new Set(["!", "%", "°", "ʳ", "ᵍ", "'", "ᵀ", "⁻¹", "²", "³"]);
-const WORD_OPS = new Set(["and", "or", "xor", "not"]);
+const WORD_OPS = new Set(["and", "or", "xor", "nand", "nor", "not"]);
 /** Commands written without parentheses: "DelVar a,b", "Define f(x)=…". */
 export const COMMAND_WORDS = new Set([
   "Define",
@@ -106,6 +110,7 @@ export const COMMAND_WORDS = new Set([
   "Fill",
   "RandSeed",
   "OneVar",
+  "FiveNumSummary",
   "TwoVar",
   "LinRegMx",
   "LinRegBx",
@@ -160,6 +165,7 @@ for (const n of [
   ...COMMAND_WORDS,
   ...WORD_OPS,
   ...INVERTIBLE,
+  ...[...INVERTIBLE].map((f) => `${f}⁻¹`),
   ...ARROW_NAMES,
   ...COMMAND_NAMES.map((name) => name.replace(/^▶/, "").replace(/\($/, "")),
   // The handheld's, but not in the catalog yet.
@@ -169,6 +175,16 @@ for (const n of [
   ).split(" "),
 ])
   if (!COMMANDS.has(n.toLowerCase())) COMMANDS.set(n.toLowerCase(), n);
+/**
+ * The names that can be typed on a plain keyboard for a function whose own
+ * has a symbol in it, which the entry then shows, as on the handheld.
+ */
+const TYPED_AS: Record<string, string> = {
+  ...Object.fromEntries([...INVERTIBLE].map((f) => [`arc${f}`, `${f}⁻¹`])),
+  sumSeq: "Σ", prodSeq: "Π", nDeriv: "centralDiff", deltaList: "ΔList", deltaTmpCnv: "ΔtmpCnv",
+  chi2Pdf: "χ²Pdf", chi2Cdf: "χ²Cdf", invChi2: "invχ²", chi2GOF: "χ²GOF", chi22way: "χ²2way",
+};
+for (const [name, f] of Object.entries(TYPED_AS)) COMMANDS.set(name.toLowerCase(), f);
 const canonicalName = (v: string) => COMMANDS.get(v.toLowerCase()) ?? v.toLowerCase();
 /** One of the handheld's own commands or functions, not a user's name. */
 export const isCommand = (name: string) => COMMANDS.get(name.toLowerCase()) === name;
@@ -335,6 +351,15 @@ export function tokenize(src: string, asTyped = false): Tok[] {
       while (i < chars.length && isIdPart(peek())) v += take();
       // ▶approxFraction() is written with empty brackets.
       if (peek() === "(" && peek(1) === ")") i += 2;
+      // ▶approxFraction(0.01) and ▶logbase(10): what's in the brackets is part of the conversion, as a unit's name is.
+      else if (peek() === "(" && /^▶(approxFraction|logbase)$/i.test(v)) {
+        let depth = 0;
+        do {
+          if (peek() === "(") depth++;
+          if (peek() === ")") depth--;
+          v += take();
+        } while (depth && i < chars.length);
+      }
       out.push({ t: "op", v, space });
       space = false;
       continue;
@@ -348,7 +373,14 @@ export function tokenize(src: string, asTyped = false): Tok[] {
       continue;
     }
     const two = c + peek(1);
-    const TWO: Record<string, string> = { ":=": ":=", "<=": "≤", ">=": "≥", "/=": "≠", "->": "→", "⁻¹": "⁻¹" };
+    // 5=:a stores as → does.
+    const TWO: Record<string, string> = { "=:": "→", ":=": ":=", "<=": "≤", ">=": "≥", "/=": "≠", "=>": "⇒", "->": "→", "⁻¹": "⁻¹" };
+    if (two === "<=" && peek(2) === ">") {
+      out.push({ t: "op", v: "⇔", space });
+      i += 3;
+      space = false;
+      continue;
+    }
     const twoOp = TWO[two];
     if (twoOp) {
       out.push({ t: "op", v: twoOp, space });
@@ -387,8 +419,13 @@ const BIN_PREC: Record<string, number> = {
   "→": 1.5,
   ":=": 1.5,
   "|": 2,
+  // and before or, or before xor, nand and nor, then ⇒, then ⇔ (checked on a real CX II CAS).
+  "⇔": 2.2,
+  "⇒": 2.4,
+  xor: 2.6,
+  nand: 2.6,
+  nor: 2.6,
   or: 3,
-  xor: 3,
   and: 4,
   "=": 6,
   "≠": 6,
@@ -483,10 +520,10 @@ class Parser {
       if (!this.isOp("=")) throw new ParseError("Define needs name=expression");
       this.next();
       // A | belongs to the body, but a conversion (▶ln) can't be in one.
-      let rhs = this.expr(BIN_PREC["|"]! + 1);
+      let rhs = this.expr(BIN_PREC["|"]! + 0.1);
       while (this.isOp("|")) {
         this.next();
-        rhs = { k: "bin", op: "|", a: rhs, b: this.expr(BIN_PREC["|"]! + 1) };
+        rhs = { k: "bin", op: "|", a: rhs, b: this.expr(BIN_PREC["|"]! + 0.1) };
       }
       return { k: "define", lhs, rhs };
     }
@@ -526,8 +563,9 @@ class Parser {
         }
         // ^ is right-associative; its exponent may carry a sign (2^-3). So is :=,
         // whose right side takes a "|": f(t):=ℯ^(−kt)|k=ln(3).
-        // & sits half a step below ^, so its right side still takes a power ("a"&"b"^2).
-        const right = t.v === "^" || t.v === ".^" || t.v === ":=" ? this.expr(prec) : this.expr(t.v === "&" ? prec + 0.25 : prec + 1);
+        // & sits half a step below ^, so its right side still takes a power ("a"&"b"^2), and
+        // the words between | and or are closer still.
+        const right = t.v === "^" || t.v === ".^" || t.v === ":=" ? this.expr(prec) : this.expr(t.v === "&" ? prec + 0.25 : prec >= 2 && prec < 3 ? prec + 0.1 : prec + 1);
         left = { k: "bin", op: t.v as BinOp, a: left, b: right };
         continue;
       }

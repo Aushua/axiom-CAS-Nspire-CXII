@@ -132,7 +132,7 @@ export function definedVars(defs: string[]): Map<string, SymVar> {
       // A compiled Func block ({return(…);}) is written from its source below.
       // Any other as it was typed, which TI keeps, or, in an older document, as the engine worked it out.
       const source = typed.get(name)?.source;
-      const v = body.startsWith("{") ? null : source !== undefined ? tiText(source) : tiValue(held(inRadiansOnly(body)));
+      const v = body.startsWith("{") ? null : source !== undefined ? tiText(source) : tiValue(held(inRadiansOnly(body)).replace(/\bevalf\(/g, "approx("));
       if (v === null) out.delete(name);
       else out.set(name, { t: 6, params: m[2].split(",").map((p) => userName(held(p.trim()))).filter(Boolean).join(","), value: v });
       continue;

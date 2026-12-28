@@ -18,6 +18,7 @@ import { print } from "../math/print";
 import { pm } from "./plus-minus";
 import { chain, isCondition, isRelation } from "./conditions";
 import { mayHold } from "./eval-conditions";
+import { formatted, kindOfValue, valuesIn, WRITTEN } from "./eval-catalog";
 import type { EvalResult } from "./evaluate";
 import { unrounded } from "./format";
 import { listy, RENAME_IN, type Ctx } from "./translate";
@@ -98,6 +99,9 @@ function written(a: Ast): string {
   return print(a);
 }
 
+/** Names that are values of their own. */
+const NAMELESS = new Set(["π", "ℯ", "i", "∞", "true", "false", "undef"]);
+
 /** Commands that count a string's characters, or give one's number. */
 const LETTERS = new Set(["dim", "ord", "mid", "left", "right", "inString"]);
 
@@ -133,19 +137,45 @@ const ownCall = (x: Ast): boolean => x.k === "call" && !isCommand(x.f) && x.f !=
  * entry that is one expr( (a Define or LU in it runs as if typed). `show` gives
  * an answer as the Document Settings show it, for string().
  */
-export async function textCalls(a: Ast, run: Run, show: Run, own: Lookup): Promise<Ast | { typed: string }> {
-  if (defines(a) || !has(a, (x) => x.k === "call" && (x.f === "expr" || x.f === "string" || LETTERS.has(x.f) || ownCall(x)))) return a;
+export async function textCalls(a: Ast, run: Run, show: Run, own: Lookup, kind: (name: string) => Promise<Ast>): Promise<Ast | { typed: string }> {
+  if (defines(a) || !has(a, (x) => x.k === "call" && (x.f === "expr" || x.f === "string" || WRITTEN.has(x.f) || LETTERS.has(x.f) || ownCall(x)))) return a;
+  // exp▶list(solve(…),x)|x>0: the condition is on what's solved.
+  a = mapAst(a, (x) => (x.k === "bin" && x.op === "|" && x.a.k === "call" && x.a.f === "exp▶list" ? { ...x.a, args: [{ ...x, a: x.a.args[0]! }, ...x.a.args.slice(1)] } : x));
   let typed: string | undefined;
   const out = await eachCall(a, async (c, bound) => {
     const [x] = c.args;
     if (c.f === "string" && c.args.length !== 1) throw new PartError(COUNT);
     if (ownCall(c)) {
       const f = await own(c.f);
-      if (!f || f.params.length !== c.args.length || !has(f.body, (y) => y.k === "call" && y.f === "expr")) return c;
+      if (!f || f.params.length !== c.args.length || !has(f.body, (y) => y.k === "call" && (y.f === "expr" || WRITTEN.has(y.f)))) return c;
       // The string first, then the parameters in what it says: x in "x^2" is the function's x.
       const put = (y: Ast) => mapAst(y, (z) => (z.k === "sym" && f.params.includes(z.name) ? c.args[f.params.indexOf(z.name)]! : z));
-      const read = await textCalls(mapAst(f.body, (y) => (y.k === "call" && y.f === "expr" ? put(y) : y)), run, show, own);
+      // getType of a parameter is of what was given for it.
+      for (const [i, p] of f.params.entries()) {
+        if (!has(f.body, (y) => y.k === "call" && y.f === "getType" && y.args.some((z) => z.k === "sym" && z.name === p))) continue;
+        const given = await run(print(c.args[i]!));
+        if (!given.ok) throw new PartError(given.error);
+        f.body = mapAst(f.body, (y) => (y.k === "call" && y.f === "getType" && y.args.length === 1 && y.args[0]!.k === "sym" && y.args[0]!.name === p ? kindOfValue(given.output) : y));
+      }
+      const read = await textCalls(mapAst(f.body, (y) => (y.k === "call" && (y.f === "expr" || WRITTEN.has(y.f)) ? put(y) : y)), run, show, own, kind);
       return put("typed" in read ? parse(read.typed) : read);
+    }
+    if (WRITTEN.has(c.f)) {
+      const [, y] = c.args;
+      if (!x || c.args.length > 2 || (c.f === "getType" && y) || (c.f === "exp▶list" && !y)) throw new PartError(COUNT);
+      if (c.f === "getType") {
+        if (x.k !== "sym" || isCommand(x.name) || NAMELESS.has(x.name)) throw new PartError("Error: Expected a variable name");
+        return bound.has(x.name) ? c : kind(x.name);
+      }
+      if (namesIn(x).some((n) => bound.has(n))) return c;
+      const r = await (c.f === "format" ? show : run)(print(c.f === "format" ? { k: "call", f: "approx", args: [x] } : x));
+      if (!r.ok) throw new PartError(r.error);
+      if (c.f === "exp▶list") return valuesIn(r.output, y!);
+      const s = y && y.k !== "str" ? await run(print(y)) : null;
+      if (s && !s.ok) throw new PartError(s.error);
+      const spec = s?.ok ? s.output : y;
+      if (spec && spec.k !== "str") throw new PartError(KIND);
+      return formatted(r.output, spec ? spec.v : null);
     }
     if (LETTERS.has(c.f) && x && (x.k === "str" || (x.k === "sym" && !bound.has(x.name)))) {
       const r = x.k === "str" ? null : await run(print(x));
@@ -240,17 +270,16 @@ async function eachAlone(a: Extract<Ast, { k: "list" | "mat" }>, cond: Ast | nul
   return { k: "mat", rows };
 }
 
-/** augment({1},{2}) and colAugment([1,2],[3,4]), two lists or two matrices put together. */
+/** augment({1},{2}), two lists or two matrices put together. */
 async function putTogether(a: Call, run: Run): Promise<Ast> {
   if (a.args.length !== 2) throw new PartError(`Error: Too ${a.args.length < 2 ? "few" : "many"} arguments`);
   const [p, q] = [await run(print(a.args[0]!)), await run(print(a.args[1]!))];
   if (!p.ok || !q.ok) throw new PartError(!p.ok ? p.error : (q as { error: string }).error);
   const [l, r] = [p.output, q.output];
-  if (!isBox(l) || !isBox(r) || l.k !== r.k || (a.f === "colAugment" && l.k === "list")) throw new PartError(KIND);
+  if (!isBox(l) || !isBox(r) || l.k !== r.k) throw new PartError(KIND);
   if (l.k === "list" || r.k === "list") return { k: "list", items: [...(l as { items: Ast[] }).items, ...(r as { items: Ast[] }).items] };
-  const wide = (m: typeof l) => m.rows[0]!.length;
-  if (a.f === "colAugment" ? wide(l) !== wide(r) : l.rows.length !== r.rows.length) throw new PartError(DIMENSION);
-  return { k: "mat", rows: a.f === "colAugment" ? [...l.rows, ...r.rows] : l.rows.map((x, i) => [...x, ...r.rows[i]!]) };
+  if (l.rows.length !== r.rows.length) throw new PartError(DIMENSION);
+  return { k: "mat", rows: l.rows.map((x, i) => [...x, ...r.rows[i]!]) };
 }
 
 /**
@@ -262,7 +291,7 @@ export async function answerCells(a: Ast, run: Run): Promise<{ whole: Ast } | As
   const [at, cond] = a.k === "bin" && a.op === "|" ? [a.a, a.b] : [a, null];
   const cells = at.k === "list" ? at.items : at.k === "mat" ? at.rows.flat() : [];
   if (isBox(at) && cells.some((x) => alone(x) || (mayHold(x) && (!!cond || !isRelation(x) || !!chain(x))))) return { whole: await eachAlone(at, cond, run) };
-  if (at.k === "call" && !cond && (at.f === "colAugment" || (at.f === "augment" && at.args.some((x) => x.k !== "sym")))) return { whole: await putTogether(at, run) };
+  if (at.k === "call" && !cond && at.f === "augment" && at.args.some((x) => x.k !== "sym")) return { whole: await putTogether(at, run) };
   // {nSolve(…),3}→l keeps the values, as numbers.
   if (a.k === "bin" && (a.op === "→" || a.op === ":=")) {
     const value = a.op === "→" ? a.a : a.b;

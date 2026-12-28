@@ -16,21 +16,45 @@ import { numericValue, unrounded } from "./format";
 
 type Bin = Extract<Ast, { k: "bin" }>;
 
-type Relation = Bin & { op: "=" | "≠" | "<" | ">" | "≤" | "≥" };
+export type Relation = Bin & { op: "=" | "≠" | "<" | ">" | "≤" | "≥" };
 
 const NOT: Record<string, BinOp> = { "=": "≠", "≠": "=", "<": "≥", "≥": "<", ">": "≤", "≤": ">" };
 /** The same relation read from the other side: x<2 is 2>x. */
-const MIRROR: Record<string, BinOp> = { "=": "=", "≠": "≠", "<": ">", ">": "<", "≤": "≥", "≥": "≤" };
+export const MIRROR: Record<string, BinOp> = { "=": "=", "≠": "≠", "<": ">", ">": "<", "≤": "≥", "≥": "≤" };
 /** Whether a relation holds below its right side, at it and above it. */
 const HOLDS: Record<string, [boolean, boolean, boolean]> = {
   "=": [false, true, false], "≠": [true, false, true], "<": [true, false, false], "≤": [true, true, false], ">": [false, false, true], "≥": [false, true, true],
 };
 
 export const isRelation = (a: Ast): a is Relation => a.k === "bin" && a.op in NOT;
-export const isTruth = (a: Ast): a is Extract<Ast, { k: "sym" }> => a.k === "sym" && (a.name === "true" || a.name === "false");
+export const isTruth = (a: Ast): a is Extract<Ast, { k: "sym" }> & { name: "true" | "false" } => a.k === "sym" && (a.name === "true" || a.name === "false");
 const isJoin = (a: Ast): a is Bin & { op: "and" | "or" | "xor" } => a.k === "bin" && (a.op === "and" || a.op === "or" || a.op === "xor");
 /** Whether an answer is a condition: relations, joined or not. */
 export const isCondition = (a: Ast): boolean => isRelation(a) || (isJoin(a) && isCondition(a.a) && isCondition(a.b)) || (a.k === "not" && isCondition(a.a));
+
+const isWhole = (a: Ast): boolean => (a.k === "num" ? /^-?\d+$/.test(a.v) : a.k === "neg" && isWhole(a.a));
+/**
+ * nand, nor, ⇒ and ⇔ as the and, or, xor and not they stand for, which is
+ * also how the handheld answers them: x>1⇒y<5 is x≤1 or y<5. One with a whole
+ * number, which works on its bits (5 nand 3 is −2), is left for `bits` to say.
+ */
+export const plainJoins = (a: Ast, bits = false): Ast =>
+  mapAst(a, (x) => {
+    if (x.k !== "bin" || (!bits && (isWhole(x.a) || isWhole(x.b)))) return x;
+    const not = (y: Ast): Ast => (isRelation(y) && !chain(y) ? { ...y, op: NOT[y.op]! } : { k: "not", a: y });
+    switch (x.op) {
+      case "nand":
+        return { ...x, op: "or", a: not(x.a), b: not(x.b) };
+      case "nor":
+        return { ...x, op: "and", a: not(x.a), b: not(x.b) };
+      case "⇒":
+        return { ...x, op: "or", a: not(x.a) };
+      case "⇔":
+        return { ...x, op: "xor", b: not(x.b) };
+      default:
+        return x;
+    }
+  });
 
 /** 1<x<5 as its two relations, or null for any other. */
 export function chain(a: Ast): [Ast, Ast] | null {
@@ -60,20 +84,25 @@ type Term = Tests[];
 
 const LIMIT = 24;
 
+/** What a name on its own is compared with: a is a=true, though it's written a, and not a for a≠true. */
+const HELD: Ast = { k: "sym", name: "true" };
+export const isName = (a: Ast): a is Relation => isRelation(a) && a.b === HELD;
+
 /** The terms of a condition, each a list of relations; null for something that isn't a condition, or too many. */
-function terms(a: Ast, not = false): Bin[][] | null {
+export function terms(a: Ast, not = false): Bin[][] | null {
   if (isTruth(a)) return (a.name === "true") !== not ? [[]] : [];
   if (a.k === "not") return terms(a.a, !not);
   const two = chain(a);
   if (two) return terms({ k: "bin", op: "and", a: two[0], b: two[1] }, not);
   if (isRelation(a)) return [[not ? { ...a, op: NOT[a.op]! } : a]];
+  if (a.k === "sym") return [[{ k: "bin", op: not ? "≠" : "=", a, b: HELD }]];
   if (!isJoin(a)) return null;
   if (a.op === "xor") {
     // x=1 xor y=2 is x≠1 and y=2 or x=1 and y≠2, but x>1 xor y=2 has x>1 first.
     const [no, yes] = [{ k: "not", a: a.a } as Ast, { k: "not", a: a.b } as Ast];
     const one: Ast = { k: "bin", op: "and", a: a.a, b: not ? a.b : yes };
     const other: Ast = { k: "bin", op: "and", a: no, b: not ? yes : a.b };
-    const first = isRelation(a.a) && a.a.op === "=";
+    const first = (isRelation(a.a) && a.a.op === "=") || a.a.k === "sym";
     return terms({ k: "bin", op: "or", a: first ? other : one, b: first ? one : other });
   }
   const [l, r] = [terms(a.a, not), terms(a.b, not)];
@@ -95,7 +124,7 @@ export function alternatives(a: Ast): Ast[] | null {
 }
 
 /** A number's value, at the precision it was worked out to; null for anything else, and for sin(1), which depends on the angle. */
-function number(a: Ast): number | null {
+export function number(a: Ast): number | null {
   if (/\b(sin|cos|tan)\(/.test(print(a))) return null;
   const n = numericValue(unrounded(a));
   return Number.isFinite(n) ? n : null;
@@ -103,9 +132,23 @@ function number(a: Ast): number | null {
 
 /** A relation with its name on the left: 5>x is x<5. */
 function turned(a: Bin): Bin {
+  if (isName(a)) return a;
   const named = a.a.k === "sym" && number(a.a) === null;
   const other = a.b.k === "sym" && number(a.b) === null;
-  return !named && other ? { ...a, op: MIRROR[a.op]!, a: a.b, b: a.a } : a;
+  return !named && other && number(a.a) !== null ? { ...a, op: MIRROR[a.op]!, a: a.b, b: a.a } : a;
+}
+
+/** The handheld's order of names: r to z, then every other (x=2 and a=3). */
+const inOrder = (p: string, q: string) => (/^[r-z]$/.test(p) === /^[r-z]$/.test(q) ? (p < q ? -1 : p > q ? 1 : 0) : /^[r-z]$/.test(p) ? -1 : 1);
+/** The name a relation goes by in that order: the first of its left side, or of 0<x<2. */
+function nameOf(a: Ast): string {
+  const found: string[] = [];
+  const of = isRelation(a) ? (number(a.a) !== null ? a.b : isRelation(a.a) ? a.a.b : a.a) : a;
+  mapAst(of, (x) => {
+    if (x.k === "sym" && number(x) === null && x.name !== "i") found.push(x.name);
+    return x;
+  });
+  return found.sort(inOrder)[0] ?? "";
 }
 
 const same = (p: number, q: number) => p === q || Math.abs(p - q) < 1e-13 * Math.max(Math.abs(p), Math.abs(q));
@@ -145,11 +188,20 @@ export function simplified(a: Ast): Ast | null {
   if (!out.length) return sym("false");
   if (out.some((t) => !t.length)) return sym("true");
 
-  // Written in order where everything is a name against numbers: by name in a term, and terms of x=… by their numbers.
+  // Written in order: by name in a term, and terms of x=… by their numbers.
   const plain = out.every((t) => t.every((x) => x.line.numbers));
-  if (plain) for (const t of out) t.sort((p, q) => (p.line.key < q.line.key ? -1 : p.line.key > q.line.key ? 1 : 0));
+  for (const t of out) t.sort((p, q) => inOrder(nameOf(p.of), nameOf(q.of)));
   const written = out.flatMap(pieces);
   if (plain && written.every((w) => w.points)) written.sort((p, q) => byPoints(p.points!, q.points!));
+  else written.sort((p, q) => inOrder(nameOf(p.parts[0]!), nameOf(q.parts[0]!)));
+  // Names on their own: not a and b or a and not b, not a before a.
+  const named = (t: Ast[]) => t.filter(isName);
+  if (written.some((w) => named(w.parts).length)) {
+    const names = [...new Set(written.flatMap((w) => named(w.parts).map((p) => print(p.a))))].sort(inOrder);
+    const rank = (w: Written) => names.map((n) => ["≠", "=", undefined].indexOf(named(w.parts).find((p) => print(p.a) === n)?.op as "=")).join("");
+    if (written.every((w) => w.parts.every(isName))) written.sort((p, q) => (rank(p) < rank(q) ? -1 : rank(p) > rank(q) ? 1 : 0));
+    for (const w of written) w.parts = w.parts.map((p) => (!isName(p) ? p : p.op === "=" ? p.a : { k: "not", a: p.a }));
+  }
   const joinAll = (op: BinOp, list: Ast[]) => list.reduce((p, q): Ast => ({ k: "bin", op, a: p, b: q }));
   return joinAll("or", written.map((w) => joinAll("and", w.parts)));
 }
@@ -232,7 +284,7 @@ function betweenNames(parts: Ast[]): Ast[] {
 }
 
 function byPoints(p: Map<string, number>, q: Map<string, number>): number {
-  const names = [...new Set([...p.keys(), ...q.keys()])].sort();
+  const names = [...new Set([...p.keys(), ...q.keys()])].sort(inOrder);
   for (const n of names) {
     const [a, b] = [p.get(n), q.get(n)];
     if (a !== b) return a === undefined ? 1 : b === undefined ? -1 : a - b;

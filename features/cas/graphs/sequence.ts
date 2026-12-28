@@ -37,7 +37,7 @@ const at = (page: number) => {
  * terms back it looks (depth). Its own term at n or after (u1(n), u1(n+1)) is
  * an error.
  */
-export function seqDefinition(page: number, n: number, rhs: string, settings: Settings): { def: string; depth: number } {
+export function seqDefinition(page: number, n: number, rhs: string, settings: Settings): { def: string; depth: number; body: Ast } {
   const own = `u${n}`;
   let depth = 0;
   let bad = false;
@@ -52,8 +52,11 @@ export function seqDefinition(page: number, n: number, rhs: string, settings: Se
     return call(at(page).ref, num(Number(m[1])), a.args[0]!, num(shift ? 1 : 0));
   });
   if (bad) throw new Error("Error: A term can only use earlier terms, as u(n−1)");
-  return { def: `${seqName(page, n)}(n):=${translate(body, settings).giac}`, depth };
+  return { def: `${seqName(page, n)}(n):=${translate(body, settings).giac}`, depth, body };
 }
+
+/** The engine's name for another term in a sequence's definition. */
+export const seqRef = (page: number) => at(page).ref;
 
 /** What working out a sequence's terms needs of it. */
 export type SeqTerms = { n: number; rhs: string; initValues: number[]; nmin: number };

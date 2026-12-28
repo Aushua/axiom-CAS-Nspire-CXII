@@ -1,6 +1,6 @@
 # Calculator benchmark
 
-282 of 282 commands give the handheld's answer (100%).
+327 of 327 commands give the handheld's answer (100%).
 
 The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are greyed (not built yet).
 
@@ -22,7 +22,7 @@ The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are gr
 
 Each command is typed as a student would and run through the same `evaluate()` the page uses, on the real Giac build. Regenerate with `npm run bench`.
 
-### Algebra (55/55)
+### Algebra (63/63)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -57,6 +57,14 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | left/right of an equation | `right(y=3x+2)` | `3*x+2` | ✓ |
 | ▶ln | `log(x)▶ln` | `ln(x)/(ln(10))` | ✓ |
 | exact | `exact(0.25)` | `1/4` | ✓ |
+| approxRational | `approxRational(π,0.01)` | `22/7` | ✓ |
+| ▶approxFraction (tolerance) | `0.333▶approxFraction(0.01)` | `1/3` | ✓ |
+| ▶logbase | `ln(x)▶logbase(10)` | `log(x)/(log(ℯ))` | ✓ |
+| exp▶list | `exp▶list(solve(x^2-x-2=0,x),x)` | `{-1,2}` | ✓ |
+| system | `solve(system(x+y=3,x-y=1),{x,y})` | `x=2 and y=1` | ✓ |
+| dominantTerm | `dominantTerm(x^3+x,x,∞)` | `x^3` | ✓ |
+| polyEval | `polyEval({1,2,3,4},{2,-7})` | `{26,-262}` | ✓ |
+| root (of a number alone) | `root(8)` | `2*√(2)` | ✓ |
 | domain (every real) | `domain(9x^2+3,x)` | `-∞<x<∞` | ✓ |
 | domain (a root) | `domain(9+√(x),x)` | `0≤x<∞` | ✓ |
 | domain (a point left out) | `domain(1/x,x)` | `x≠0` | ✓ |
@@ -82,10 +90,84 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | product order | `d(a*x^2+b*x,x)` | `2*a*x+b` | ✓ |
 | power of a product | `(2x)^3` | `8*x^3` | ✓ |
 
-### Calculus (34/34)
+### Number (36/36)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
+| nand | `x>1 nand x<5` | `x≤1 or x≥5` | ✓ |
+| nand (whole numbers) | `5 nand 3` | `-2` | ✓ |
+| nor | `x>1 nor y=2` | `x≤1 and y≠2` | ✓ |
+| ⇒ | `x>1⇒y<5` | `x≤1 or y<5` | ✓ |
+| ⇔ | `a⇔b` | `not a and not b or a and b` | ✓ |
+| format | `format(1234.567,"g3")` | `"1,234.567"` | ✓ |
+| getType | `getType(a)` | `"LIST"` | ✓ |
+| shift | `shift({1,2,3},1)` | `{2,3,undef}` | ✓ |
+| inString | `inString("abcabc","b",3)` | `5` | ✓ |
+| factor (integer) | `factor(360)` | `2^3*3^2*5` | ✓ |
+| isPrime | `isPrime(97)` | `true` | ✓ |
+| lcm | `lcm(12,18)` | `36` | ✓ |
+| gcd | `gcd(12,18)` | `6` | ✓ |
+| remain | `remain(17,5)` | `2` | ✓ |
+| mod | `mod(-7,3)` | `2` | ✓ |
+| round | `round(3.14159,2)` | `3.14` | ✓ |
+| iPart | `iPart(-3.7)` | `-3.` | ✓ |
+| fPart | `fPart(3.7)` | `0.7` | ✓ |
+| floor | `floor(-2.5)` | `-3.` | ✓ |
+| ceiling | `ceiling(2.1)` | `3.` | ✓ |
+| sign | `sign(-5)` | `-1` | ✓ |
+| abs | `abs(-7/2)` | `7/2` | ✓ |
+| factorial | `5!` | `120` | ✓ |
+| nCr | `nCr(10,3)` | `120` | ✓ |
+| nPr | `nPr(5,2)` | `20` | ✓ |
+| approx | `approx(√(2))` | `1.41421` | ✓ |
+| approximate with ctrl+enter | `1/3` | `0.333333` | ✓ |
+| ▶Decimal | `1/8▶Decimal` | `0.125` | ✓ |
+| ▶approxFraction | `0.333333333333▶approxFraction()` | `1/3` | ✓ |
+| exact surds | `√(8)` | `2*√(2)` | ✓ |
+| powers of ℯ | `ln(ℯ^3)` | `3` | ✓ |
+| log base | `log(8,2)` | `3` | ✓ |
+| log over log | `ln(8)/ln(2)` | `3` | ✓ |
+| ℯ to a log | `ℯ^(3ln(2))` | `8` | ✓ |
+| Float 6 below 1: six places | `normCdf(80,∞,70,5)` | `0.02275` | ✓ |
+| Float 6 below 10^−6: E form | `binomPdf(20,0.5,0)` | `9.53674E-7` | ✓ |
+
+### Trigonometry (21/21)
+
+| Command | Typed | Answer | |
+|---|---|---|---|
+| csch⁻¹ | `csch⁻¹(0.5)` | `1.44364` | ✓ |
+| coth⁻¹ | `coth⁻¹(2)` | `ln(3)/2` | ✓ |
+| sech (of a log) | `sech(ln(2))` | `4/5` | ✓ |
+| P▶Rx | `P▶Rx(4,π/3)` | `2` | ✓ |
+| P▶Ry | `P▶Ry(4,π/3)` | `2*√(3)` | ✓ |
+| R▶Pr | `R▶Pr(3,4)` | `5` | ✓ |
+| R▶Pθ | `R▶Pθ(-1,1)` | `3*π/4` | ✓ |
+| sin (radians) | `sin(π/6)` | `1/2` | ✓ |
+| cos | `cos(π/4)` | `√(2)/2` | ✓ |
+| tan | `tan(π/3)` | `√(3)` | ✓ |
+| arcsin | `sin⁻¹(1/2)` | `π/6` | ✓ |
+| degrees (°) | `sin(30°)` | `1/2` | ✓ |
+| tExpand | `tExpand(sin(2x))` | `2*sin(x)*cos(x)` | ✓ |
+| tCollect | `tCollect(2*sin(x)*cos(x))` | `sin(2*x)` | ✓ |
+| sinh | `sinh(0)` | `0` | ✓ |
+| sin(π/12), the handheld's form | `sin(π/12)` | `(√(3)-1)*√(2)/4` | ✓ |
+| tan(π/8), the handheld's form | `tan(π/8)` | `(√(8)-2)/2` | ✓ |
+| general solution of cos(x)=0 | `solve(cos(x)=0,x)` | `x=(2*n1-1)*π/2` | ✓ |
+| domain of tan | `domain(tan(x),x)` | `x≠(2*n1-1)*π/2` | ✓ |
+| domain of √(sin(x)) | `domain(√(sin(x)),x)` | `2*n1*π≤x≤2*n1*π+π` | ✓ |
+| solve trig on an interval | `solve(2sin(x)=1,x)\|0≤x≤2π` | `x=π/6 or x=5*π/6` | ✓ |
+
+### Calculus (41/41)
+
+| Command | Typed | Answer | |
+|---|---|---|---|
+| avgRC | `avgRC(x^2,x,h)` | `2*x+h` | ✓ |
+| centralDiff | `centralDiff(sin(x),x=0,0.1)` | `0.998334` | ✓ |
+| nDeriv | `nDeriv(x^2,x)` | `2.*x` | ✓ |
+| sumSeq | `sumSeq(k,k,1,5)` | `15` | ✓ |
+| prodSeq | `prodSeq(k,k,1,5)` | `120` | ✓ |
+| derivative (order −1) | `derivative(x^3,x,-1)` | `x^4/4` | ✓ |
+| rk23 | `rk23(-0.5*y,x,y,{0,2},1,1,0.0001)` | `[[0.,1.,2.][1.,0.606498,0.367823]]` | ✓ |
 | derivative | `d(x^3,x)` | `3*x^2` | ✓ |
 | derivative (function call form) | `derivative(x^3*sin(x),x)` | `x^3*cos(x)+3*x^2*sin(x)` | ✓ |
 | 2nd derivative | `derivative(x^4,x,2)` | `12*x^2` | ✓ |
@@ -121,74 +203,15 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | integral of a root | `∫(√(x),x)` | `2*x^(3/2)/3` | ✓ |
 | fMin at 1/ℯ | `fMin(x*ln(x),x)` | `x=ℯ^(-1)` | ✓ |
 
-### Number (27/27)
+### Lists (25/25)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
-| factor (integer) | `factor(360)` | `2^3*3^2*5` | ✓ |
-| isPrime | `isPrime(97)` | `true` | ✓ |
-| lcm | `lcm(12,18)` | `36` | ✓ |
-| gcd | `gcd(12,18)` | `6` | ✓ |
-| remain | `remain(17,5)` | `2` | ✓ |
-| mod | `mod(-7,3)` | `2` | ✓ |
-| round | `round(3.14159,2)` | `3.14` | ✓ |
-| iPart | `iPart(-3.7)` | `-3.` | ✓ |
-| fPart | `fPart(3.7)` | `0.7` | ✓ |
-| floor | `floor(-2.5)` | `-3.` | ✓ |
-| ceiling | `ceiling(2.1)` | `3.` | ✓ |
-| sign | `sign(-5)` | `-1` | ✓ |
-| abs | `abs(-7/2)` | `7/2` | ✓ |
-| factorial | `5!` | `120` | ✓ |
-| nCr | `nCr(10,3)` | `120` | ✓ |
-| nPr | `nPr(5,2)` | `20` | ✓ |
-| approx | `approx(√(2))` | `1.41421` | ✓ |
-| approximate with ctrl+enter | `1/3` | `0.333333` | ✓ |
-| ▶Decimal | `1/8▶Decimal` | `0.125` | ✓ |
-| ▶approxFraction | `0.333333333333▶approxFraction()` | `1/3` | ✓ |
-| exact surds | `√(8)` | `2*√(2)` | ✓ |
-| powers of ℯ | `ln(ℯ^3)` | `3` | ✓ |
-| log base | `log(8,2)` | `3` | ✓ |
-| log over log | `ln(8)/ln(2)` | `3` | ✓ |
-| ℯ to a log | `ℯ^(3ln(2))` | `8` | ✓ |
-| Float 6 below 1: six places | `normCdf(80,∞,70,5)` | `0.02275` | ✓ |
-| Float 6 below 10^−6: E form | `binomPdf(20,0.5,0)` | `9.53674E-7` | ✓ |
-
-### Trigonometry (14/14)
-
-| Command | Typed | Answer | |
-|---|---|---|---|
-| sin (radians) | `sin(π/6)` | `1/2` | ✓ |
-| cos | `cos(π/4)` | `√(2)/2` | ✓ |
-| tan | `tan(π/3)` | `√(3)` | ✓ |
-| arcsin | `sin⁻¹(1/2)` | `π/6` | ✓ |
-| degrees (°) | `sin(30°)` | `1/2` | ✓ |
-| tExpand | `tExpand(sin(2x))` | `2*sin(x)*cos(x)` | ✓ |
-| tCollect | `tCollect(2*sin(x)*cos(x))` | `sin(2*x)` | ✓ |
-| sinh | `sinh(0)` | `0` | ✓ |
-| sin(π/12), the handheld's form | `sin(π/12)` | `(√(3)-1)*√(2)/4` | ✓ |
-| tan(π/8), the handheld's form | `tan(π/8)` | `(√(8)-2)/2` | ✓ |
-| general solution of cos(x)=0 | `solve(cos(x)=0,x)` | `x=(2*n1-1)*π/2` | ✓ |
-| domain of tan | `domain(tan(x),x)` | `x≠(2*n1-1)*π/2` | ✓ |
-| domain of √(sin(x)) | `domain(√(sin(x)),x)` | `2*n1*π≤x≤2*n1*π+π` | ✓ |
-| solve trig on an interval | `solve(2sin(x)=1,x)\|0≤x≤2π` | `x=π/6 or x=5*π/6` | ✓ |
-
-### Complex (8/8)
-
-| Command | Typed | Answer | |
-|---|---|---|---|
-| arithmetic | `(2+3i)*(1-i)` | `5+i` | ✓ |
-| real | `real(3+4i)` | `3` | ✓ |
-| imag | `imag(3+4i)` | `4` | ✓ |
-| conj | `conj(3+4i)` | `3-4*i` | ✓ |
-| abs (modulus) | `abs(3+4i)` | `5` | ✓ |
-| angle (argument) | `angle(1+i)` | `π/4` | ✓ |
-| ▶Polar | `1+i▶Polar` | `ℯ^(i*π/4)*√(2)` | ✓ |
-| square root of a negative (real mode) | `√(-4)` | `Error: The result isn't a real number` | ✓ |
-
-### Lists (20/20)
-
-| Command | Typed | Answer | |
-|---|---|---|---|
+| seqn | `seqn(u(n-1)/n,{6},6)` | `{6,3,1,1/4,1/20,1/120}` | ✓ |
+| freqTable▶list | `freqTable▶list({1,2,3,4},{1,4,3,1})` | `{1,2,2,2,2,3,3,3,4}` | ✓ |
+| ifFn | `ifFn({1,2,3}<2.5,{4,5,6},{7,8,9})` | `{4,5,9}` | ✓ |
+| interpolate | `interpolate({0,1,2,3},{0,2,3},{1,5,7},{2,2,1})` | `{1,3,5,7}` | ✓ |
+| count | `count({1,"a",x})` | `1` | ✓ |
 | sum | `sum({1,2,3,4})` | `10` | ✓ |
 | product | `product({1,2,3,4})` | `24` | ✓ |
 | mean | `mean({2,4,6,8})` | `5` | ✓ |
@@ -210,10 +233,13 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | list maths | `{1,2,3}*2` | `{2,4,6}` | ✓ |
 | list▶mat | `list▶mat({1,2,3,4},2)` | `[[1,2][3,4]]` | ✓ |
 
-### Matrices & Vectors (24/24)
+### Matrices & Vectors (27/27)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
+| colAugment | `colAugment([[1,2][3,4]],[[5,6]])` | `[[1,2][3,4][5,6]]` | ✓ |
+| constructMat | `constructMat(1/(m+n),m,n,2,3)` | `[[1/2,1/3,1/4][1/3,1/4,1/5]]` | ✓ |
+| element by element | `[1,2] .* [3,4]` | `[3,8]` | ✓ |
 | det | `det([[1,2][3,4]])` | `-2` | ✓ |
 | inverse | `[[1,2][3,4]]^-1` | `[[-2,1][3/2,-1/2]]` | ✓ |
 | transpose | `[[1,2][3,4]]ᵀ` | `[[1,3][2,4]]` | ✓ |
@@ -239,10 +265,14 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | Convert to Cylindrical | `[1,1,1]▶Cylind` | `[√(2)∠π/4,1]` | ✓ |
 | Convert to Spherical | `[1,1,1]▶Sphere` | `[√(3)∠π/4∠cos⁻¹(√(3)/3)]` | ✓ |
 
-### Probability (19/19)
+### Probability (23/23)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
+| invBinomN | `invBinomN(0.01,0.5,5)` | `22` | ✓ |
+| randBin | `randBin(5,1)` | `5` | ✓ |
+| randPoly | `polyDegree(randPoly(x,3),x)` | `3` | ✓ |
+| RandSeed | `RandSeed 5` | `Done` | ✓ |
 | normPdf | `normPdf(0,0,1)` | `0.398942` | ✓ |
 | normCdf | `normCdf(-1,1,0,1)` | `0.682689` | ✓ |
 | invNorm | `invNorm(0.975,0,1)` | `1.95996` | ✓ |
@@ -263,10 +293,12 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | FCdf | `FCdf(0,1.5,2,10)` | `0.730671` | ✓ |
 | invF | `invF(0.95,2,10)` | `4.10282` | ✓ |
 
-### Statistics (22/22)
+### Statistics (24/24)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
+| frequency | `frequency({1,2,3,4,5},{2,4})` | `{2,2,1}` | ✓ |
+| FiveNumSummary | `stat.medianx` | `3.5` | ✓ |
 | One-Variable Statistics | `OneVar {1,2,3,4,5}` | `[["Title","One-Variable Statistics"]["x̄",3.]["Σx",15.]["Σx²",55.]["sx := sₙ₋₁x",1.58114]["σx := σₙx",1.41421]["n",5.]["MinX",1.]["Q₁X",1.5]["MedianX",3.]["Q₃X",4.5]["MaxX",5.]["SSX := Σ(x-x̄)²",10.]]` | ✓ |
 | mean from OneVar | `stat.x̄` | `3.` | ✓ |
 | Linear Regression (mx+b) | `stat.m` | `2.` | ✓ |
@@ -289,6 +321,19 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | One-way ANOVA | `stat.F` | `20.8462` | ✓ |
 | Multiple Linear Regression | `stat.b1` | `2.03333` | ✓ |
 | Correlation Matrix | `corrMat({1,2,3},{3,2,1})` | `[[1.,-1.][-1.,1.]]` | ✓ |
+
+### Complex (8/8)
+
+| Command | Typed | Answer | |
+|---|---|---|---|
+| arithmetic | `(2+3i)*(1-i)` | `5+i` | ✓ |
+| real | `real(3+4i)` | `3` | ✓ |
+| imag | `imag(3+4i)` | `4` | ✓ |
+| conj | `conj(3+4i)` | `3-4*i` | ✓ |
+| abs (modulus) | `abs(3+4i)` | `5` | ✓ |
+| angle (argument) | `angle(1+i)` | `π/4` | ✓ |
+| ▶Polar | `1+i▶Polar` | `ℯ^(i*π/4)*√(2)` | ✓ |
+| square root of a negative (real mode) | `√(-4)` | `Error: The result isn't a real number` | ✓ |
 
 ### Finance (17/17)
 

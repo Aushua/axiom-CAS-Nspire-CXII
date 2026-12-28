@@ -23,7 +23,7 @@ type Tok =
 
 const isLetter = (c: string) => /\p{L}/u.test(c) && c !== "ℯ" && c !== "π" && c !== "∞";
 /** Names written as words, not italic variables. */
-const WORDS = new Set(["and", "or", "xor", "not", "Define", "Func", "EndFunc", "Prgm", "EndPrgm", "Local", "Return", "If", "Then", "Else", "EndIf", "For", "EndFor", "While", "EndWhile"]);
+const WORDS = new Set(["and", "or", "xor", "nand", "nor", "not", "Define", "Func", "EndFunc", "Prgm", "EndPrgm", "Local", "Return", "If", "Then", "Else", "EndIf", "For", "EndFor", "While", "EndWhile"]);
 
 /** The row as words, numbers, operators and laid-out nodes, as the renderer groups them. */
 function scan(row: Row): Tok[] {
@@ -598,7 +598,7 @@ class TexParser {
       if (raw === "d") return one("d", "var");
       if (raw === "e") return withPower(one("ℯ", "var"));
       const word = raw.replace(/\\/g, "");
-      if (/^(and|or|xor|not)$/.test(word)) return one(` ${word} `, "op");
+      if (/^(and|or|xor|nand|nor|not)$/.test(word)) return one(` ${word} `, "op");
       if (/^(if|otherwise|else|when|for)?$/.test(word)) return one("", "none");
       return withPower(one(word, cmd === "operatorname" ? "fnvar" : "var"));
     }

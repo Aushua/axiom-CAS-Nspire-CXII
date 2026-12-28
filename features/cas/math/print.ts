@@ -14,8 +14,12 @@ const PREC: Record<string, number> = {
   "→": 1.5,
   ":=": 1.5,
   "|": 2,
+  "⇔": 2.2,
+  "⇒": 2.4,
+  xor: 2.6,
+  nand: 2.6,
+  nor: 2.6,
   or: 3,
-  xor: 3,
   and: 4,
   "=": 6,
   "≠": 6,
@@ -82,7 +86,9 @@ export function precOf(a: Ast): number {
  */
 export const ampOperandBracketed = (x: Ast) => precOf(x) < 10 && !(x.k === "bin" && x.op === "&");
 
-const SPACED = new Set(["and", "or", "xor"]);
+export const SPACED = new Set(["and", "or", "xor", "nand", "nor"]);
+/** An element-by-element operator as it's written: a number before it is kept off its dot, 3 .+[1,2]. */
+export const dotted = (op: string, left: Ast): string => (left.k === "num" ? ` ${op}` : op);
 
 export function print(a: Ast, opts: PrintOptions = {}): string {
   const p = (x: Ast) => print(x, opts);
@@ -132,12 +138,13 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
         const r = wrap(a.b, rp < 12);
         return `${l}^${r}`;
       }
-      if (a.op.length === 2 && a.op[0] === ".") return `${wrap(a.a, lp < 11)}${a.op}${wrap(a.b, rp < 11)}`;
+      if (a.op.length === 2 && a.op[0] === ".") return `${wrap(a.a, lp < 11)}${dotted(a.op, a.a)}${wrap(a.b, rp < 11)}`;
       if (a.op === "&") return `${wrap(a.a, ampOperandBracketed(a.a))}&${wrap(a.b, ampOperandBracketed(a.b))}`;
       // Left-associative: the right side needs brackets at equal precedence
       // for − and / (a−(b−c), a/(b*c)); relations never chain.
       const rightTight = a.op === "-" || a.op === "/" || prec === 6;
-      const l = wrap(a.a, lp < prec);
+      // (x=1)=5 compares a condition with 5; 1<x<5 is one of its own.
+      const l = wrap(a.a, lp < prec || (lp === 6 && (a.op === "=" || a.op === "≠")));
       // A right side that starts with a minus is bracketed: 8−(−2·π²), never 8--2·π².
       const startsMinus = (x: Ast): boolean => x.k === "neg" || (x.k === "num" && x.v.startsWith("-")) || (x.k === "bin" && x.op !== "^" && startsMinus(x.a));
       // The handheld's linear text also brackets a denominator that is π or a function's

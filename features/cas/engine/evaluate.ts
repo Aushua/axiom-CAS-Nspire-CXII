@@ -12,15 +12,20 @@ import { BUILTINS } from "../math/builtins";
 import { rootIn, rootsIn } from "../graphs/analyze";
 import { angleBaseConversion } from "./eval-convert";
 import { inEveryAngle, inRadians, limitSides } from "./eval-limit";
-import { alternatives, isTruth, simplified } from "./conditions";
+import { alternatives, isTruth, plainJoins, simplified } from "./conditions";
 import { derivativeEntry } from "./eval-derivative";
 import { integralWritten } from "./eval-integral";
 import { spreadOut } from "./mixed";
 import { phased } from "./phase";
 import { partOf, quotientKept } from "./eval-quotient";
-import { conditionEntry, conditionStored, withConditions } from "./eval-conditions";
+import { WHOLE } from "./catalog-functions";
+import { relationMaths } from "./eval-relmath";
+import { typedRefusal } from "./eval-typed";
+import { refuseTruth } from "./truth";
+import { conversionArg, kindOf, rungeKutta, toBase } from "./eval-catalog";
+import { bitwise, complexSolves, conditionEntry, conditionStored, withConditions } from "./eval-conditions";
 import { chainedValues, openPieces } from "./eval-given";
-import { definedPair, parsedSource, sourceNote } from "./eval-source";
+import { callsComplex, definedPair, parsedSource, sourceNote } from "./eval-source";
 import { decodeSource, readDefinition, sourceVar } from "./program";
 import { eigenvalues } from "./eigen";
 import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError } from "./translate";
@@ -30,7 +35,7 @@ import { factorCommand, vectorConversion } from "./eval-matrix";
 import { correlationMatrix, statistics, statResults, statVariables } from "./eval-stats";
 import { copyVar, financeCalls, numericFinance, OMITTED } from "./eval-finance";
 import { domainCommand } from "./eval-domain";
-import { logicEntry, joinRelations, oriented, relationEntry } from "./eval-relation";
+import { joinRelations, oriented, relationEntry } from "./eval-relation";
 import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
 import { inBase, setNumberStyle } from "./number-style";
 import { beaten, divisors, exact, familyPlaces, goesTo, NoExtremum, peeledExtremum, periodicExtremum, places, uses, waves, type Family } from "./eval-extremum";
@@ -136,11 +141,15 @@ export async function evaluate(
      * only change how the entry's answer is shown, are left to the entry.
      */
     nested?: boolean;
+    /** Typed on a Calculator page or stored from the Program Editor just now: refused where the handheld refuses it (eval-typed.ts). */
+    typed?: boolean;
   },
 ): Promise<EvalResult> {
   // Press-to-Test's switched-off commands (restrict.ts), refused before anything runs.
   const off = blockedIn(text);
   if (off) return { ok: false, error: `Error: ${off} is disabled in Press-to-Test` };
+  const refused = opts.typed ? typedRefusal(text, VARIABLE_ARGS) : null;
+  if (refused) return { ok: false, error: refused };
   // Fix n and the exponential format write every decimal the entry shows.
   const was = setNumberStyle({ fix: opts.settings.fix, exp: opts.settings.exp });
   // Whatever goes wrong inside, the entry answers with an error rather than throwing.
@@ -436,8 +445,8 @@ async function eigenvalueList(input: Ast, opts: { settings: Settings; ans?: Ast 
 
 const SOLVE_LIKE = new Set(["solve", "cSolve", "zeros", "cZeros", "nSolve"]);
 /** Functions of one argument a student might type with none (sin()), or name without brackets (sin x). */
-const ONE_ARG = new Set(["sin", "cos", "tan", "sin⁻¹", "cos⁻¹", "tan⁻¹", "csc", "sec", "cot", "sinh", "cosh", "tanh", "ln", "log", "√", "abs", "exp", "floor", "ceiling", "int", "iPart", "fPart", "sign", "conj", "real", "imag", "angle"]);
-const TWO_ARGS = new Set(["nCr", "nPr", "mod", "gcd", "lcm", "root", "remain"]);
+const ONE_ARG = new Set(["sin", "cos", "tan", "sin⁻¹", "cos⁻¹", "tan⁻¹", "csc", "sec", "cot", "sinh", "cosh", "tanh", "ln", "log", "√", "abs", "exp", "floor", "ceiling", "int", "iPart", "fPart", "sign", "conj", "real", "imag", "angle", "root"]);
+const TWO_ARGS = new Set(["nCr", "nPr", "mod", "gcd", "lcm", "remain"]);
 
 /**
  * Inputs the handheld refuses before working anything out: solve(x^2=4)
@@ -465,6 +474,9 @@ function inputError(a: Ast): string | null {
       if (SOLVE_LIKE.has(x.f) && x.args.length < 2) err = "Error: Too few arguments";
       else if ((x.f === "solve" || x.f === "cSolve") && x.args[0] && !relation(x.args[0]) && !["sym", "call"].includes(x.args[0].k))
         err = "Error: Solve needs an equation or inequality first";
+      else if (SOLVE_LIKE.has(x.f) && x.args[1]!.k === "num") err = "Error: Expected a variable name";
+      // d(x^3,x=2) isn't the slope at 2, as nDerivative's is: x=2 is no variable.
+      else if ((x.f === "d" || x.f === "derivative") && x.args[1]?.k === "bin" && x.args[1].op === "=") err = "Error: Expected a variable name";
       else if ((ONE_ARG.has(x.f) && x.args.length < 1) || (TWO_ARGS.has(x.f) && x.args.length < 2)) err = "Error: Too few arguments";
     }
     // A value left out, {1,,2}, or a store in a list.
@@ -661,10 +673,16 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   if (taken) return { ok: false, input, error: taken };
   if (!(input.k === "bin" && input.op === ":")) {
     const run = (t: string) => nested(t, giac, opts);
+    const bits = await bitwise(withAnswer(input, opts.ans), run);
+    if (bits) return { ok: true, input, output: bits, outputText: print(bits) };
     // A condition kept in a variable (x=1 and y=2→w) in its name's place, and one stored.
-    const held = await withConditions(input, giac, new Set(variablesIn(input)), rowFlag);
+    const joins = await complexSolves(plainJoins(input), giac, run);
+    const held = await withConditions(joins, giac, new Set(variablesIn(input)), rowFlag);
     // g(2) of Define g(x)=solve(x^2=4,x): 2 is no variable to solve for.
-    if (held !== input && lacksVariable(held)) return { ok: false, input, error: "Error: Expected a variable name" };
+    if (held !== joins && lacksVariable(held)) return { ok: false, input, error: "Error: Expected a variable name" };
+    refuseTruth(withAnswer(held, opts.ans));
+    const worked = await relationMaths(withAnswer(held, opts.ans), run);
+    if (worked) return { ok: true, input, output: worked, outputText: print(worked) };
     const condition = await conditionStored(withAnswer(held, opts.ans), async (t) => {
       // Every digit the handheld keeps, not only those Giac shows.
       await giac("Digits:=14");
@@ -676,7 +694,7 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
     });
     if (condition) return keepCondition(input, condition, giac, opts);
     const own = async (name: string) => parsedSource(decodeSource(await giac(sourceVar(name))));
-    const text = await textCalls(held, run, (t) => evaluate(t, giac, opts), own);
+    const text = await textCalls(held, run, (t) => evaluate(t, giac, opts), own, (name) => kindOf(name, giac, rowFlag));
     const read = "typed" in text ? text : await answerCells(await namedConditions(text, run), run);
     if ("whole" in read) return { ok: true, input, output: read.whole, outputText: print(read.whole) };
     const now = "typed" in read ? read.typed : print(read);
@@ -690,6 +708,13 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   if (!(input.k === "bin" && input.op === ":")) {
     const shown = await shownCalls(withAnswer(input, opts.ans), giac, opts, nested);
     if (shown) return { ...shown, input };
+  }
+  const base = conversionArg(input, "▶logbase");
+  if (base && input.k === "post") {
+    const r = await nested(print(input.a), giac, opts);
+    if (!r.ok) return r;
+    const output = toBase(r.output, base);
+    return { ok: true, input, output, outputText: print(output) };
   }
   const vector = await vectorConversion(input, giac, opts, nested);
   if (vector) return vector;
@@ -1060,7 +1085,7 @@ export async function workedDefinition(a: Ast, giac: Giac, settings: Settings): 
   // Nor one with an = or ≠ test (when(n=0,…)): Giac decides x_p_=0 as false for a
   // placeholder, so the test has to wait for the argument. The same goes for a body
   // that calls a function with such a test, or a recursive one.
-  const parts = WHOLE_LIST_IN.test(print(a)) || hasEqualityTest(a) || (await callsUnheldTest(a, giac)) ? null : defineParts(a, { ...settings });
+  const parts = WHOLE_LIST_IN.test(print(a)) || WHOLE.test(print(a)) || hasEqualityTest(a) || (await callsUnheldTest(a, giac)) ? null : defineParts(a, { ...settings });
   if (!parts) return null;
   const [lhs, rhs] = definedPair(a)!;
   const work = async (body: string) => {
@@ -1087,8 +1112,6 @@ async function evaluateCore(
   }
   withAns = await listCalls(withAns, giac);
   // x≠2, not x=2, when(x≠2,…): relations Giac would decide too early (eval-relation.ts).
-  const logic = await logicEntry(withAns, (t) => evaluate(t, giac, { settings: opts.settings, approx: opts.approx }));
-  if (logic) return { ...logic, input };
   const rel = await relationEntry(withAns, (t) => evaluate(t, giac, { settings: opts.settings, approx: opts.approx }));
   if (rel) return rel.ok ? { ...rel, input } : rel;
   const median = await piecewiseBoundSolve(withAns, giac, opts.settings);
@@ -1121,7 +1144,7 @@ async function evaluateCore(
   if (safe !== withAns) return evaluateParsed(input, safe, giac, opts);
   const split = await perAnswer(withAns, giac, opts);
   if (split) return split.ok ? { ...split, input } : split;
-  if (withAns.k === "call" && withAns.f === "euler") return eulerMethod(input, withAns, giac, opts.settings);
+  if (withAns.k === "call" && (withAns.f === "euler" || withAns.f === "rk23")) return eulerMethod(input, withAns, giac, opts.settings);
   if (withAns.k === "call" && withAns.f === "nSolve") {
     const n = await nSolveForms(withAns, giac, opts.settings);
     if (n) return { ...n, input };
@@ -1343,7 +1366,7 @@ async function evaluateCore(
       listify: tr.listify,
       decimal: opts.settings.mode === "exact" ? false : tr.decimal,
       spread: hint === "plain" || hint === "bool" || hint === "series" || hint === "solve" || hint === "zeros" || hint === "desolve" || hint === "factors" ? approx || opts.settings.mode === "approx" || spreads(withAns) : undefined,
-      realOnly: opts.settings.complex === "real" && !tr.complex,
+      realOnly: opts.settings.complex === "real" && !tr.complex && !(/\bi\b/.test(raw) && (await callsComplex(withAns, giac))),
       angle: opts.settings.angle,
     });
     // log(10,3)−log(5,3) collects to ln(2)/ln(3), which the handheld writes log(2,3).
@@ -2202,10 +2225,13 @@ const VARIABLE_ARGS: Record<string, number[]> = {
   ...Object.fromEntries(
     ("d derivative nDerivative ∫ integral Σ sumSeq Π seq limit lim nInt arcLen solve cSolve nSolve zeros cZeros fMin fMax " +
       "nfMin nfMax polyRoots cPolyRoots tangentLine normalLine taylor series dominantTerm factor cFactor expand comDenom " +
-      "propFrac completeSquare seqGen")
+      "propFrac completeSquare seqGen avgRC centralDiff")
       .split(" ")
       .map((f) => [f, [1]]),
   ),
+  constructMat: [1, 2],
+  // The variable itself, not what it holds.
+  getType: [0],
   impDif: [1, 2],
   deSolve: [1, 2],
 };
@@ -2277,6 +2303,8 @@ async function storedVariables(a: Ast, giac: Giac): Promise<Ast | string> {
     const held = varArgs(x).filter((v) => stored.has(v));
     if (!held.length) return x;
     const [e, w, ...rest] = x.args;
+    // Both of constructMat's are its own.
+    if (x.f === "constructMat") return { ...x, args: x.args.map((y, i) => (i < 3 ? held.reduce(rename, y) : y)) };
     if (held.length > 1 || !e || !w) {
       refused = true;
       return x;
@@ -2284,9 +2312,10 @@ async function storedVariables(a: Ast, giac: Giac): Promise<Ast | string> {
     const v = held[0]!;
     if (w.k === "sym" && !BOUND_VARIABLE.has(x.f) && x.f !== "nDerivative" && !TWO_VARIABLES.has(x.f) && !((x.f === "∫" || x.f === "integral") && x.args.length >= 4))
       return { k: "bin", op: "|", a: { ...x, args: [rename(e, v), formal(v), ...rest] }, b: { k: "bin", op: "=", a: formal(v), b: sym(v) } };
-    if (x.f === "nDerivative" && w.k === "sym") return { ...x, args: [rename(e, v), { k: "bin", op: "=", a: formal(v), b: sym(v) }, ...rest] };
+    const at = x.f === "nDerivative" || x.f === "avgRC" || x.f === "centralDiff";
+    if (at && w.k === "sym") return { ...x, args: [rename(e, v), { k: "bin", op: "=", a: formal(v), b: sym(v) }, ...rest] };
     // nDerivative(x²,x=2) and the bound commands: there the variable is only a name.
-    const bound = BOUND_VARIABLE.has(x.f) || ((x.f === "∫" || x.f === "integral") && x.args.length >= 4) || x.f === "nDerivative";
+    const bound = BOUND_VARIABLE.has(x.f) || ((x.f === "∫" || x.f === "integral") && x.args.length >= 4) || at;
     if (bound) return { ...x, args: [rename(e, v), rename(w, v), ...rest] };
     refused = true;
     return x;
@@ -3772,6 +3801,7 @@ const REAL_COMMANDS = new Set(["solve", "zeros", "polyRoots", "nSolve", "fMin", 
  * expressions, dependent variables and starting values. The answer is a
  * matrix: the Var values on the first row, each dependent variable's on the
  * rows below, at every VarStep (each worked in eulerStep smaller steps).
+ * rk23 takes the same, with its tolerance last (rungeKutta).
  */
 async function eulerMethod(input: Ast, call: Extract<Ast, { k: "call" }>, giac: Giac, settings: Settings): Promise<EvalResult> {
   const fail = (error: string): EvalResult => ({ ok: false, input, error });
@@ -3785,30 +3815,44 @@ async function eulerMethod(input: Ast, call: Extract<Ast, { k: "call" }>, giac: 
   const starts = startA.k === "list" ? startA.items : [startA];
   const ys0 = await Promise.all(starts.map(num));
   const h = await num(stepA);
-  const sub = subA ? await num(subA) : 1;
-  if (![x0, x1, h, sub, ...ys0].every(Number.isFinite) || ys0.length !== deps.length || !(h > 0) || !(sub >= 1)) return fail("Error: Argument error");
+  const rk = call.f === "rk23";
+  const sub = subA && !rk ? await num(subA) : 1;
+  const tolerance = subA && rk ? await num(subA) : 0.001;
+  if (![x0, x1, h, sub, tolerance, ...ys0].every(Number.isFinite) || ys0.length !== deps.length || !(rk ? h * (x1 - x0) > 0 : h > 0) || !(sub >= 1)) return fail("Error: Argument error");
   const steps = Math.round((x1 - x0) / h);
   if (steps < 0 || steps > 5000) return fail("Error: Argument error");
   const X = RENAME_IN[varA.name] ?? varA.name;
   const Ys = deps.map((d) => (d.k === "sym" ? (RENAME_IN[d.name] ?? d.name) : ""));
   const F = `[${exprs.map((e) => translate(e, settings).giac).join(",")}]`;
+  const slopesAt = async (x: number, ys: number[]) => {
+    // Called with them, not put in their place: x may have a value of its own.
+    const raw = (await giac(`((${[X, ...Ys].join(",")})->evalf(${F}))(${[x, ...ys].join(",")})`)).trim();
+    const slopes = raw.replace(/^\[|\]$/g, "").split(",").map(Number);
+    return slopes.length === ys.length && slopes.every(Number.isFinite) ? slopes : null;
+  };
+  const cell = (v: number): Ast => (Number.isFinite(v) ? shownDecimal(v, settings.digits) : sym("undef"));
+  const table = (xs: number[], rows: number[][]): EvalResult => {
+    const output: Ast = { k: "mat", rows: [xs.map(cell), ...rows.map((r) => r.map(cell))] };
+    return { ok: true, input, output, outputText: print(output) };
+  };
+  if (rk) {
+    const r = await rungeKutta(slopesAt, [x0, x1], ys0, h, tolerance);
+    return table(r.xs, r.rows);
+  }
   const xs = [x0];
   const rows = ys0.map((y) => [y]);
   let [x, ys] = [x0, ys0];
   for (let k = 0; k < steps; k++) {
     for (let j = 0; j < sub; j++) {
-      const raw = (await giac(`evalf(subst(${F},[${X}=${x},${Ys.map((n, i) => `${n}=${ys[i]}`).join(",")}]))`)).trim();
-      const slopes = raw.replace(/^\[|\]$/g, "").split(",").map(Number);
-      if (slopes.length !== ys.length || slopes.some((v) => !Number.isFinite(v))) return fail("Error: Domain error");
+      const slopes = await slopesAt(x, ys);
+      if (!slopes) return fail("Error: Domain error");
       ys = ys.map((y, i) => y + (h / sub) * slopes[i]!);
       x += h / sub;
     }
     xs.push(x0 + (k + 1) * h);
     ys.forEach((y, i) => rows[i]!.push(y));
   }
-  const cell = (v: number): Ast => shownDecimal(v, settings.digits);
-  const output: Ast = { k: "mat", rows: [xs.map(cell), ...rows.map((r) => r.map(cell))] };
-  return { ok: true, input, output, outputText: print(output) };
+  return table(xs, rows);
 }
 
 async function polishRoots(a: Ast, raw: string, giac: Giac, settings: Settings): Promise<string> {

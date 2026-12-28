@@ -8,7 +8,7 @@ import { bin, mapAst, parse, sym, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import type { GraphsPage } from "../state/document";
 import { deName, fnName, parNames, relName } from "./model";
-import { seqDefinition } from "./sequence";
+import { seqCalls, seqDefinition, seqRef, type SeqTerms } from "./sequence";
 import { psurfaceNames, surfaceName } from "./graph3d";
 
 /** The settings a curve is defined in: its ° and ∠ follow the angle unit it's worked out in, the graph's or its table's (engine/translate.ts). */
@@ -43,6 +43,29 @@ export async function curveDefinition(def: string, texts: string | Ast, giac: Gi
   } catch {
     return def;
   }
+}
+
+/**
+ * A sequence's definition (seqDefinition), with a derivative, an integral or a
+ * limit in it worked out in every angle unit, as a curve's is. The terms it
+ * uses keep a name the engine doesn't know meanwhile (with n only a name they
+ * have no value), which comes back in lower case from some of the working.
+ */
+export async function sequenceDefinition(page: number, n: number, rhs: string, giac: Giac, settings: Settings): Promise<{ def: string; depth: number }> {
+  const { def, depth, body } = seqDefinition(page, n, rhs, curveSettings(settings));
+  const [ref, held] = [seqRef(page), `${seqRef(page)}H_`];
+  const named = mapAst(body, (a) => (a.k === "call" && a.f === ref ? { ...a, f: held } : a));
+  return { def: (await curveDefinition(def, named, giac, settings)).replace(new RegExp(`${held}\\(`, "gi"), `${ref}(`), depth };
+}
+
+/** The page's sequences for the rest of the problem (seqCalls), those in n alone worked out in the same way. */
+export async function sequenceCalls(page: number, seqs: SeqTerms[], giac: Giac, settings: Settings): Promise<string[]> {
+  const out: string[] = [];
+  for (const d of seqCalls(page, seqs, settings)) {
+    const s = seqs.find((q) => d.startsWith(`u${q.n}(n):=`));
+    out.push(s ? await curveDefinition(d, s.rhs, giac, settings) : d);
+  }
+  return out;
 }
 
 /**
@@ -130,14 +153,14 @@ export async function pageDefinitions(page: GraphsPage, docSettings: Settings, g
   }
   for (const s of page.sequences ?? []) {
     try {
-      out.push(seqDefinition(page.id, s.n, s.rhs, settings).def);
+      out.push((await sequenceDefinition(page.id, s.n, s.rhs, giac, docSettings)).def);
     } catch {
       // As above.
     }
   }
   for (const d of page.des ?? []) {
     try {
-      out.push(deDefinition(page.id, d.n, d.y, d.rhs, settings));
+      await add(deDefinition(page.id, d.n, d.y, d.rhs, settings), deBody(d.y, d.rhs));
     } catch {
       // As above.
     }
@@ -150,8 +173,10 @@ export function polarXY(r: string): [string, string] {
   return [`(${r})*cos(θ)`, `(${r})*sin(θ)`];
 }
 
+/** d1's right side with y1 as y. */
+export const deBody = (y: number, rhs: string): Ast => mapAst(parse(rhs), (a) => (a.k === "sym" && a.name === `y${y}` ? sym("y") : a));
+
 /** d1: y1′ = x·y1 becomes the slope function g…d1_(x,y) = x·y. */
 export function deDefinition(page: number, n: number, y: number, rhs: string, settings: Settings): string {
-  const body = mapAst(parse(rhs), (a) => (a.k === "sym" && a.name === `y${y}` ? sym("y") : a));
-  return `${deName(page, n)}(x,y):=${translate(body, settings).giac}`;
+  return `${deName(page, n)}(x,y):=${translate(deBody(y, rhs), settings).giac}`;
 }

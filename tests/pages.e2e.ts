@@ -172,6 +172,16 @@ describe("pages", () => {
     await expect(dialog).toContainText("2*π");
   });
 
+  test("takes f1(x)=true*x and says it isn't drawn", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    await calculator.pressSequentially("true*x");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("f1(x)=true*x isn't drawn: true and false have no value");
+  });
+
   test("draws a sequence defined from another one", async ({ app, screen, browser }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
