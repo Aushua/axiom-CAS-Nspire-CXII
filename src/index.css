@@ -11,6 +11,8 @@
 @custom-variant sideways (@media (orientation: landscape) and (max-height: 499.98px) and (max-width: 1023.98px));
 
 @theme {
+  /* The page's quiet text, lighter than Tailwind's own so it's 4.5:1 on every dark surface it sits on. */
+  --color-neutral-500: #929292;
   --color-bg: #121212;
   --color-surface: #1c1c1c;
   --color-surfaceDeep: #e9e0cb;
@@ -460,9 +462,20 @@ body {
   --glass-thin-bg: rgb(21 21 21 / 0.45);
 }
 /*
+  Secondary text is as faint as text here gets: faded further (beUI's text-muted-foreground/60) it falls under
+  4.5:1 on the dark panels and the cream alike, so it's drawn at its full colour. In the utilities' own layer, so
+  a hover's colour still wins.
+*/
+@layer utilities {
+  :is([class^="text-muted-foreground/"], [class*=" text-muted-foreground/"]),
+  [class*="placeholder:text-muted-foreground/"]::placeholder {
+    color: var(--muted-foreground);
+  }
+}
+/*
   A panel in a light theme (addons/kit/panel.tsx, tone "light"; Paper's cream). The tints that say right,
-  wrong, a hint or a link are picked to glow on the dark panels, so here each becomes its own deep shade, and
-  faded secondary text is drawn at its full colour: all of it at least 4.5:1 on the cream.
+  wrong, a hint or a link are picked to glow on the dark panels, so here each becomes its own deep shade: all of
+  it at least 4.5:1 on the cream.
 */
 [data-tone="light"] {
   --color-amber-100: var(--color-amber-800); --color-amber-200: var(--color-amber-800); --color-amber-300: var(--color-amber-800); --color-amber-400: var(--color-amber-800); --color-amber-500: var(--color-amber-800); --color-amber-600: var(--color-amber-800);
@@ -474,7 +487,6 @@ body {
   --color-sky-100: var(--color-sky-800); --color-sky-200: var(--color-sky-800); --color-sky-300: var(--color-sky-800); --color-sky-400: var(--color-sky-800); --color-sky-500: var(--color-sky-800); --color-sky-600: var(--color-sky-800);
   --color-teal-100: var(--color-teal-800); --color-teal-200: var(--color-teal-800); --color-teal-300: var(--color-teal-800); --color-teal-400: var(--color-teal-800); --color-teal-500: var(--color-teal-800); --color-teal-600: var(--color-teal-800);
 }
-[data-tone="light"] :is([class^="text-muted-foreground/"], [class*=" text-muted-foreground/"]),
 [data-tone="light"] ::placeholder {
   color: var(--muted-foreground);
 }
