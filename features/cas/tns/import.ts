@@ -37,7 +37,7 @@ import { seqDefinition } from "../graphs/sequence";
 import type { Look3D } from "../graphs/view3d";
 import { translate } from "../engine/translate";
 import { readTiColour } from "./lists-colour";
-import { digitsValue, settingsFields, settingsFrom } from "../state/doc-settings";
+import { settingsFields, settingsFrom } from "../state/doc-settings";
 
 /** TI's block text (lines joined by a carriage return and ":") as lines the editor and engine read. */
 const blockLines = (v: string) => v.replace(/\r\n?/g, "\n").replace(/\n:/g, "\n");
@@ -740,11 +740,11 @@ export function ggSettings(documentXml: string | undefined): GgSettings {
   return { digits: read("digits"), graphAngle: read("graphAngle"), geoAngle: read("geoAngle") };
 }
 
-/** The same as a page of the document has them, where they aren't what a page has anyway. Display Digits Auto is the document's own digits. */
-export function pageGgSettings(documentXml: string | undefined, settings: Settings): GeoSettings {
+/** The same as a page of the document has them, where they aren't what a page has anyway. */
+export function pageGgSettings(documentXml: string | undefined): GeoSettings {
   const gg = ggSettings(documentXml);
   return Object.fromEntries(
-    (Object.keys(GG_TAGS) as (keyof GgSettings)[]).flatMap((k) => (gg[k] === GG_NEW[k] ? [] : [[k, k === "digits" && gg[k] === 0 ? digitsValue(settings) : GG_NAMES[k][gg[k]]!]])),
+    (Object.keys(GG_TAGS) as (keyof GgSettings)[]).flatMap((k) => (gg[k] === GG_NEW[k] ? [] : [[k, GG_NAMES[k][gg[k]]!]])),
   );
 }
 
@@ -863,7 +863,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
   if (!pages.length) pages.push(newPage("calculator"));
   // A typed number shows in the document's mode (1/2 as 0.5 in Approximate), as the handheld shows it.
   for (const p of pages) if (p.kind === "lists") p.cols = shownInMode(p.cols, settings, p.colModes);
-  const pageSettings = pageGgSettings(contents.xml.get("Document.xml"), settings);
+  const pageSettings = pageGgSettings(contents.xml.get("Document.xml"));
   if (Object.keys(pageSettings).length) for (const p of pages) if (p.kind === "graphs" || p.kind === "geometry") p.gsettings = { ...p.gsettings, ...pageSettings };
   // The entries no page reads (pictures, compiled Python modules), kept for export.
   // A program's .py is the page's text, unless the editor's text was never stored (its .pyt): then the

@@ -63,13 +63,15 @@ export type Giac = (cmd: string) => Promise<string>;
  */
 const EPSILON = "epsilon:=1e-12";
 
+/** Giac's angle unit: 1 radians, 0 degrees, 2 gradians. */
+export const angleCommand = (angle: Settings["angle"]) => `angle_radian:=${angle === "rad" ? 1 : angle === "deg" ? 0 : 2}`;
+
 /** Giac commands that put it in the state the handheld's defaults imply. */
 export function setupCommands(s: Settings): string[] {
   return [
     "xcas_mode(0)",
     "all_trig_solutions:=1",
-    // Giac's angle unit: 1 radians, 0 degrees, 2 gradians.
-    `angle_radian:=${s.angle === "rad" ? 1 : s.angle === "deg" ? 0 : 2}`,
+    angleCommand(s.angle),
     `complex_mode:=${s.complex === "real" ? 0 : 1}`,
     EPSILON,
   ];

@@ -387,6 +387,9 @@ export function GeometryApp({
     return { x: view.x + (e.clientX - r.left - size.w / 2) / k, y: view.y + (size.h / 2 - (e.clientY - r.top)) / ky };
   };
   const frame = analyticFrame(page);
+  /** What's on the page rather than in an opened file's analytic window: the part of it under the window is drawn grey, as on the handheld (checked on a real CX II CAS). */
+  const inWindow = useMemo(() => windowUnits(page.objects), [page.objects]);
+  const under = (id: string) => (frame && !inWindow.has(id) ? `url(#under${page.id})` : undefined);
   const step = gridStep(view.w);
   const snap = (p: Pt): Pt => (page.grid ? { x: Number((Math.round(p.x / step) * step).toFixed(4)), y: Number((Math.round(p.y / step) * step).toFixed(4)) } : p);
   const fs = Math.max(10, size.w * 0.032);
@@ -394,8 +397,10 @@ export function GeometryApp({
   const arcR = fs * 1.8;
 
   /** Where a measurement's text goes, in pixels: an angle's just outside its arc. */
-  const labelAt = (s: Extract<Shape, { t: "value" }>) => {
-    if (!s.arc) return { x: X(s.at.x), y: Y(s.at.y) };
+  const labelAt = (id: string, s: Extract<Shape, { t: "value" }>) => {
+    // An angle's too stays where it was dragged, or where a file has it.
+    const o = byId.get(id);
+    if (!s.arc || (o?.kind === "measure" && o.at)) return { x: X(s.at.x), y: Y(s.at.y) };
     const mid = s.arc.from + s.arc.sweep / 2;
     const r = arcR + fs * 0.9;
     return { x: X(s.arc.c.x) + r * Math.cos(mid), y: Y(s.arc.c.y) - r * Math.sin(mid) + fs * 0.35 };
@@ -414,7 +419,7 @@ export function GeometryApp({
 
   /** The object under the pointer: points first, then lines and circles, then the inside of a polygon. */
   const hitAt = (at: Pt, except?: string): string | null => {
-    const px = (s: Shape): number => {
+    const px = (id: string, s: Shape): number => {
       if (s.t === "pt") return apart(s.p, at) - 3;
       if (s.t === "circle") {
         // How far off its edge, in radii, over how fast that changes in the pointer's direction: the same as the distance
@@ -444,14 +449,14 @@ export function GeometryApp({
         return best;
       }
       // A measurement's text, so it can be selected, stored or deleted.
-      const l = labelAt(s);
+      const l = labelAt(id, s);
       return Math.hypot(l.x - X(at.x), l.y - fs * 0.4 - Y(at.y)) - fs;
     };
     let best: string | null = null;
     let bestD = NEAR;
     for (const [id, s] of shapes) {
       if (id === except) continue;
-      const d = px(s) - (s.t === "pt" ? 4 : 0);
+      const d = px(id, s) - (s.t === "pt" ? 4 : 0);
       if (d < bestD) [best, bestD] = [id, d];
     }
     return best;
@@ -609,7 +614,7 @@ export function GeometryApp({
         return [{ h, at: { x: X(c.x), y: Y(c.y) }, el: <polygon points={s.pts.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")} {...halo} /> }];
       }
       case "value": {
-        const l = labelAt(s);
+        const l = labelAt(h.target.kind === "object" ? h.target.id : "", s);
         return [{ h, at: { x: l.x, y: l.y - fs * 0.8 }, el: <circle cx={l.x} cy={l.y - fs * 0.8} r={fs * 1.3} {...halo} strokeWidth={4} /> }];
       }
       case "curve": {
@@ -745,7 +750,8 @@ export function GeometryApp({
             else if (hit && !page.pinned?.includes(hit) && (o?.kind === "calc" || o?.kind === "measure")) {
               // A result or a measurement moves where it's dragged; one still beside what it measures starts from where it's drawn.
               const s = shapes.get(hit);
-              const from = o.at ?? (s?.t === "value" ? s.at : raw);
+              const l = s?.t === "value" ? labelAt(hit, s) : undefined;
+              const from = o.at ?? (l ? { x: view.x + (l.x - size.w / 2) / k, y: view.y + (size.h / 2 - l.y) / ky } : raw);
               drag.current = { value: hit, from: raw, at: from };
             } else if (!hit) drag.current = { pan: { x: e.clientX, y: e.clientY }, from: view };
             if (drag.current) capture();
@@ -843,6 +849,12 @@ export function GeometryApp({
             </g>
           )}
           {frame && !overlay && <WindowFrame frame={frame} page={page} X={X} Y={Y} k={k} fs={fs} />}
+          {frame && (
+            <mask id={`under${page.id}`} maskUnits="userSpaceOnUse" x={0} y={0} width={size.w} height={size.h}>
+              <rect width={size.w} height={size.h} fill="#fff" />
+              <rect x={X(frame.xmin)} y={Y(frame.ymax)} width={(frame.xmax - frame.xmin) * k} height={(frame.ymax - frame.ymin) * k} fill="#808080" />
+            </mask>
+          )}
           {page.analytic && !frame && !overlay && (
             // The analytic window: a frame from −6 to 6 across and −4 to 4 up (cm, so coordinates read the same
             // as everywhere on the plane), its axes numbered at each whole unit inside it.
@@ -907,6 +919,7 @@ export function GeometryApp({
             s.t === "poly" ? (
               <polygon
                 key={id}
+                mask={under(id)}
                 points={s.pts.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")}
                 // Unfilled until the student gives it a fill, as on the handheld; transparent, not none, so a click inside still picks it.
                 fill={fillOf(id, "transparent")}
@@ -917,9 +930,9 @@ export function GeometryApp({
                 strokeLinejoin="round"
               />
             ) : s.t === "circle" ? (
-              <ellipse key={id} cx={X(s.c.x)} cy={Y(s.c.y)} rx={s.r * k} ry={(s.ry ?? s.r) * ky} fill={conds.get(id)?.fill ?? attrsOf.get(id)?.fill ?? "none"} fillOpacity={0.55} stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} />
+              <ellipse key={id} mask={under(id)} cx={X(s.c.x)} cy={Y(s.c.y)} rx={s.r * k} ry={(s.ry ?? s.r) * ky} fill={conds.get(id)?.fill ?? attrsOf.get(id)?.fill ?? "none"} fillOpacity={0.55} stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} />
             ) : s.t === "curve" ? (
-              <g key={id} fill="none" stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} strokeLinejoin="round">
+              <g key={id} mask={under(id)} fill="none" stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} strokeLinejoin="round">
                 {s.pieces.map((piece, i) => (
                   <polyline key={i} points={piece.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")} />
                 ))}
@@ -928,7 +941,7 @@ export function GeometryApp({
           )}
           {[...shapes].map(([id, s]) =>
             s.t === "line" ? (
-              <g key={id}>
+              <g key={id} mask={under(id)}>
                 <line {...lineEnds(s)} stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} strokeLinecap="round" />
                 {s.arrow && (() => {
                   // A vector's arrowhead at its end.
@@ -942,10 +955,10 @@ export function GeometryApp({
           )}
           {[...shapes].map(([id, s]) => {
             if (s.t !== "value") return null;
-            const l = labelAt(s);
+            const l = labelAt(id, s);
             const colour = ink(id); // Black, as the handheld writes its measurements.
             return (
-              <g key={id}>
+              <g key={id} mask={under(id)}>
                 {s.arc && <path d={arc(s)} fill="none" stroke={colour} strokeWidth={1.2} />}
                 {/* A stored measurement is bold, as on the handheld. */}
                 <text x={l.x} y={l.y - fs * 0.4} fontSize={fs} fontWeight={stored.has(id) ? 700 : undefined} textAnchor="middle" fill={colour} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
@@ -960,7 +973,7 @@ export function GeometryApp({
             const name = nameSpot(s.p, all, aspect);
             const placed = byId.get(id)?.label !== undefined ? byId.get(id)?.labelAt : undefined;
             return (
-              <g key={id}>
+              <g key={id} mask={under(id)}>
                 <circle cx={X(s.p.x)} cy={Y(s.p.y)} r={marked.has(id) ? 5 : 3.5 * weightFactor(attrsOf.get(id)?.weight)} fill={marked.has(id) || free ? ink(id) : "#fff"} stroke={ink(id)} strokeWidth={1.3} />
                 {nameOf(id) !== undefined && !(mode?.kind === "label" && mode.id === id) && (
                   // A label a file placed is drawn about its middle, beside the point as the handheld drew it.
@@ -979,7 +992,7 @@ export function GeometryApp({
             if (s.t === "pt" || s.t === "value" || label === undefined || (mode?.kind === "label" && mode.id === id)) return null;
             const at = labelSpot(s, aspect);
             return (
-              <text key={`label${id}`} x={X(at.x)} y={Y(at.y)} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
+              <text key={`label${id}`} mask={under(id)} x={X(at.x)} y={Y(at.y)} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                 {label}
               </text>
             );

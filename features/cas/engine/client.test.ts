@@ -50,6 +50,22 @@ describe("CasEngine", () => {
     expect(e.status).toBe("ready");
   });
 
+  it("runs a page's commands in its own angle, and the rest in the document's, whatever comes between", async () => {
+    const e = new CasEngine(DEFAULT_SETTINGS);
+    await e.giac("1");
+    expect(e.giacIn("deg")).toBe(e.giacIn("deg"));
+    expect(await Promise.all([e.giacIn("deg")("f(90)"), e.giac("sin(1)"), e.giacIn("rad")("f(1)"), e.giacIn("grad")("f(100)")])).toEqual(["f(90)", "sin(1)", "f(1)", "f(100)"]);
+    // Which angle each ran in: 1 radians, 0 degrees, 2 gradians.
+    let angle = "";
+    const ran = FakeWorker.all.at(-1)!.received.flatMap((c) => {
+      const set = /^angle_radian:=(\d)$/.exec(c);
+      if (set) angle = set[1]!;
+      return /\(/.test(c) && !set ? [`${c} ${angle}`] : [];
+    });
+    expect(ran.slice(-4).sort()).toEqual(["f(1) 1", "f(100) 2", "f(90) 0", "sin(1) 1"]);
+    expect(angle).toBe("1");
+  });
+
   it("drops a definition that fails on replay, rather than restarting forever", async () => {
     const e = new CasEngine(DEFAULT_SETTINGS);
     await e.giac("1");

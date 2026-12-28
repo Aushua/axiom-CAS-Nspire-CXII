@@ -247,7 +247,7 @@ describe("Graphs & Geometry Settings", () => {
     const problem = xml.get("Problem1.xml")!;
     expect(problem).toContain("<gg:tge>90°</gg:tge>");
     expect(problem).toContain("<gg:num>1.5707963267949</gg:num>");
-    expect(pageGgSettings(xml.get("Document.xml"), DEFAULT_SETTINGS)).toEqual(own);
+    expect(pageGgSettings(xml.get("Document.xml"))).toEqual(own);
   });
 
   it("are the ones most pages have, and the others are named", () => {
@@ -261,11 +261,11 @@ describe("Graphs & Geometry Settings", () => {
     expect(exportTns(doc([geometry({ graphAngle: "Degree" }), graphs()]), DEFAULT_SETTINGS).unwritten).toEqual({});
   });
 
-  it("stay the opened file's while its pages keep them, Display Digits Auto as the document's own", () => {
+  it("stay the opened file's while its pages keep them, Display Digits Auto too", () => {
     const original = '<?xml version="1.0" encoding="UTF-8" ?><doc ver="1.0"><settings><ddig>4</ddig><gg_ddig>0</gg_ddig><gg_graphang>3</gg_graphang><gg_geomang>0</gg_geomang></settings><rights></rights><nps>1</nps></doc>';
     const settings = readSettings(original);
-    const own = pageGgSettings(original, settings);
-    expect(own).toEqual({ digits: "Float 3", graphAngle: "Gradian", geoAngle: "Auto" });
+    const own = pageGgSettings(original);
+    expect(own).toEqual({ digits: "Auto", graphAngle: "Gradian", geoAngle: "Auto" });
     const xml = (pages: Page[]) => written(doc(pages, { tnsDocument: original }), settings).get("Document.xml");
     expect(xml([geometry(own), graphs(own)])).toContain("<gg_ddig>0</gg_ddig><gg_graphang>3</gg_graphang><gg_geomang>0</gg_geomang>");
     expect(xml([geometry({ ...own, digits: "Float 6" })])).toContain("<gg_ddig>7</gg_ddig>");

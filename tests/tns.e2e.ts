@@ -247,6 +247,31 @@ describe("tns files", () => {
     await expect(screen.getByText("1.05 rad")).toBeVisible();
   });
 
+  test("a Graphs page set to degrees traces sin(x) to a zero at 180 in a radian document, and its table stays in radians", async ({ app, screen }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const doc: CasDocument = {
+      title: "degrees",
+      active: 0,
+      pages: [{ ...graphs, editing: null, gsettings: { graphAngle: "Degree" }, window: { ...graphs.window, xmin: -360, xmax: 360, ymin: -3, ymax: 3 }, functions: [{ n: 1, text: "sin(x)", row: [] }] }],
+    };
+    await openTns(app, screen, "degrees", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");
+    await menu.tap();
+    await screen.getByRole("menuitem", /Trace$/).tap();
+    await screen.getByRole("menuitem", /Graph Trace$/).tap();
+    const said = screen.getByRole("status");
+    await expect(said).toHaveText(/^f1, x 0,/);
+
+    for (let i = 0; i < 26; i++) await calculator.press("ArrowRight");
+
+    await expect(said).toHaveText("f1, x 180, zero");
+    await calculator.press("Escape");
+    await calculator.press("Control+t");
+    await expect(screen.getByText("0.841471")).toBeVisible();
+  });
+
   test("a Graphs page whose functions come as the file's variables draws them on opening, one undefined for x≤0 too", async ({ app, screen }) => {
     await openTns(app, screen, "twoproblems", twoProblemsTns());
 

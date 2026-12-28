@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests for running the assistant's tools.
 import { describe, expect, it } from "vitest";
+import { DEFAULT_SETTINGS } from "../../engine/evaluate";
 import { newPage, type Page } from "../../state/document";
 import { describeScreen, pageContent, runTool, type AgentHost, type AgentSnapshot } from "./tools";
 
@@ -30,8 +31,8 @@ describe("pageContent", () => {
     { id: "m1", kind: "measure", what: "length", of: ["s1"] },
     { id: "m2", kind: "measure", what: "angle", of: ["P", "O", "Q"] },
   ] as const;
-  const shown = (page: Page, key: "construction" | "objects", angle?: "rad" | "deg" | "grad") => {
-    const c = pageContent({ title: "t", pages: [page], active: 0 }, 0, {}, angle);
+  const shown = (page: Page, key: "construction" | "objects", angle?: "rad" | "deg" | "grad", fix?: number) => {
+    const c = pageContent({ title: "t", pages: [page], active: 0 }, 0, {}, { ...DEFAULT_SETTINGS, ...(angle ? { angle } : {}), ...(fix !== undefined ? { fix } : {}) });
     return [...(c[key] as { shown?: string }[]).flatMap((o) => o.shown ?? []), c.constructionUnits ?? c.units];
   };
 
@@ -48,6 +49,11 @@ describe("pageContent", () => {
     expect(shown(graph, "construction", "rad")).toEqual(["5.00 u", "100.00 grad", "lengths in u, angles in gradians"]);
     const said = describeScreen({ view: "doc", doc: { title: "t", pages: [graph], active: 0 }, settings: { angle: "rad" }, geoValues: {}, highlights: [], variables: [], files: [] } as unknown as AgentSnapshot);
     expect(said).toMatch(/Drawn on the graph: .*"id":"s1","kind":"segment".*"shown":"5.00 u".*"shown":"100.00 grad"/);
+  });
+
+  it("takes Display Digits Auto as the document's", () => {
+    const geo = { ...newPage("geometry"), gsettings: { digits: "Auto" }, objects: [...corner] } as unknown as Page;
+    expect(shown(geo, "objects", "rad", 1).slice(0, 2)).toEqual(["5.0 cm", "90.0°"]);
   });
 
   it("gives a Geometry page's in cm and its own Geometry Angle", () => {

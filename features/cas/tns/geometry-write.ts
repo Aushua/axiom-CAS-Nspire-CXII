@@ -36,7 +36,7 @@
  * What the handheld has no object for (a point on a locus's image that isn't a locus there) is written as
  * it stands, without the link, and counted by `geometryUnwritten`.
  */
-import { conicOfFive, dependents, driverRange, inOwnUnits, mapping, pointAt, refsOf, resolve, SAMPLES, type GeoAttrs, type GeoObj, type Pt, type Shape } from "../geometry/model";
+import { conicOfFive, coordsFrom, dependents, driverRange, inOwnUnits, mapping, pointAt, refsOf, resolve, SAMPLES, type GeoAttrs, type GeoObj, type Pt, type Shape } from "../geometry/model";
 import { freeNames, type AngleUnit } from "../geometry/numeric";
 import type { GraphWindow } from "../graphs/model";
 import type { GeometryPage } from "../state/document";
@@ -520,9 +520,7 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
   const coordinates = (o: Extract<GeoObj, { kind: "coords" }>) => {
     const [s, of, sort] = [shapes.get(o.id), shapes.get(o.of), sortOf(o.of)];
     const words = s?.t === "value" ? s.text.replace(/−/g, "-") : "";
-    // Halfway between a line's two points; one built another way (a perpendicular) only has its first the same there.
-    const t = of?.t === "circle" ? Math.PI / 4 : ["segment", "line", "ray", "vector"].includes(p.objects.find((x) => x.id === o.of)?.kind ?? "") ? 0.5 : 0;
-    const from = of?.t === "pt" ? of.p : of?.t === "line" ? { x: of.p.x + t * (of.q.x - of.p.x), y: of.p.y + t * (of.q.y - of.p.y) } : of?.t === "circle" ? { x: of.c.x + of.r * Math.SQRT1_2, y: of.c.y + of.r * Math.SQRT1_2 } : NOWHERE;
+    const { p: from, t } = coordsFrom(p.objects, o.of, shapes) ?? { p: NOWHERE, t: 0 };
     // Axiom keeps the middle of the words' baseline.
     const corner = s?.t === "value" ? { x: s.at.x - textW(words) / 2 / unit.x, y: s.at.y + (0.74 * TEXT_H) / unit.y } : from;
     const off = `<gg:dx>${ggNum((corner.x - from.x) * unit.x)}</gg:dx><gg:dy>${ggNum((corner.y - from.y) * unit.y)}</gg:dy>`;
@@ -574,6 +572,13 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
     }
   };
 
+  /** A circle's centre: its own point, or for one without (an image) a hidden one the handheld keeps there. */
+  const centreOf = (circle: GeoObj): number => {
+    if (circle.kind === "circle" || circle.kind === "compass") return ti(circle.centre);
+    const s = shapes.get(circle.id);
+    return objs.add("point", "center_c", [ti(circle.id)], [...pointFields(null, s?.t === "circle" ? s.c : NOWHERE, false).slice(0, -1), ["stat", 64]]);
+  };
+
   /**
    * Measurement transfer. The handheld lays the number off along a ray or a vector from where it starts
    * (meastr_r, meastr_v), or round a circle anticlockwise from a point on it (meastr_c), and nothing
@@ -592,8 +597,7 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
       if (on) return lay("meastr_c", [ti(o.onto), ti(o.from)]);
       // From a point off the circle: from where the line from the centre through it meets the circle, as a tangent's is found.
       const c = s?.t === "circle" ? s : undefined;
-      const centre = onto.kind === "circle" || onto.kind === "compass" ? ti(onto.centre) : objs.add("point", "center_c", [ti(o.onto)], [...pointFields(null, c?.c ?? NOWHERE, false).slice(0, -1), ["stat", 64]]);
-      const l = objs.add("line", "line_pp", [centre, ti(o.from)], lineFields(null, 1, false));
+      const l = objs.add("line", "line_pp", [centreOf(onto), ti(o.from)], lineFields(null, 1, false));
       const seq = objs.add("sequence", "pts_lc", [l, ti(o.onto)], [["lbl", ""], ["stat", 16]]);
       const f = ptAt(o.from);
       const d = c && f ? Math.hypot(f.x - c.c.x, f.y - c.c.y) : 0;
@@ -678,30 +682,19 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
         break;
       case "tangent": {
         const at = p.objects.find((x) => x.id === o.at);
-        let touch: number | undefined = at?.kind === "pointon" && at.on === o.to ? ti(o.at) : undefined;
         const circle = p.objects.find((x) => x.id === o.to);
-        const centre = circle?.kind === "circle" || circle?.kind === "compass" ? circle.centre : undefined;
-        if (touch === undefined && centre) {
+        if (at?.kind === "pointon" && at.on === o.to) record(o, objs.add("line", "tgline_p", [ti(o.at)], lineFields(o, 1)), "line");
+        else if (circle) {
           // At a point not on the circle: the tangent where the line from the centre through it
           // meets the circle (on its side, the second meeting point along it), drawn as the
           // perpendicular to that line there, so it follows the point. The handheld's own
           // tangent only takes a point on the circle (checked on a real CX II CAS). Hidden helpers.
-          const l = objs.add("line", "line_pp", [ti(centre), ti(o.at)], lineFields(null, 1, false));
+          const l = objs.add("line", "line_pp", [centreOf(circle), ti(o.at)], lineFields(null, 1, false));
           const seq = objs.add("sequence", "pts_lc", [l, ti(o.to)], [["lbl", ""], ["stat", 16]]);
           const sh = shapes.get(o.id);
           const foot = objs.add("point", ["obj_seq", "<gg:i>1</gg:i>"], [seq], pointFields(null, sh?.t === "line" ? sh.p : { x: 0, y: 0 }, false));
           record(o, objs.add("line", "perpline_lp", [l, foot], lineFields(o, 1)), "line");
-          break;
         }
-        if (touch === undefined) {
-          // A circle with no centre point of its own (an image): a hidden point on it where the tangent touches.
-          const c = shapes.get(o.to);
-          const sh = shapes.get(o.id);
-          if (c?.t !== "circle" || sh?.t !== "line") break;
-          const th = Math.atan2(sh.p.y - c.c.y, sh.p.x - c.c.x);
-          touch = objs.add("point", ["pton_c", `<gg:t>${ggNum(th)}</gg:t><gg:rstv>0</gg:rstv><gg:aani>0</gg:aani><gg:aanb>0</gg:aanb><gg:sg>0</gg:sg>`], [ti(o.to)], pointFields(null, sh.p, false));
-        }
-        record(o, objs.add("line", "tgline_p", [touch], lineFields(o, 1)), "line");
         break;
       }
       case "circle":

@@ -150,6 +150,32 @@ describe("geometryCard", () => {
     expect(g.objects.filter((o) => o.kind === "circle" || o.kind === "compass" || o.kind === "arc" || o.kind === "regpoly" || o.kind === "rectangle").map((o) => o.kind)).toEqual(["circle", "circle", "compass", "arc", "regpoly", "rectangle"]);
   });
 
+  it("keeps coordinates and equations where they were moved to, beside what they're of, and leaves the rest to Axiom", () => {
+    const coords = (labelAt?: { x: number; y: number }): GeoObj[] => [
+      A, B, { id: "l", kind: "line", a: "A", b: "B" }, { id: "c", kind: "circle", centre: "A", r: 2 },
+      ...["A", "l", "c"].map((of): GeoObj => ({ id: `e${of}`, kind: "coords", of, ...(labelAt ? { labelAt } : {}) })),
+    ];
+    const places = (objects: GeoObj[]) => read(geo(objects, { axes: true })).objects.flatMap((o) => (o.kind === "coords" ? [o.labelAt] : []));
+    expect(places(coords())).toEqual([undefined, undefined, undefined]);
+    expect(places(coords({ x: 3, y: -2.5 }))).toEqual(Array(3).fill({ x: expect.closeTo(3), y: expect.closeTo(-2.5) }));
+    // Moved with the point it's of.
+    const at = (x: number) => resolve(coords({ x: 3, y: -2.5 }).map((o) => (o.id === "A" ? { ...o, x } : o)) as GeoObj[]).get("eA") as Extract<Shape, { t: "value" }>;
+    expect(at(5).at.x - at(1).at.x).toBeCloseTo(4);
+  });
+
+  it("keeps a tangent to an image of a circle on the point it's from, not where that was", () => {
+    const objects: GeoObj[] = [A, B, C, { id: "c1", kind: "circle", centre: "A", through: "B" }, { id: "i", kind: "transform", op: "dilation", of: "c1", by: ["C"], amount: 0.5 }, { id: "P", kind: "point", x: 9, y: 7 }, { id: "l1", kind: "tangent", to: "i", at: "P" }];
+    const card = geometryCard(geo(objects));
+    // The image's centre, which the handheld finds for itself, and no fixed point on the circle (pton_c).
+    expect(card).toContain("<gg:center_c>");
+    expect(card).not.toContain("<gg:pton_c>");
+    const g = read(geo(objects));
+    expect(drawn(g.objects)).toEqual(drawn(objects));
+    const tangent = g.objects.find((o) => o.kind === "tangent");
+    expect(tangent && refsOf(tangent)).toEqual([g.objects.find((o) => o.kind === "transform")!.id, g.objects.find((o) => o.label === "P" || (o.kind === "point" && o.x === 9))!.id]);
+    expect(g.objects).toHaveLength(objects.length);
+  });
+
   it("writes a compass from two points with a hidden segment between them", () => {
     const objects: GeoObj[] = [A, B, C, { id: "c1", kind: "compass", centre: "C", r: ["A", "B"] }];
     const page = geo(objects);

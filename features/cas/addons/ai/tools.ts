@@ -6,7 +6,8 @@
  * an agent does is on screen, in the document, and undoable as usual.
  */
 import type { EngineStatus } from "../../engine/client";
-import type { Settings } from "../../engine/evaluate";
+import { DEFAULT_SETTINGS, type Settings } from "../../engine/evaluate";
+import { digitsOf } from "../../state/doc-settings";
 import type { Key } from "../../keys";
 import { rowToLinear } from "../../math/tree";
 import type { Menu, MenuAction, MenuItem } from "../../menus/types";
@@ -187,8 +188,9 @@ const num = (v: number) => Number(v.toFixed(4));
 
 const ANGLE_WORDS = { rad: "radians", deg: "degrees", grad: "gradians" };
 
-/** angle: the document's, which a graph's figure is measured in unless its Graphing Angle says otherwise. */
-export function pageContent(doc: CasDocument, i: number, values: Record<string, number> = {}, angle: Settings["angle"] = "rad"): Record<string, unknown> {
+/** settings: the document's, which a figure's angles and digits are in where its page's own are Auto. */
+export function pageContent(doc: CasDocument, i: number, values: Record<string, number> = {}, settings: Settings = DEFAULT_SETTINGS): Record<string, unknown> {
+  const { angle } = settings;
   const p = doc.pages[i]!;
   const base = { page: pageLabel(doc, i), index: i, app: KIND_NAMES[p.kind] };
   switch (p.kind) {
@@ -224,7 +226,7 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         ...(p.geo?.objects.length
           ? {
               constructionUnits: `lengths in ${graphMeasures(p, angle).unit}, angles in ${ANGLE_WORDS[graphMeasures(p, angle).angle]}`,
-              construction: describeGeometry(p.geo.objects, graphEnvOf(p, values, angle)),
+              construction: describeGeometry(p.geo.objects, graphEnvOf(p, values, settings)),
             }
           : {}),
         ...(p.geo?.sel ? { selectedObject: p.geo.sel } : {}),
@@ -262,7 +264,7 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         ...base,
         units: `lengths in cm, angles in ${ANGLE_WORDS[geoAngleOf(p, angle)]}; the page shows x from ${num((p.view?.x ?? 0) - (p.view?.w ?? 20) / 2)} to ${num((p.view?.x ?? 0) + (p.view?.w ?? 20) / 2)}, centred on y = ${num(p.view?.y ?? 0)}`,
         ...(p.unit ? { analyticWindow: `${p.analytic ? "shown" : "hidden, with what's in it"}; an object with inAnalyticWindow is in its units, not cm (${num(p.unit.x)} units to a cm across, ${num(p.unit.y)} up)` } : {}),
-        objects: describeGeometry(p.objects, geoEnvOf(p, values, angle)),
+        objects: describeGeometry(p.objects, geoEnvOf(p, values, settings)),
         ...(p.texts?.length ? { texts: p.texts } : {}),
         ...(p.tool ? { tool: p.tool } : {}),
         ...(p.mode ? { mode: p.mode.kind } : {}),
@@ -277,10 +279,10 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
 }
 
 /** What a Geometry page's values are worked out with: the problem's variables, its own sliders over them, and its settings. */
-const geoEnvOf = (p: GeometryPage, values: Record<string, number>, angle?: Settings["angle"]) => ({ vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, digits: p.gsettings?.digits, angle: geoAngleOf(p, angle), graphAngle: graphAngleOf(p, angle) });
+const geoEnvOf = (p: GeometryPage, values: Record<string, number>, settings: Settings) => ({ vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, digits: digitsOf(p, settings), angle: geoAngleOf(p, settings.angle), graphAngle: graphAngleOf(p, settings.angle) });
 
 /** The same for what's drawn on a graph. */
-const graphEnvOf = (p: GraphsPage, values: Record<string, number>, angle: Settings["angle"]) => ({ vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, digits: p.gsettings?.digits, ...graphMeasures(p, angle) });
+const graphEnvOf = (p: GraphsPage, values: Record<string, number>, settings: Settings) => ({ vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, digits: digitsOf(p, settings), ...graphMeasures(p, settings.angle) });
 
 export function stateOf(s: AgentSnapshot) {
   const d = s.doc;
@@ -348,7 +350,7 @@ export function describeScreen(s: AgentSnapshot): string {
           out.push(`Marked: ${p.marks.map((m) => (m.kind === "area" ? `area ${said(m.value)} under f${m.fn} on [${said(m.a)}, ${said(m.b)}]` : m.kind === "line" ? `${m.title} ${said(m.a)}x+${said(m.b)}y=${said(m.c)}` : m.kind === "value" ? `${m.title} ${said(m.value)}` : `${m.title ?? "point"} (${said(m.x)}, ${said(m.y)})`)).join("; ")}.`);
         if (p.sliders?.length) out.push(`Sliders: ${p.sliders.map((x) => `${x.name} = ${x.value}`).join(", ")}.`);
         if (p.geo?.objects.length && p.view !== "3d" && !p.table) {
-          const objs = describeGeometry(p.geo.objects, graphEnvOf(p, s.geoValues, s.settings.angle));
+          const objs = describeGeometry(p.geo.objects, graphEnvOf(p, s.geoValues, s.settings));
           out.push(`Drawn on the graph: ${objs.slice(0, 20).map((o) => JSON.stringify(o)).join("; ")}${objs.length > 20 ? "; …" : ""}`);
         }
         break;
@@ -366,7 +368,7 @@ export function describeScreen(s: AgentSnapshot): string {
       case "geometry": {
         const v = p.view ?? { x: 0, y: 0, w: 20 };
         out.push(`Showing x from ${said(v.x - v.w / 2)} to ${said(v.x + v.w / 2)} cm.${p.axes ? " Axes on." : ""}`);
-        const objs = describeGeometry(p.objects, geoEnvOf(p, s.geoValues, s.settings.angle));
+        const objs = describeGeometry(p.objects, geoEnvOf(p, s.geoValues, s.settings));
         out.push(objs.length ? `Objects: ${objs.slice(0, 20).map((o) => JSON.stringify(o)).join("; ")}${objs.length > 20 ? "; …" : ""}` : "The page is empty.");
         if (p.texts?.length) out.push(`Texts: ${p.texts.map((t) => `"${t.text}" at (${said(t.x)}, ${said(t.y)})`).join("; ")}`);
         if (p.sliders?.length) out.push(`Sliders: ${p.sliders.map((x) => `${x.name} = ${x.value}`).join(", ")}.`);
@@ -578,10 +580,10 @@ export const TOOLS: AgentTool[] = [
     run: async (a, h) => {
       const s = h.snapshot();
       if (s.view !== "doc") throw new Error(`No document is on screen (view: ${s.view}).`);
-      if (a.all) return s.doc.pages.map((_, i) => pageContent(s.doc, i, s.geoValues, s.settings.angle));
+      if (a.all) return s.doc.pages.map((_, i) => pageContent(s.doc, i, s.geoValues, s.settings));
       const i = typeof a.index === "number" ? a.index : s.doc.active;
       if (!s.doc.pages[i]) throw new Error(`No page ${i}; the document has ${s.doc.pages.length}.`);
-      return pageContent(s.doc, i, s.geoValues, s.settings.angle);
+      return pageContent(s.doc, i, s.geoValues, s.settings);
     },
   },
   {
@@ -827,7 +829,7 @@ export const TOOLS: AgentTool[] = [
       await settle(h);
       const p = active(h);
       const s = h.snapshot();
-      return p?.kind === "lists" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) : "Done.";
+      return p?.kind === "lists" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings) : "Done.";
     },
   },
   {
@@ -865,7 +867,7 @@ export const TOOLS: AgentTool[] = [
       if (a.diagnostics !== undefined) h.wizardDone(`ds:settings:${p.digits ?? "Auto"}:${a.diagnostics ? "Yes" : "No"}`);
       await settle(h);
       const s = h.snapshot();
-      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle);
+      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings);
     },
   },
   {
@@ -934,7 +936,7 @@ export const TOOLS: AgentTool[] = [
       if (err) throw new Error(err);
       await settle(h);
       const s = h.snapshot();
-      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle);
+      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings);
     },
   },
   {
@@ -996,7 +998,7 @@ export const TOOLS: AgentTool[] = [
       }));
       await settle(h);
       const s = h.snapshot();
-      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle);
+      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings);
     },
   },
   {
@@ -1190,7 +1192,7 @@ export const TOOLS: AgentTool[] = [
       if (err) throw new Error(err);
       await settle(h);
       const s = h.snapshot();
-      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle);
+      return pageContent(s.doc, s.doc.active, s.geoValues, s.settings);
     },
   },
   {
@@ -1203,7 +1205,7 @@ export const TOOLS: AgentTool[] = [
       if (err) throw new Error(err);
       await settle(h);
       const s = h.snapshot();
-      return { ...(s.dialog ? { dialog: s.dialog } : {}), page: pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) };
+      return { ...(s.dialog ? { dialog: s.dialog } : {}), page: pageContent(s.doc, s.doc.active, s.geoValues, s.settings) };
     },
   },
   {
@@ -1265,7 +1267,7 @@ export const TOOLS: AgentTool[] = [
       h.pick(item.action);
       await settle(h);
       const s = h.snapshot();
-      return { chose: item.label, ...(s.dialog ? { dialog: s.dialog } : {}), page: s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) : stateOf(s) };
+      return { chose: item.label, ...(s.dialog ? { dialog: s.dialog } : {}), page: s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings) : stateOf(s) };
     },
   },
   {
@@ -1302,7 +1304,7 @@ export const TOOLS: AgentTool[] = [
       } else h.key({ k: "enter" });
       await settle(h);
       const s = h.snapshot();
-      return { ...(s.dialog ? { dialog: s.dialog } : {}), page: s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) : stateOf(s) };
+      return { ...(s.dialog ? { dialog: s.dialog } : {}), page: s.view === "doc" ? pageContent(s.doc, s.doc.active, s.geoValues, s.settings) : stateOf(s) };
     },
   },
   {
@@ -1314,7 +1316,7 @@ export const TOOLS: AgentTool[] = [
     run: async (a, h) => {
       await typeKeys(h, String(a.keys));
       const s = h.snapshot();
-      return { ...(s.dialog ? { dialog: s.dialog } : {}), ...(s.view === "doc" ? { page: pageContent(s.doc, s.doc.active, s.geoValues, s.settings.angle) } : { state: stateOf(s) }) };
+      return { ...(s.dialog ? { dialog: s.dialog } : {}), ...(s.view === "doc" ? { page: pageContent(s.doc, s.doc.active, s.geoValues, s.settings) } : { state: stateOf(s) }) };
     },
   },
 ];

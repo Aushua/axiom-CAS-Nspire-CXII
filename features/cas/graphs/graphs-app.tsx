@@ -84,6 +84,7 @@ const CUSTOM_LAST = 99;
 export function GraphsApp({
   page,
   giac,
+  tableGiac,
   ready,
   onSamples,
   onPoints,
@@ -120,7 +121,9 @@ export function GraphsApp({
   /** The table's cursor cell as its line shows it, for Copy. */
   onTableLine?: (text: string) => void;
   page: GraphsPage;
+  /** The engine in the page's Graphing Angle, and for its split-screen table in the document's (checked on a real CX II CAS). */
   giac: Giac | null;
+  tableGiac: Giac | null;
   ready: boolean;
   onSamples: (s: Samples[]) => void;
   /** The parametric and polar curves' and scatter plots' points, which Zoom – Fit fits as well. */
@@ -143,7 +146,7 @@ export function GraphsApp({
   onTextMove?: (i: number, x: number, y: number) => void;
   /** A graph dragged by hand (a line, a parabola, a sine or cosine wave): function n's new text. */
   onShape?: (n: number, text: string) => void;
-  /** The document measures angles in degrees: waves can't be dragged then. */
+  /** The page's Graphing Angle isn't radians: waves can't be dragged then. */
   degrees?: boolean;
   /** Zoom – Box: the pointer moved the crosshair (set: false) or clicked a corner (set: true). */
   onBox?: (x: number, y: number, set: boolean) => void;
@@ -1308,7 +1311,7 @@ export function GraphsApp({
           </div>
         )}
       </div>
-      {page.table && <GraphTable page={page} giac={giac} ready={ready} fns={tableFns} onLine={onTableLine} />}
+      {page.table && <GraphTable page={page} giac={tableGiac} ready={ready} fns={tableFns} onLine={onTableLine} />}
     </div>
   );
 }

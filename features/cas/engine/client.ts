@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
-import { setupCommands, type Settings } from "./evaluate";
+import { angleCommand, setupCommands, type Giac, type Settings } from "./evaluate";
 import { userName } from "./translate";
 
 /**
@@ -170,6 +170,25 @@ export class CasEngine {
     this.setStatus("busy");
     return this.raw(cmd);
   };
+
+  private inAngle: { [angle in Settings["angle"]]?: Giac } = {};
+  /**
+   * giac, for a page with an angle of its own: a graph is in its Graphing Angle, whatever functions its curves use,
+   * and the rest of the document in the document's. The angle is set and put back in the same breath as the
+   * command, so nothing else runs in between. The same function each time it's asked for an angle.
+   */
+  giacIn(angle: Settings["angle"]): Giac {
+    return (this.inAngle[angle] ??= async (cmd) => {
+      await this.whenReady();
+      this.setStatus("busy");
+      const own = this.settings.angle;
+      if (angle === own) return this.raw(cmd);
+      void this.raw(angleCommand(angle));
+      const out = this.raw(cmd);
+      void this.raw(angleCommand(own));
+      return out;
+    });
+  }
 
   /** Remember a definition so a restart can replay it. */
   remember(cmd: string) {

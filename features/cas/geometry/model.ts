@@ -23,7 +23,7 @@ export type GeoCond = { show?: string; line?: string; fill?: string };
  * menu's Label gave it (points are unnamed on screen until labelled, as on
  * the handheld), and its conditions.
  */
-/** labelAt: where a point's label sits as a file placed it, its middle from the point (cm); unset, it's beside the point, above. */
+/** labelAt: where a point's label sits as a file placed it, its middle from the point (cm), or where coordinates or an equation do, from coordsFrom; unset, it's beside the point, above. */
 export type GeoCommon = { hidden?: boolean; attrs?: GeoAttrs; label?: string; labelAt?: Pt; cond?: GeoCond };
 
 export type GeoObj = GeoCommon & (
@@ -348,9 +348,13 @@ function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, S
         // Detached (the context menu's Detach), it stays where it was left.
         if (s?.t === "value" && o.at) s = { ...s, at: o.at, arc: s.arc };
         break;
-      case "coords":
-        s = coordsOf(out.get(o.of), env.digits, env.window?.get(o.id) ?? { x: 1, y: 1 / (env.aspect ?? 1) });
+      case "coords": {
+        const k = env.window?.get(o.id) ?? { x: 1, y: 1 / (env.aspect ?? 1) };
+        s = coordsOf(out.get(o.of), env.digits, k);
+        const from = o.labelAt && coordsFrom(objs, o.of, out);
+        if (s?.t === "value" && o.labelAt && from) s = { ...s, at: { x: from.p.x + o.labelAt.x * k.x, y: from.p.y + o.labelAt.y * k.y } };
         break;
+      }
       case "calc": {
         // Each variable's value read off the page (a measurement, another result) or from the problem.
         const vals: Record<string, number> = { ...env.vars };
@@ -383,6 +387,20 @@ function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, S
 const signed = (v: number) => (v < 0 ? `−${round(-v)}` : `+${round(v)}`);
 /** (x−h)² with h's sign folded in; x² when h is 0. */
 const shifted = (v: string, h: number) => (Math.abs(h) < 0.005 ? `${v}²` : `(${v}${signed(-h)})²`);
+
+/**
+ * What an object's coordinates or equation hang from, as on the handheld: the point; halfway between a line's two points
+ * (one built another way, a perpendicular, only has its first the same there); a circle's edge, up and to the right.
+ * t: how far along the line or round the circle that is.
+ */
+export function coordsFrom(objs: GeoObj[], id: string, shapes: Map<string, Shape>): { p: Pt; t: number } | undefined {
+  const s = shapes.get(id);
+  if (s?.t === "pt") return { p: s.p, t: 0 };
+  if (s?.t === "circle") return { p: { x: s.c.x + s.r * Math.SQRT1_2, y: s.c.y + (s.ry ?? s.r) * Math.SQRT1_2 }, t: Math.PI / 4 };
+  if (s?.t !== "line") return undefined;
+  const t = ["segment", "line", "ray", "vector"].includes(objs.find((o) => o.id === id)?.kind ?? "") ? 0.5 : 0;
+  return { p: { x: s.p.x + t * (s.q.x - s.p.x), y: s.p.y + t * (s.q.y - s.p.y) }, t };
+}
 
 /** Coordinates and Equations: the text, just beside the object it describes (k: how much of each axis's units is as long as one across a page or a graph). */
 function coordsOf(s: Shape | undefined, digits: string | undefined, k: Pt): Shape | undefined {

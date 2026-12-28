@@ -34,7 +34,7 @@ import { graphsCard, graphsSym, graphsUnwritten, otherSystems, sequenceSym, tiEx
 import { geometryCard, geometryRegion, geometrySym, geometryUnwritten, isAngle } from "./geometry-write";
 import { dataGrapherCard, type DataLists } from "./datagrapher";
 import { parseValues } from "../data/plot";
-import { digitsValue, settingsFields } from "../state/doc-settings";
+import { settingsFields } from "../state/doc-settings";
 import { columnList, degreeIn, GG_NAMES, GG_NEW, GG_TAGS, ggSettings, SETTING_TAGS, textHash, TI_WIDTH_CQW, type GgSettings } from "./import";
 import { DEFAULT_WIDTH } from "../lists/sheet";
 import { readTiColour, tiColourXml } from "./lists-colour";
@@ -105,8 +105,7 @@ function pagesSettings(doc: CasDocument, settings: Settings): { gg: GgSettings; 
     const of = (p: (typeof pages)[number]) => {
       const name = p.gsettings?.[k]?.replace(/^Float(\d)/, "Float $1");
       const at = name === undefined ? -1 : (GG_NAMES[k] as readonly string[]).indexOf(name);
-      // Auto digits were read as the document's own.
-      return at < 0 || (k === "digits" && theirs[k] === 0 && name === digitsValue(settings)) ? theirs[k] : at;
+      return at < 0 ? theirs[k] : at;
     };
     const shows = (p: (typeof pages)[number]) => {
       if (p.kind === "graphs") return k !== "geoAngle";

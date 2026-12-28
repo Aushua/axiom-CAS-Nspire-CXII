@@ -15,7 +15,7 @@
  * Objects built in ways Axiom has no match for are counted in `lost`, so
  * the student is told; labels, tick numbers and other decoration are not.
  */
-import { meet, paramAt, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
+import { coordsFrom, meet, paramAt, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { autoScale, windowInput, type GraphWindow, type Mark } from "../graphs/model";
 import { DE_DEFAULTS, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
@@ -171,6 +171,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   /** Numbers (typed values, measurements) by TI id, for a circle's radius. */
   const numbers = new Map<string, number>();
   const coordsDone = new Set<string>();
+  /** The text showing an object's coordinates or equation, by the Axiom id of those. */
+  const wordsOf = new Map<string, RawObj>();
   let lost = 0;
   const lose = (o: RawObj) => {
     lost++;
@@ -484,6 +486,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
           // Two numbers per point (x and y): one Coordinates object.
           coordsDone.add(p[0]);
           add({ id: id("coords"), kind: "coords", of: p[0] }, ti, o);
+          const text = textOf.get(ti);
+          if (text) wordsOf.set(ids.get(ti)!, text);
         }
         break;
       }
@@ -568,9 +572,11 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
           const h = num(o.fields.h);
           const pos = top && app === "geometry" && Number.isFinite(h) ? { x: top.x, y: top.y - 0.74 * h } : top;
           if (pos && t) texts.push({ ...pos, text: t });
-        } else if ((ctor === "equa_l" || ctor === "equa_c") && p[0])
+        } else if ((ctor === "equa_l" || ctor === "equa_c") && p[0]) {
           // Coordinates and Equations on a line or a circle: its equation, a text with the line or circle its parent.
           add({ id: id("coords"), kind: "coords", of: p[0] }, ti, o);
+          wordsOf.set(ids.get(ti)!, o);
+        }
         break;
       case "geoellipse":
       case "geohyperbola":
@@ -787,6 +793,15 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
       const [w, h] = [num(lo.fields.w), num(lo.fields.h)];
       const mid = tl && Number.isFinite(w) && Number.isFinite(h) ? { x: tl.x + w / 2, y: tl.y - h / 2 } : tl;
       if (k >= 0 && moved && mid && sh?.t === "pt" && objects[k]!.label) objects[k] = { ...objects[k]!, labelAt: { x: mid.x - sh.p.x, y: mid.y - sh.p.y } };
+    }
+    // Coordinates and equations too, unless they're where Axiom puts them itself (geometry-write.ts's coordinates).
+    for (const [id, text] of wordsOf) {
+      const k = objects.findIndex((ob) => ob.id === id);
+      const [o, s, tl, h] = [objects[k], shapesNow.get(id), at(text), num(text.fields.h)];
+      const from = o?.kind === "coords" && coordsFrom(objects, o.of, shapesNow);
+      if (!o || !from || s?.t !== "value" || !tl || !Number.isFinite(h)) continue;
+      const q = { x: tl.x + textWidth(s.text) / 2, y: tl.y - 0.74 * h };
+      if (Math.hypot(q.x - s.at.x, q.y - s.at.y) > 0.01) objects[k] = { ...o, labelAt: { x: q.x - from.p.x, y: q.y - from.p.y } };
     }
   }
 
