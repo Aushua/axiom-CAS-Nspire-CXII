@@ -76,7 +76,7 @@ import { columnMenu, tableContextMenu } from "./table/table-menu";
 import { deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
-import { graph3dDone, graph3dView, graph3dWizard, turn3d } from "./graphs/view3d";
+import { graph3dDone, graph3dView, graph3dWizard, hasCondition, turn3d } from "./graphs/view3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { seqDefinition, seqFaulty } from "./graphs/sequence";
 import { autoScale, fitLastX, fitWindow, fnName, isPar, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
@@ -1662,10 +1662,11 @@ export function CasApp() {
         const { n, text } = effect.surface;
         let def: string;
         try {
+          if (hasCondition(text, definedFunctions(e.saved))) throw new Error("no conditions in 3D");
           def = `${surfaceName(p.id, n)}(x,y):=${translate(parse(text), settings).giac}`;
         } catch {
           setError("Error: Syntax");
-          setGraphs((g) => openSurface(g, n));
+          setGraphs((g) => ({ ...openSurface(g, n), edit: setRow(rowOf(text)) }));
           return;
         }
         if (/error/i.test(await e.giac(def))) return setError("Error: Invalid expression");
@@ -1694,6 +1695,8 @@ export function CasApp() {
         let defs: string[];
         const nums: number[] = [];
         try {
+          const own = definedFunctions(e.saved);
+          if (texts.some((t) => hasCondition(t, own))) throw new Error("no conditions in 3D");
           defs = psurfaceNames(p.id, n).map((name, i) => `${name}(t,u):=${translate(parse(texts[i]!), settings).giac}`);
           for (const r of range) nums.push(Number((await e.giac(`evalf(${translate(parse(r), settings).giac})`)).trim()));
         } catch {
@@ -1807,8 +1810,18 @@ export function CasApp() {
         offerSliders([texts[0]!], ["x", `y${y}`], p);
         setGraphs((g) => {
           const rest = (g.des ?? []).filter((d) => d.n !== n);
-          const colour = (g.des ?? []).find((d) => d.n === n)?.colour;
-          const de = { n, y, rhs: texts[0]!, row: rowOf(texts[0]!), ...(x0 !== undefined ? { x0, y0 } : {}), ...(colour ? { colour } : {}) };
+          // Its colour, and what a .tns gave it that isn't shown, stay with it.
+          const { colour, starts, look } = (g.des ?? []).find((d) => d.n === n) ?? {};
+          const de = {
+            n,
+            y,
+            rhs: texts[0]!,
+            row: rowOf(texts[0]!),
+            ...(x0 !== undefined ? { x0, y0 } : {}),
+            ...(colour ? { colour } : {}),
+            ...(starts ? { starts } : {}),
+            ...(look ? { look } : {}),
+          };
           return { ...g, des: [...rest, de].sort((a, b) => a.n - b.n) };
         });
       } else {
@@ -2431,6 +2444,8 @@ export function CasApp() {
         await openSaved(saved, path);
         await refreshFiles();
         if (imported.skipped) toast(`${imported.skipped} program${imported.skipped === 1 ? "" : "s"} or function${imported.skipped === 1 ? "" : "s"} in this document can't run here yet.`);
+        if (imported.unshown)
+          toast(`${imported.unshown} part${imported.unshown === 1 ? "" : "s"} of the differential equations here can't be shown yet: further initial conditions, a direction field, axes other than x and y, or an equation that uses another's y. A .tns downloaded from here still has ${imported.unshown === 1 ? "it" : "them"}.`);
         if (imported.lostObjects)
           toast(`${imported.lostObjects} Graphs & Geometry object${imported.lostObjects === 1 ? " was" : "s were"} built in a way Axiom can't follow yet, so ${imported.lostObjects === 1 ? "it's" : "they're"} left out. Downloading the .tns keeps ${imported.lostObjects === 1 ? "it" : "them"} until the page is edited.`);
       } catch (err) {
@@ -5281,6 +5296,8 @@ export function CasApp() {
         setGraphs((g) => ({
           ...g,
           deSettings: {
+            // What a .tns set that the dialog doesn't have. (A direction field is None here: choosing Slope takes its place.)
+            ...g.deSettings,
             method: method === "Runge-Kutta" ? "Runge-Kutta" : "Euler",
             iterations: Math.round(it!),
             field: field === "None" ? "None" : "Slope",
@@ -7942,6 +7959,7 @@ export function CasApp() {
                 <Graph3D
                   page={page}
                   giac={engine.current?.giac ?? null}
+                  functions={definedFunctions(engine.current?.saved ?? [])}
                   ready={engineReady}
                   onTurn={(across, up) => setGraphs((g) => turn3d(g, across, up))}
                   {...sliderProps(setSlider, page.sliders)}

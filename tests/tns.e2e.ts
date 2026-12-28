@@ -7,7 +7,7 @@ import { openCalculator } from "./helpers";
 import { exportTns } from "../features/cas/tns/export";
 import { decodeTns } from "../features/cas/tns/decode";
 import { DEFAULT_SETTINGS } from "../features/cas/engine/evaluate";
-import { newPage, type CasDocument } from "../features/cas/state/document";
+import { DE_DEFAULTS, newPage, type CasDocument } from "../features/cas/state/document";
 import { parse } from "../features/cas/math/ast";
 import { astToRow } from "../features/cas/math/tree";
 
@@ -337,5 +337,58 @@ describe("tns files", () => {
     await openTns(app, screen, "colours", tns);
 
     await expect.poll(() => browser.evaluate(fillsOf, ["71", "82", "93", "41", "52", "63"])).toEqual(["rgb(255, 0, 0)", "rgb(255, 255, 0)", "rgba(0, 0, 0, 0)", "rgb(0, 128, 0)", "rgb(51, 153, 255)", "rgb(0, 128, 0)"]);
+  });
+
+  test("a differential equation edited here keeps the initial condition and the error tolerance Axiom doesn't show", async ({ app, screen, browser }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const rhs = "0.2*y1*(5-y1)";
+    const de = { n: 1, y: 1, rhs, row: astToRow(parse(rhs)), x0: 0, y0: 1, starts: [{ x0: 2, y0: -1 }] };
+    const doc: CasDocument = { title: "logistic", active: 0, pages: [{ ...graphs, editing: null, des: [de], deSettings: { ...DE_DEFAULTS, method: "Runge-Kutta", tolerance: 0.005 } }] };
+    const calculator = await openTns(app, screen, "logistic", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+    const keypad = screen.getByRole("group", "Keypad");
+    await screen.getByRole("img", /^Graph of/).waitFor();
+    // Diff Eq opens on a new d2; up goes to d1, its caret at the end.
+    await keypad.getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Graph Entry/).tap();
+    await screen.getByRole("menuitem", /Diff Eq/).tap();
+    for (const k of ["ArrowUp", "+", "x", "Enter"]) await calculator.press(k);
+    await screen.getByRole("status").filter({ hasText: "Plotted y1'" }).waitFor();
+    await keypad.getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /File$/).tap();
+
+    const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+
+    const problem = decodeTns(new Uint8Array(readFileSync(file.absolutePath))).xml.get("Problem1.xml") ?? "";
+    expect(problem).toContain("<n>y1p</n><p>x,y1</p><v>0.2*y1*(5-y1)+x</v>");
+    // Runge-Kutta's tolerance, then one equation with two starts: x₀ 0 and 2, y₀ 1 and −1.
+    expect(problem).toContain(",0.005,0,1,&quot;y1&quot;,2,0,2,1,−1,");
+  });
+
+  test("what Analyze Graph marked comes back from a .tns, a result its graph has since left hidden", async ({ app, screen }) => {
+    const graphs = newPage("graphs");
+    if (graphs.kind !== "graphs") throw new Error("unreachable");
+    const doc: CasDocument = {
+      title: "marked",
+      active: 0,
+      pages: [
+        {
+          ...graphs,
+          editing: null,
+          functions: [{ n: 1, text: "x^2-3", row: astToRow(parse("x^2-3")) }],
+          marks: [
+            { kind: "point", fn: 1, x: Math.sqrt(3), y: 0, title: "zero", within: [1, 3] },
+            // The minimum of an older x^2-5, which the handheld would save and not show.
+            { kind: "point", fn: 1, x: 0, y: -5, title: "minimum", within: [-1, 1] },
+          ],
+        },
+      ],
+    };
+
+    await openTns(app, screen, "marked", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+
+    await screen.getByRole("img", /^Graph of/).waitFor();
+    await expect(screen.getByText(/1\.732/)).toBeVisible();
+    await expect(screen.getByText(/−5\)|-5\)/)).toHaveCount(0);
   });
 });

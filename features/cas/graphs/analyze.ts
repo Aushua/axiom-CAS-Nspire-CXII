@@ -258,7 +258,7 @@ export async function analyze(
   const point = async (x: number, title: string): Promise<Mark | null> => {
     if (!Number.isFinite(x)) return null;
     const y = await valueAt(giac, name, x);
-    return Number.isFinite(y) ? { kind: "point", fn, x, y, title } : null;
+    return Number.isFinite(y) ? { kind: "point", fn, x, y, title, within: [a, b], ...(type === "intersection" && otherN !== undefined ? { other: otherN } : {}) } : null;
   };
   switch (type) {
     case "zero":
@@ -273,7 +273,7 @@ export async function analyze(
     case "max": {
       const e = await extremum(giac, name, a, b, type);
       return Number.isFinite(e.y)
-        ? { kind: "point", fn, x: e.x, y: e.y, title: type === "min" ? "minimum" : "maximum" }
+        ? { kind: "point", fn, x: e.x, y: e.y, title: type === "min" ? "minimum" : "maximum", within: [a, b] }
         : null;
     }
     case "bounded": {

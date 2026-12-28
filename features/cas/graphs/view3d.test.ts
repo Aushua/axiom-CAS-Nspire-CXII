@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { graph3dContextMenu } from "../menus/graphs-menu";
 import { newPage, type GraphsPage } from "../state/document";
 import { editPicked3d } from "./graph-keys";
-import { basis, clipToRange, graph3dDone, graph3dKey, graph3dView, graph3dWizard, picked3d, projector, resolve3d, tickStep, turn3d } from "./view3d";
+import { basis, clipToRange, defaultFill, graph3dDone, graph3dKey, graph3dView, graph3dWizard, hasCondition, lit, picked3d, projector, resolve3d, tickStep, turn3d } from "./view3d";
 
 const PALETTE: [string, string][] = [
   ["Navy", "#000080"],
@@ -285,5 +285,50 @@ describe("the context menu", () => {
     const p = editPicked3d(graph3dView(page(), "pick:z1"));
     expect([p.editing, p.entryKind]).toEqual([1, "z"]);
     expect(editPicked3d(page()).entryKind).toBe("zp");
+  });
+});
+
+describe("a condition in a 3D graph, which the handheld refuses", () => {
+  const own = new Map([
+    ["h", { body: "piecewise(x>0,x,undef)" }],
+    ["g", { body: "h(x)+y" }],
+    ["loop", { body: "loop(x)+1" }],
+    ["sq", { body: "x^2" }],
+  ]);
+  it("is a |, a comparison, when or piecewise, typed or in a function it calls", () => {
+    for (const t of ["x/2+1|x>y", "x/2|k=2", "x>y", "x=y", "when(x>y,1,2)", "piecewise(x,x>y,1)", "h(x)", "2*g(x,y)"]) expect(hasCondition(t, own), t).toBe(true);
+    for (const t of ["x*y/5", "sq(x)-abs(y)", "sin(x)*k", "loop(x)", "max1(x)"]) expect(hasCondition(t, own), t).toBe(false);
+  });
+});
+
+describe("how a surface looks, as the handheld draws it", () => {
+  it("fills them blue, red, black, magenta, green, orange and brown in turn, z1 and xp1 alike", () => {
+    const seven = ["#0000ff", "#ff0000", "#000000", "#ff00ff", "#008000", "#ff9933", "#993300"];
+    expect(Array.from({ length: 9 }, (_, i) => defaultFill(`z${i + 1}`))).toEqual([...seven, ...seven.slice(0, 2)]);
+    expect([defaultFill("xp1"), defaultFill("xp2")]).toEqual(["#0000ff", "#ff0000"]);
+  });
+
+  // The green of a blue plane z=ax+by at Shading 100, read off a real CX II CAS's screen (its 6 bits of green are 4 apart).
+  it.each([
+    [35, 160, 0, 0, 73], [35, 160, -1.5, 0, 219], [35, 160, -1.5, 0.7, 243], [35, 160, -0.7, 1.5, 138], [35, 160, 0, 1.5, 52], [35, 160, 0.7, 0.7, 4], [35, 160, 1.5, -1.5, 8], [35, 160, 0, -0.7, 0],
+    [100, 130, 0, 0, 178], [100, 130, 1, 0, 36], [100, 130, -1, 0, 97], [100, 130, 0, -1, 211],
+  ])("lights the plane from the eye θ %i°, φ %i° when z=%dx+%dy", (theta, phi, a, b, green) => {
+    const [r, g, blue] = lit([0, 0, 255], [-a, -b, 1], theta, phi, 100);
+    expect(Math.abs(g - green)).toBeLessThanOrEqual(4);
+    expect([r, blue]).toEqual([g, 255]);
+  });
+
+  it("whitens by its Shading, and not at all at 0", () => {
+    const at = (s: number) => lit([0, 0, 0], [0, 0, 1], 35, 160, s)[0];
+    expect(at(0)).toBe(0);
+    expect(at(100) / at(50)).toBeCloseTo(2, 1);
+  });
+
+  // The planes z=5 and z=−5 from straight above: how much wider the near one is, measured on a real CX II CAS (141 and 83 pixels at 1.9).
+  it("draws near things bigger in Perspective View by the eye's distance in box sides", () => {
+    const wide = (dist: number, z: number) => projector({ ...resolve3d({ dist, theta: 0, phi: 90, perspective: true }) })(5, 0, z)[0] / dist;
+    expect(wide(1.9, 5) / wide(1.9, -5)).toBeCloseTo(141 / 83, 1);
+    // At 0.9 the far plane is as wide on screen as the near one at 1.9.
+    expect(wide(0.9, -5)).toBeCloseTo(wide(1.9, 5), 9);
   });
 });

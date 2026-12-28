@@ -16,12 +16,13 @@
  * the student is told; labels, tick numbers and other decoration are not.
  */
 import { meet, paramAt, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
-import { autoScale, windowInput, type GraphWindow } from "../graphs/model";
+import { autoScale, windowInput, type GraphWindow, type Mark } from "../graphs/model";
 import { DE_DEFAULTS, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
 import { textWidth } from "./geographer-write";
 import { HELPER_COLOUR } from "./geometry-write";
 import { read3d, type Read3d, unshaded } from "./graph3d";
+import { readMarks } from "./marks";
 
 /** One object of <gg:objs>: its element name and its children's text by name. */
 export type RawObj = { type: string; fields: Record<string, string> };
@@ -48,6 +49,8 @@ export type GeoGrapherPage = Read3d & {
   sequences: Omit<GraphSequence, "row" | "depth">[];
   /** Custom plots (p1 …) of one sequence's terms against another's. */
   customPlots: CustomPlot[];
+  /** What Analyze Graph found and left marked. */
+  marks: Mark[];
   /** Differential equations (d1 …), and their settings where they aren't Axiom's own defaults. */
   des: Omit<GraphDE, "row">[];
   deSettings?: DESettings;
@@ -61,6 +64,8 @@ export type GeoGrapherPage = Read3d & {
   view: { x: number; y: number; w: number };
   /** Objects that couldn't be brought across. */
   lost: number;
+  /** Parts of the page's differential equations that came across but aren't shown (readSystem). */
+  unshown: number;
 };
 
 /** TI writes − (U+2212) for a minus sign in numbers and expressions. */
@@ -246,10 +251,13 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const scatters: GeoGrapherPage["scatters"] = [];
   const sequences: GeoGrapherPage["sequences"] = [];
   const customPlots: CustomPlot[] = [];
+  const { marks, taken } = readMarks(raw);
   const texts: GeoGrapherPage["texts"] = [];
 
   for (const o of raw) {
     const ti = o.fields.id ?? "";
+    // Part of what Analyze Graph marked (marks.ts).
+    if (taken.has(ti)) continue;
     const ctor = ctorOf(o);
     const par = (o.fields.par ?? "").split(/\s+/).filter(Boolean);
     const p = par.map((x) => ids.get(x));
@@ -881,7 +889,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   }
   // An analytic window of 1 cm units with no end values is how Axiom's own axes, right across the page, are written (geometry-write.ts).
   const pageAxes = app === "geometry" && axes && hideEndValues && Math.abs(kx - 1) < 1e-9 && Math.abs(ky - 1) < 1e-9;
-  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost };
+  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost, unshown: system?.unshown ?? 0 };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */
@@ -1018,46 +1026,65 @@ function readSequence(o: RawObj, e: RawObj | undefined, next: number): GeoGraphe
  * de1 (geographer-write.ts's deSym says what x holds) and each y1p, which the
  * import hands over as a "system" object, and which are shown and in what
  * colour, from the card. An equation whose name isn't y and a number gets the
- * next one free. lost counts what Axiom can't show of it: the initial
- * conditions after the first, a direction field or axes of the student's own
- * choosing, and an equation that uses another's y. Null when the card has no
- * system, or it can't be read.
+ * next one free. unshown counts what the page keeps and Axiom doesn't show:
+ * the initial conditions after the first, a direction field or axes of the
+ * student's own choosing, and an equation that uses another's y. lost is 1
+ * when the system can't be read. Null when the card has none.
  */
-function readSystem(raw: RawObj[]): { des: GeoGrapherPage["des"]; settings?: DESettings; lost: number } | null {
+function readSystem(raw: RawObj[]): { des: GeoGrapherPage["des"]; settings?: DESettings; lost: number; unshown: number } | null {
   if (!raw.some((o) => o.type === "diffeqfoc")) return null;
   const vars = raw.find((o) => o.type === "system")?.fields ?? {};
   const x = (vars.x ?? "").match(/"[^"]*"|[^,"]+/g) ?? [];
   const [method, field, axes, start, end, step, resolution, iterations] = x.slice(0, 8).map(num) as [number, number, number, number, number, number, number, number];
   const names = (x[11] ?? "").replace(/"/g, "").split(",").map((t) => t.trim()).filter(Boolean);
   const [count, starts] = [names.length, num(x[12])];
-  if (!count || num(x[10]) !== count || ![start, end, step, resolution, starts].every(Number.isFinite) || !(step > 0)) return { des: [], lost: 1 };
+  if (!count || num(x[10]) !== count || ![start, end, step, resolution, starts].every(Number.isFinite) || !(step > 0)) return { des: [], lost: 1, unshown: 0 };
   // y0 is absent for all of them together: the handheld takes an initial condition for every equation or for none.
-  const from = starts > 0 ? x.slice(13, 14 + count).map(num) : [];
+  // Every condition's x₀ comes first, then each equation's y₀s in turn; each of froms is one condition: x₀, then the y₀s.
+  const froms = Array.from({ length: starts }, (_, i) => Array.from({ length: count + 1 }, (_, k) => num(x[13 + k * starts + i]))).filter((from) => from.every(Number.isFinite));
+  // Then 1, which are plotted, and the axes: each one's kind (4 x, 1 y1, 2 y1′), and their y's.
+  const [kindX, kindY, yX, yY] = x.slice(15 + starts * (count + 1)).map((t) => t.replace(/"/g, ""));
   const taken = new Set(names.flatMap((t) => /^y(\d+)$/.exec(t)?.[1] ?? []).map(Number));
-  let lost = Math.max(0, starts - 1) + (field === 2 || axes === 1 ? 1 : 0);
+  let unshown = Math.max(0, starts - 1) + (field === 2 || axes === 1 ? 1 : 0);
+  const called = new Map<string, string>();
   const des = names.map((name, i) => {
     let y = Number(/^y(\d+)$/.exec(name)?.[1] ?? 0);
     let rhs = vars[`${name}p`] ?? "";
     const uses = (t: string) => new RegExp(`(?<![\\p{L}\\p{N}_.])${t}(?![\\p{L}\\p{N}_(.])`, "gu");
-    if (names.some((other) => other !== name && uses(other).test(rhs))) lost++;
+    if (names.some((other) => other !== name && uses(other).test(rhs))) unshown++;
     if (!y) {
       for (y = 1; taken.has(y); y++);
       taken.add(y);
       rhs = rhs.replace(uses(name), `y${y}`);
     }
+    called.set(name, `y${y}`);
     // Its family of solutions is on the card only while it's plotted.
     const family = raw.find((o) => o.type === "diffeqfoc" && o.fields.lbl === `de1_${i + 1}`);
-    const graph = family && raw.find((o) => o.type === "graphdfq" && (o.fields.par ?? "").trim() === family.fields.id && o.fields["obj_seq.i"] === "0");
+    const solution = (k: number) => family && raw.find((o) => o.type === "graphdfq" && (o.fields.par ?? "").trim() === family.fields.id && o.fields["obj_seq.i"] === String(k));
+    const graph = solution(0);
+    const look = solutionLook(graph);
     const colour = curveHex(graph?.fields.alco);
     return {
       n: i + 1,
       y,
       rhs: minus(rhs),
-      ...(from.every(Number.isFinite) && from.length ? { x0: from[0]!, y0: from[i + 1]! } : {}),
+      ...(froms[0] ? { x0: froms[0][0]!, y0: froms[0][i + 1]! } : {}),
       ...(family && family.fields.asho !== "0" ? {} : { hidden: true }),
       ...(colour ? { colour } : {}),
+      ...(look ? { look } : {}),
+      ...(froms.length > 1
+        ? {
+            starts: froms.slice(1).map((from, k) => {
+              const own = solutionLook(solution(k + 1), ["alco"]);
+              return { x0: from[0]!, y0: from[i + 1]!, ...(own ? { look: own } : {}) };
+            }),
+          }
+        : {}),
     };
   });
+  const axis = (kind: string | undefined, y: string | undefined) => (kind === "4" ? "x" : `${called.get(y ?? "") ?? ""}${kind === "2" ? "'" : ""}`);
+  const [across, up] = [axis(kindX, yX), axis(kindY, yY)];
+  const [tolerance, at] = [num(x[8]), num(x[9])];
   const settings: DESettings = {
     method: method === 1 ? "Runge-Kutta" : "Euler",
     iterations: iterations >= 1 ? Math.round(iterations) : 1,
@@ -1066,9 +1093,23 @@ function readSystem(raw: RawObj[]): { des: GeoGrapherPage["des"]; settings?: DES
     end,
     step,
     resolution: Math.round(resolution),
+    ...(tolerance >= 0 && tolerance !== 0.001 ? { tolerance } : {}),
+    ...(field === 2 ? { direction: Number.isFinite(at) ? at : 0 } : {}),
+    ...(axes === 1 && /\w/.test(across) && /\w/.test(up) ? { axes: [across, up] as [string, string] } : {}),
   };
   const usual = (Object.keys(settings) as (keyof DESettings)[]).every((k) => settings[k] === DE_DEFAULTS[k]);
-  return { des, ...(usual ? {} : { settings }), lost };
+  return { des, ...(usual ? {} : { settings }), lost: 0, unshown };
+}
+
+/** How a solution of a differential equation is drawn unless it's changed on the handheld: its line's style and weight, shown, its points' style (twice), and joined or not. */
+export const SOLUTION_LOOK = { apst: 0, apth: 0, asho: 1, adst: 2, ansy: 2, adcn: 0 };
+/** What's been changed of that on one solution's graph, and any of `also` it has: kept to go back into a file. */
+function solutionLook(graph: RawObj | undefined, also: string[] = []): Record<string, string> | undefined {
+  const own = [...Object.entries(SOLUTION_LOOK), ...also.map((k) => [k, ""] as const)].flatMap(([k, usual]) => {
+    const v = graph?.fields[k]?.trim() ?? "";
+    return /^\d+$/.test(v) && v !== String(usual) ? [[k, v]] : [];
+  });
+  return own.length ? (Object.fromEntries(own) as Record<string, string>) : undefined;
 }
 
 /** The Transformation tools' images, by how TI says each was made (the original is always the first parent). */

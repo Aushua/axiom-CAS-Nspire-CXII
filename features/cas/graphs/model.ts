@@ -142,8 +142,11 @@ export type Tool =
   | { kind: "dydx"; fn: number; x: number };
 
 export type Mark =
-  /** rel: the point is on a relation (Analyze Conics), not a function. */
-  | { kind: "point"; fn: number; x: number; y: number; title?: string; rel?: number }
+  /**
+   * rel: the point is on a relation (Analyze Conics), not a function. within: the bounds it was looked for
+   * between, and other: an intersection's second function, which a .tns keeps with it (tns/marks.ts).
+   */
+  | { kind: "point"; fn: number; x: number; y: number; title?: string; rel?: number; within?: [number, number]; other?: number }
   /** other: Bounded Area's second function; without it the area is under fn (∫). */
   | { kind: "area"; fn: number; a: number; b: number; value: number; other?: number }
   /** Analyze Conics: a line a·x + b·y = c (an axis, a directrix, an asymptote), and a value (e, r, latus rectum) of relation rel. */
@@ -158,7 +161,7 @@ export type Mark =
 export function marksAfterEdit(p: { functions: { n: number; text: string }[]; marks: Mark[] }, n: number, text: string): Mark[] {
   const old = p.functions.find((f) => f.n === n);
   if (!old || old.text === text) return p.marks;
-  return p.marks.filter((m) => !(m.kind === "point" ? m.rel === undefined && m.fn === n : m.kind === "area" && (m.fn === n || m.other === n)));
+  return p.marks.filter((m) => !(m.kind === "point" ? m.rel === undefined && (m.fn === n || m.other === n) : m.kind === "area" && (m.fn === n || m.other === n)));
 }
 
 /** Whether two marks are the same feature: the same kind on the same graph, at the same place to rounding. */

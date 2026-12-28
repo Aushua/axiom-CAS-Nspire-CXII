@@ -181,6 +181,7 @@ describe("export", () => {
     expect(leftOut({ dropped: 0, droppedKinds: [], unwritten: { mark: 2 } })).toBe(0);
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { parabola: 1 } })).toBe("A parabola with a slanting directrix is drawn turned on the handheld, unless you use Zoom – Square first.");
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { arc: 2 } })).toBe("2 circle arcs are drawn past or short of their ends on the handheld, unless you use Zoom – Square first.");
+    expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { deAxes: 1 } })).toBe("The differential equations were drawn on axes of their own, one of them an equation that isn't in the file, so on the handheld they're drawn against x, with no direction field.");
   });
 
   it("writes a graph's Plane Geometry view as the plane it shows, in cm and not stretched, and its Graphing view as a graph", () => {

@@ -129,8 +129,8 @@ export function geometryUnwritten(page: GeometryPage, graph = Math.PI / 180, geo
  * Graphing Angle makes it.
  */
 const envOf = (p: GeometryPage, degree = 1) => ({ vars: sliderVars(p), angle: angleOf(degree) });
-/** The angle a degree is that much in. */
-const angleOf = (degree: number): AngleUnit => (degree > 1 ? "grad" : degree < 1 ? "rad" : "deg");
+/** The angle unit a degree is that much of: 1 degree, π/180 radians, 10/9 gradians. */
+export const angleOf = (degree: number): AngleUnit => (degree > 1 ? "grad" : degree < 1 ? "rad" : "deg");
 /** The page and its shapes as the file has them: what's in an opened file's analytic window in the window's own units (graph: a degree in the Graphing Angle, for the angles there; geo: in the Geometry Angle). */
 function asWritten(p: GeometryPage, graph: number, geo: number): { p: GeometryPage; shapes: Map<string, Shape>; window: Map<string, Pt> } {
   const { objs, window } = inOwnUnits(lociOfImages(p.objects));

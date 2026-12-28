@@ -45,6 +45,10 @@ describe("marksAfterEdit", () => {
   it("drops the old function's points and areas when it changes", () => {
     expect(marksAfterEdit(page, 1, "x^2-9")).toEqual([page.marks[1]]);
   });
+  it("drops an intersection when either of its functions changes", () => {
+    const met = { ...page, marks: [{ kind: "point" as const, fn: 1, other: 2, x: 2.56, y: 2.56, title: "intersection" }] };
+    expect(marksAfterEdit(met, 2, "x+1")).toEqual([]);
+  });
   it("keeps everything when the expression is the same", () => {
     expect(marksAfterEdit(page, 1, "x^2-4")).toBe(page.marks);
   });

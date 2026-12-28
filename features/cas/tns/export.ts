@@ -21,6 +21,7 @@
  *     moves what's built on it; names, Attributes, measurements, Calculate, texts, the analytic
  *     window and the view
  */
+import { definedFunctions } from "../engine/client";
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
 import { problemOf, type CasDocument, type GraphsPage, type Page } from "../state/document";
 import { buildTns } from "./encode";
@@ -594,6 +595,8 @@ export type ExportLoss = Pick<ExportResult, "dropped" | "droppedKinds"> & { unwr
 const UNWRITTEN_NAMES: Record<UnwrittenKind, [one: string, many: string]> = {
   de: ["a differential equation that doesn't start at the first one's x₀", "differential equations that don't start at the first one's x₀"],
   deMany: ["a differential equation past the eight the handheld solves together", "differential equations past the eight the handheld solves together"],
+  // Said in words of its own (droppedMessage).
+  deAxes: ["", ""],
   system: ["a differential equation of a second Graphs page", "differential equations of a second Graphs page"],
   sequence: ["a recursive sequence starting before n=0", "recursive sequences starting before n=0"],
   customPlot: ["a custom plot of a sequence that isn't in the file", "custom plots of sequences that aren't in the file"],
@@ -629,7 +632,8 @@ export function leftOut(r: ExportLoss): number {
  * everything: pages left out, objects on a Graphs or Geometry page left out,
  * and objects written as they stand (they don't follow their parents on the
  * handheld, a hidden one has lost its condition, a surface with a condition in
- * it isn't drawn, a parabola is drawn turned, an arc past its ends).
+ * it isn't drawn, a parabola is drawn turned, an arc past its ends, differential
+ * equations are drawn against x).
  * rest: end by saying the rest is in the file (not when nothing was written).
  */
 export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | null {
@@ -668,6 +672,8 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
   if (turned) parts.push(`${named(["parabola"])} ${turned === 1 ? "is" : "are"} drawn turned on the handheld, unless you use Zoom – Square first.`);
   const arcs = count(["arc"]);
   if (arcs) parts.push(`${named(["arc"])} ${arcs === 1 ? "is" : "are"} drawn past or short of ${arcs === 1 ? "its" : "their"} ends on the handheld, unless you use Zoom – Square first.`);
+  if (count(["deAxes"]))
+    parts.push("The differential equations were drawn on axes of their own, one of them an equation that isn't in the file, so on the handheld they're drawn against x, with no direction field.");
   const cond = count(["cond"]);
   if (cond)
     parts.push(
@@ -873,7 +879,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
       else if ((p.kind === "notes" || p.kind === "unsupported" || p.kind === "graphs" || p.kind === "datastats" || p.kind === "geometry") && p.xml) cards.push(p.xml);
       else if (p.kind === "graphs") {
         cards.push(graphsCard(p, degree));
-        count(graphsUnwritten(p));
+        count(graphsUnwritten(p, definedFunctions(defs ?? [])));
       } else if (p.kind === "geometry") {
         // In a Page Layout, the view is the region's, so the same part of the plane is in the middle.
         cards.push(geometryCard(p, geometryRegion(doc.groups, p.id), degree, geo));

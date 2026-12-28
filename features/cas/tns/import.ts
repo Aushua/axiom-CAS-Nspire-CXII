@@ -20,6 +20,7 @@ import { toBase64, type TnsContents } from "./decode";
 import { drawable } from "./picture";
 import { pageFunctions, readGeoGrapher, readSliders, regionView, type RawObj } from "./geographer";
 import { geometryRegion } from "./geometry-write";
+import { onItsGraph } from "./marks";
 import { readDataGrapher, type RawDataGrapher } from "./datagrapher";
 import { readDefinition } from "../engine/program";
 import { symAccess } from "./sym";
@@ -431,7 +432,7 @@ export function pythonSource(file: string, files: Map<string, Uint8Array>): stri
 }
 
 /** One card's page: an app built here, or an "unsupported" page that keeps its XML. degree and geo: a degree in the file's Graphing and Geometry Angles. */
-function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: Map<string, SymEntry>, lost: { n: number }, degree: number, geo: number): Page {
+function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: Map<string, SymEntry>, lost: { n: number; unshown: number }, degree: number, geo: number): Page {
   const w = kids(c, "wdgt")[0];
   const type = w?.getAttribute("type") ?? "";
   if (!w) return { kind: "unsupported", id: newId(), problem, app: "Unknown" };
@@ -526,7 +527,7 @@ export function graphsImage(f: Record<string, string>, files: Map<string, Uint8A
  * has graphs or shows axes, else a Geometry page. Either keeps the card's XML,
  * written back on export until the page is edited.
  */
-function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, SymEntry>, lost: { n: number }, files: Map<string, Uint8Array>, degree: number, geo: number): Page {
+function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, SymEntry>, lost: { n: number; unshown: number }, files: Map<string, Uint8Array>, degree: number, geo: number): Page {
   const objs = first(w, "objs");
   // Each child's text by name; a child with children of its own (graphp_e's tmin, axisval's ty) also gives them as parent.child, after it.
   const raw: RawObj[] = objs
@@ -548,6 +549,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   if (de?.x) raw.push({ type: "system", fields: { x: de.x, ...Object.fromEntries([...sym].filter(([name, e]) => name.endsWith("p") && e.t === "6").map(([name, e]) => [name, e.v])) } });
   const g = readGeoGrapher(raw, undefined, degree, geo);
   lost.n += g.lost;
+  lost.unshown += g.unshown;
   const xml = cardXml(c);
   // Sliders are widgets of their own inside the card, on a Graphs or a Geometry page.
   const sliders = readSliders(
@@ -638,6 +640,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       return { ...s, rhs, row: mathRow(rhs), init: fromTiMath(s.init), depth };
     });
   if (g.customPlots.length) page.customPlots = g.customPlots;
+  page.marks = g.marks.filter((m) => onItsGraph(m, page.functions, degree));
   if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));
   if (g.deSettings) page.deSettings = g.deSettings;
   if (sliders.length) page.sliders = sliders;
@@ -768,10 +771,11 @@ export function layoutGroup(attr: (name: string) => string | null, slots: number
 
 /**
  * skipped: programs and functions that can't run here; lostObjects: Graphs &
- * Geometry objects that couldn't be brought across; settings: the document's
- * Document Settings, which the document opens with.
+ * Geometry objects that couldn't be brought across; unshown: parts of its
+ * differential equations that Axiom keeps but doesn't show; settings: the
+ * document's Document Settings, which the document opens with.
  */
-export type Imported = { doc: CasDocument; skipped: number; lostObjects: number; settings: Settings };
+export type Imported = { doc: CasDocument; skipped: number; lostObjects: number; unshown: number; settings: Settings };
 
 export function importTns(contents: TnsContents, title: string): Imported {
   const pages: Page[] = [];
@@ -780,7 +784,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
   const problemNames: Record<string, string> = {};
   const tnsProblems: NonNullable<CasDocument["tnsProblems"]> = {};
   let skipped = 0;
-  const lost = { n: 0 };
+  const lost = { n: 0, unshown: 0 };
   const settings = readSettings(contents.xml.get("Document.xml"));
   const gg = ggSettings(contents.xml.get("Document.xml"));
   const [degree, geo] = [degreeIn(settings, gg.graphAngle), degreeIn(settings, gg.geoAngle)];
@@ -880,6 +884,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
     },
     skipped,
     lostObjects: lost.n,
+    unshown: lost.unshown,
     settings,
   };
 }

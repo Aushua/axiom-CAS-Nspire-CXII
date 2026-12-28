@@ -109,9 +109,23 @@ export type GraphParametric = {
  * A differential equation y′ = f(x, y) (Graph Entry → Diff Eq): d1 with its
  * own y (y1, or the next one the page's parametric curves leave free), a
  * slope field, and the solution through (x0, y0) when that's given. One from
- * a handheld's file may have a colour of its own, as a relation's.
+ * a handheld's file may have a colour of its own, as a relation's. starts and
+ * look come from one too, aren't shown, and only go back into it: the
+ * solution's further initial conditions, and what's set on each solution's
+ * graph besides its colour (tns/geographer.ts's solutionLook).
  */
-export type GraphDE = { n: number; y: number; rhs: string; row: Row; x0?: number; y0?: number; hidden?: boolean; colour?: string };
+export type GraphDE = {
+  n: number;
+  y: number;
+  rhs: string;
+  row: Row;
+  x0?: number;
+  y0?: number;
+  hidden?: boolean;
+  colour?: string;
+  starts?: { x0: number; y0: number; look?: Record<string, string> }[];
+  look?: Record<string, string>;
+};
 
 /**
  * A sequence (Graph Entry ▸ Sequence): u1(n) from n and its earlier terms,
@@ -149,6 +163,13 @@ export type DESettings = {
   end: number;
   step: number;
   resolution: number;
+  /**
+   * What a .tns's system also sets and Axiom doesn't show, kept to go back into one: Runge-Kutta's error
+   * tolerance, the x a direction field is drawn at, and what the axes stand for (x, y1, y1' …).
+   */
+  tolerance?: number;
+  direction?: number;
+  axes?: [across: string, up: string];
 };
 export const DE_DEFAULTS: DESettings = { method: "Euler", iterations: 1, field: "Slope", start: -10, end: 10, step: 0.1, resolution: 14 };
 

@@ -19,9 +19,9 @@
  *     look with it) and the label shown when it's pointed at; a parametric one
  *     is three expressions in t and u, joined, and a graph3dp with their ranges.
  *     Set Conditions' Show When is the graph's lhf, as typed. The handheld asks
- *     it once, not at each point.
+ *     it once, not at each point, and so does graph3d.tsx.
  */
-import { EYE, LOOK, RANGE3D, resolve3d, tickStep, TRACE, type Look3D, type View3D } from "../graphs/view3d";
+import { defaultFill, EYE, hasCondition, LOOK, RANGE3D, resolve3d, tickStep, TRACE, type Look3D, type View3D } from "../graphs/view3d";
 import { PALETTE } from "../lists/lists-menu";
 import type { GraphsPage } from "../state/document";
 import type { RawObj } from "./geographer";
@@ -32,13 +32,6 @@ import { fromTiChars } from "./ti-text";
 /** Whether a page has anything of 3D Graphing's to write. */
 export const has3d = (p: GraphsPage) => Boolean(p.view === "3d" || p.surfaces?.length || p.psurfaces?.length || p.view3d);
 
-/**
- * The colours Axiom fills z1, z2 … with when none is chosen (view3d.ts's
- * defaultFill, xp1 the fourth), as the handheld's own ones, which look the
- * same there once they're shaded.
- */
-const FILLS = ["#0000ff", "#000000", "#ff0000", "#ff00ff", "#008000", "#ff9933"];
-const autoFill = (n: number, parametric: boolean) => FILLS[(n - 1 + (parametric ? 3 : 0)) % FILLS.length]!;
 /** The palette's colours that are a shade off on the handheld (read off a real CX II CAS, swatch by swatch). */
 const SHADES: Record<string, string> = { "#993300": "#9b3300", "#3399ff": "#1e90ff", "#808080": "#888888", "#555555": "#575555" };
 /** A colour as the handheld's own, and the palette's back from one read from a file. */
@@ -54,20 +47,14 @@ const swatch = (hex: string) => {
 /** z Trace's own light blue, as the handheld writes it. */
 const TRACE_FILL = 2003455;
 
-/** Whether an expression decides something as it goes (when, piecewise, x>y). */
-const decides = (text: string) => /[<>≤≥≠]|\b(?:when|piecewise)\(/.test(text);
-/** Whether a Show When is about where on the surface (its x and y, or t and u), not only the problem's variables. */
-const byPoint = (when: string, vars: string) => new RegExp(`(?<![\\p{L}\\p{N}_])[${vars}](?![\\p{L}\\p{N}_(])`, "u").test(when);
-
 /**
- * The surfaces in the file that the handheld shows otherwise: one with a
- * condition in its definition, which it draws nothing for (and won't take
- * typed), and one whose Show When is about x and y, which it draws whole (both
- * checked on a real CX II CAS).
+ * The surfaces in the file that the handheld draws nothing for: those with a
+ * condition in their definition (view3d.ts's hasCondition), as a document
+ * made before Axiom refused them may hold. `functions`: the problem's own.
  */
-export function unwritten3d(p: GraphsPage): UnwrittenKind[] {
-  const all = [...(p.surfaces ?? []).map((s) => ({ ...s, texts: [s.text], vars: "xy" })), ...(p.psurfaces ?? []).map((s) => ({ ...s, vars: "tu" }))];
-  return all.flatMap((s): UnwrittenKind[] => (s.texts.some(decides) ? ["surface"] : s.look?.when && byPoint(s.look.when.text, s.vars) ? ["cond"] : []));
+export function unwritten3d(p: GraphsPage, functions?: ReadonlyMap<string, { body: string }>): UnwrittenKind[] {
+  const all = [...(p.surfaces ?? []).map((s) => [s.text]), ...(p.psurfaces ?? []).map((s) => s.texts)];
+  return all.flatMap((texts): UnwrittenKind[] => (texts.some((t) => hasCondition(t, functions)) ? ["surface"] : []));
 }
 
 const rad = (d: number) => (d * Math.PI) / 180;
@@ -189,7 +176,7 @@ export function objects3d(objs: GgObjects, p: GraphsPage): void {
     ]);
   for (const s of [...(p.surfaces ?? [])].sort((a, b) => a.n - b.n)) {
     const text = tiExpression(s.text);
-    const graph = objs.add("graph3d", "graph3d_e", [expression(text, "x,y", `z${s.n}`)], look(s.look, autoFill(s.n, false), ["arex", "arey"], s.hidden));
+    const graph = objs.add("graph3d", "graph3d_e", [expression(text, "x,y", `z${s.n}`)], look(s.look, defaultFill(`z${s.n}`), ["arex", "arey"], s.hidden));
     label("lbl_g3d", graph, `z${s.n}(x,y)=${text}`, s.look);
   }
   for (const s of [...(p.psurfaces ?? [])].sort((a, b) => a.n - b.n)) {
@@ -197,7 +184,7 @@ export function objects3d(objs: GgObjects, p: GraphsPage): void {
     const texts = names.map((_, i) => tiExpression(s.texts[i] ?? "0"));
     const three = objs.add("systexpression", "r_systexpr", texts.map((t, i) => expression(t, "t,u", names[i]!)), [["lbl", ""], ["stat", 16]]);
     const range = ["tmin", "tmax", "umin", "umax"].map((k, i) => `<gg:${k}>${ggNum(s.range[i] ?? 0)}</gg:${k}>`).join("");
-    const graph = objs.add("graph3dp", ["graph3dp_e", range], [three], look(s.look, autoFill(s.n, true), ["aret", "areu"], s.hidden));
+    const graph = objs.add("graph3dp", ["graph3dp_e", range], [three], look(s.look, defaultFill(`xp${s.n}`), ["aret", "areu"], s.hidden));
     label("lbl_g3dp", graph, `system(${names.map((n, i) => `${n}(t,u)=${texts[i]}`).join(",")})`, s.look);
   }
 }
@@ -274,13 +261,13 @@ export function read3d(raw: RawObj[], mode: string | undefined, lose: (o: RawObj
       const [e] = parents(o);
       const n = Number(/^z(\d+)$/.exec(e?.fields.lbl?.trim() ?? "")?.[1] ?? out.surfaces.length + 1);
       if (!text(e)) lose(o);
-      else out.surfaces.push({ n, text: text(e), ...hidden(o), ...look(o, autoFill(n, false), ["arex", "arey"]) });
+      else out.surfaces.push({ n, text: text(e), ...hidden(o), ...look(o, defaultFill(`z${n}`), ["arex", "arey"]) });
     } else if (o.type === "graph3dp") {
       const es = parents(parents(o)[0]);
       const n = Number(/^xp(\d+)$/.exec(es[0]?.fields.lbl?.trim() ?? "")?.[1] ?? out.psurfaces.length + 1);
       const range = ["tmin", "tmax", "umin", "umax"].map((k) => num(o.fields[`graph3dp_e.${k}`]));
       if (es.length !== 3 || !es.every(text) || !range.every(Number.isFinite)) lose(o);
-      else out.psurfaces.push({ n, texts: es.map(text), range, ...hidden(o), ...look(o, autoFill(n, true), ["aret", "areu"]) });
+      else out.psurfaces.push({ n, texts: es.map(text), range, ...hidden(o), ...look(o, defaultFill(`xp${n}`), ["aret", "areu"]) });
     }
   }
   if (mode === "3") out.shown3d = true;

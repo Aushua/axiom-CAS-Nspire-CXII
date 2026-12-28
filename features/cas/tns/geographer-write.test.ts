@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { resolve, type GeoObj } from "../geometry/model";
 import { newPage, type GraphDE, type GraphSequence, type GraphsPage } from "../state/document";
 import { readGeoGrapher, readSliders, type RawObj } from "./geographer";
+import { onItsGraph } from "./marks";
 import { deSym, familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, otherSystems, textWidth, tiExpression, toPage, unchain } from "./geographer-write";
 
 type Node = { name: string; kids: Node[]; text: string };
@@ -421,8 +422,8 @@ describe("differential equations", () => {
   it("counts what it can't show of a handheld's system", () => {
     const two = graphs({ des: [de(1, "y2", { x0: 0, y0: 2 }), de(2, "-y1", { x0: 0, y0: 0 })] });
     // A direction field on y1 and y2 for axes, and a second initial condition; each equation uses the other's y.
-    const g = readGeoGrapher(withSystem(two, '0,2,1,−10,10,0.1,14,1,0,0,2,"y1,y2",2,0,2,0,1,3,4,1,−3,1,1,"y1","y2"1,2,'));
-    expect(g.lost).toBe(4);
+    const g = readGeoGrapher(withSystem(two, '0,2,1,−10,10,0.1,14,1,0,0,2,"y1,y2",2,0,1,2,3,0,4,1,−3,1,1,"y1","y2"1,2,'));
+    expect([g.lost, g.unshown]).toEqual([0, 4]);
     expect(g.des.map((d) => [d.rhs, d.x0, d.y0])).toEqual([["y2", 0, 2], ["-y1", 0, 0]]);
     expect(g.deSettings?.field).toBe("None");
     // A y named by the student gets a number.
@@ -431,6 +432,65 @@ describe("differential equations", () => {
     // No system in the problem's variables: nothing to draw, and it's counted.
     const none = readGeoGrapher(rawObjects(graphsCard(page)));
     expect([none.lost, none.des]).toEqual([1, []]);
+  });
+
+  // Every x₀, then y1's, then y2's: (0, 2), (1, 3) and (2, −1) for y1, all from 0 for y2. Checked on a real CX II CAS.
+  const kept = '1,2,1,−5,8,0.2,14,1,0.005,3,2,"y1,y2",3,0,1,2,2,3,−1,0,0,4,1,−1,1,1,"y1","y2"1,2,';
+  const spiral = graphs({ des: [de(1, "y2", { x0: 0, y0: 2 }), de(2, "-y1", { x0: 0, y0: 0 })] });
+  /** The page a file with that system opens as. */
+  const opened = (x = kept) => {
+    const g = readGeoGrapher(withSystem(spiral, x));
+    return graphs({ des: g.des.map((d) => ({ ...d, row: [] })), deSettings: g.deSettings });
+  };
+
+  it("keeps what it doesn't show of the system through an edit elsewhere on the page", () => {
+    const p = opened();
+    expect(p.des!.map((d) => [d.x0, d.y0, d.starts])).toEqual([[0, 2, [{ x0: 1, y0: 3 }, { x0: 2, y0: -1 }].map((s, i) => ({ ...s, look: { alco: ["65791", "16646144"][i] } }))], [0, 0, [{ x0: 1, y0: 0 }, { x0: 2, y0: 4 }].map((s, i) => ({ ...s, look: { alco: ["65791", "16646144"][i] } }))]]);
+    expect(p.deSettings).toMatchObject({ tolerance: 0.005, direction: 3, axes: ["y1", "y2"] });
+    expect(graphsUnwritten(p)).toEqual([]);
+    expect(deSym({ ...p, functions: [fn(1, "x")] })[0]!.x).toBe(kept);
+    // A y1′ on an axis, and one in x.
+    for (const axes of ['0,−1,1,2,"y2","y1"1,2,', '1,−1,4,1,"","y2"1,2,']) {
+      const x = kept.replace(/1,−1,1,1,"y1","y2"1,2,$/, axes);
+      expect(deSym(opened(x))[0]!.x).toBe(x);
+    }
+  });
+
+  it("draws each further solution, and one family for axes of its own", () => {
+    const p = opened();
+    p.des![0]!.starts![0]!.look = { alco: "16646144", adcn: "1" };
+    const drawn = (q: GraphsPage) => {
+      const raw = rawObjects(graphsCard(q));
+      return raw.filter((o) => o.type === "graphdfq").map((g) => {
+        const of = (type: string) => raw.find((o) => o.type === type && o.fields.par?.trim() === g.fields.id)!.fields;
+        return [of("label").chrs!.replace(/^1 1 3 0 0 0 ?/, ""), of("point").asho, of("point")["pton_gdfq_it.xic"], of("point")["pton_gdfq_it.yic"], g.fields.alco, g.fields.adcn];
+      });
+    };
+    expect(drawn(p).map((g) => g.slice(0, 2))).toEqual([["(y1_1,y2_1)", "1"], ["(y1_2,y2_2)", "1"], ["(y1_3,y2_3)", "1"], ["", "0"]]);
+    const plain = drawn({ ...p, deSettings: undefined });
+    expect(plain).toHaveLength(8);
+    expect(plain[1]).toEqual(["y1_2", "1", "1", "3", "16646144", "1"]);
+    expect(plain[6]!.slice(0, 4)).toEqual(["y2_3", "1", "2", "4"]);
+  });
+
+  it("gives an equation added since a start of 0 in the further initial conditions, as the handheld does", () => {
+    const p = opened();
+    const more = { ...p, des: [...p.des!, de(3, "x", { x0: 0, y0: 1 })] };
+    expect(deSym(more)[0]!.x).toContain('3,"y1,y2,y3",3,0,1,2,2,3,−1,0,0,4,1,0,0,');
+    // The student's own start taken away: the others stay.
+    const without = { ...p, des: p.des!.map(({ x0: _x, y0: _y, ...d }) => d) };
+    expect(deSym(without)[0]!.x).toContain('2,"y1,y2",2,1,2,3,−1,0,4,');
+  });
+
+  it("goes back to x and y, and says so, when an equation the axes name can't be in the file", () => {
+    const p = opened();
+    const moved = { ...p, des: [p.des![0]!, { ...p.des![1]!, x0: 5 }] };
+    expect(graphsUnwritten(moved)).toEqual(["de", "deAxes"]);
+    expect(deSym(moved)[0]!.x).toBe('1,0,0,−5,8,0.2,14,1,0.005,0,1,"y1",3,0,1,2,2,3,−1,1,−1,4,1,"","y1"1,2,');
+    // Slope, chosen in the settings, takes the direction field's place.
+    expect(deSym({ ...p, deSettings: { ...p.deSettings!, field: "Slope" } })[0]!.x).toMatch(/^1,1,1,.*,0\.005,0,2,/);
+    // The handheld leaves the tolerance 0 while the method is Euler; Runge-Kutta needs one.
+    expect(deSym({ ...p, deSettings: { ...p.deSettings!, tolerance: 0 } })[0]!.x).toContain(",0.001,3,");
   });
 });
 
@@ -571,5 +631,68 @@ describe("the card's pieces", () => {
     expect(graphsUnwritten(graphs({ sequences: [seq(1, "u1(n-1)/2", "8", [8], { nmin: -5 }), seq(2, "n-1", "", [], { nmin: -5 }), seq(3, "u3(n-1)/2", "8", [8], { nmin: 0 })], geo: { objects: [{ id: "A", kind: "point", x: 0, y: 0 }, { id: "c1", kind: "circle", centre: "A", r: 1 }] } }))).toEqual(["sequence"]);
     // A drawing whose condition the handheld would show it by is named as on a Geometry page.
     expect(graphsUnwritten(graphs({ geo: { objects: [{ id: "A", kind: "point", x: 0, y: 0, hidden: true, cond: { show: "a>1" } }] } }))).toEqual(["cond"]);
+  });
+});
+
+describe("what Analyze Graph marked", () => {
+  const functions = [fn(1, "x^2-3"), fn(2, "2*x+1")];
+  const zero = { kind: "point" as const, fn: 1, x: Math.sqrt(3), y: 3.9968028886506e-13, title: "zero", within: [1, 3] as [number, number] };
+  const marks: GraphsPage["marks"] = [
+    zero,
+    { kind: "point", fn: 1, x: 0, y: -3, title: "minimum", within: [-2, 2] },
+    { kind: "point", fn: 1, x: 1 + Math.sqrt(5), y: 3 + 2 * Math.sqrt(5), title: "intersection", within: [2, 5], other: 2 },
+    { kind: "area", fn: 1, a: 2, b: 4, value: 38 / 3 },
+    { kind: "area", fn: 1, a: -1, b: 1, value: 22 / 3, other: 2 },
+  ];
+
+  it("comes back the same, with the point and the numbers the handheld keeps it as not read as a drawing", () => {
+    const page = graphs({ functions, marks });
+    const raw = rawObjects(graphsCard(page));
+    const g = readGeoGrapher(raw);
+    expect(g.marks).toHaveLength(marks.length);
+    g.marks.forEach((m, i) => {
+      const want = marks[i]!;
+      expect(m).toEqual(Object.fromEntries(Object.entries(want).map(([k, v]) => [k, typeof v === "number" && !Number.isInteger(v) ? expect.closeTo(v, 11) : v])));
+    });
+    expect(g.objects).toEqual([]);
+    expect(g.lost).toBe(0);
+    expect(graphsUnwritten(page)).toEqual([]);
+    // The handheld works each out again from its graphs, so the kinds and bounds are what it needs right.
+    expect(raw.filter((o) => o.fields.pgrng !== undefined || o.fields.pggrng !== undefined).map((o) => [o.fields["pgrng.poi"] ?? o.fields["pggrng.poi"], o.fields["pgrng.min"] ?? o.fields["pggrng.min"]])).toEqual([["1", "1"], ["2", "−2"], ["5", "2"]]);
+  });
+
+  it("gives a mark from before its bounds were kept ones close about it", () => {
+    const [m] = readGeoGrapher(rawObjects(graphsCard(graphs({ functions, marks: [{ ...zero, within: undefined }] })))).marks;
+    expect(m).toMatchObject({ title: "zero", within: [expect.closeTo(Math.sqrt(3) - 0.1, 9), expect.closeTo(Math.sqrt(3) + 0.1, 9)] });
+  });
+
+  it("counts the marks the card can't hold: a conic's, a family's, and an intersection with no second graph", () => {
+    const page = graphs({
+      functions: [...functions, fn(3, "{1,2}*x")],
+      marks: [
+        { kind: "point", fn: 1, x: 0, y: 2, title: "vertex", rel: 1 },
+        { kind: "point", fn: 3, x: 0, y: 0, title: "zero" },
+        { kind: "point", fn: 1, x: 3, y: 6, title: "intersection" },
+        zero,
+      ],
+    });
+    expect(graphsUnwritten(page)).toEqual(["mark", "mark", "mark"]);
+    expect(readGeoGrapher(rawObjects(graphsCard(page))).marks).toHaveLength(1);
+  });
+
+  it("leaves a result with something hidden or its label gone to be read as points", () => {
+    const raw = rawObjects(graphsCard(graphs({ functions, marks: [zero] })));
+    const label = raw.findIndex((o) => "an_text_" in o.fields);
+    expect(readGeoGrapher(raw.filter((_, i) => i !== label)).marks).toEqual([]);
+    const hidden = raw.map((o) => ("pgrng" in o.fields ? { ...o, fields: { ...o.fields, asho: "0" } } : o));
+    expect(readGeoGrapher(hidden).marks).toEqual([]);
+  });
+
+  it("isn't shown where its graph has moved away from it, as the handheld hides it", () => {
+    expect(onItsGraph(zero, functions, 1)).toBe(true);
+    expect(onItsGraph(zero, [fn(1, "x^2-5")], 1)).toBe(false);
+    expect(onItsGraph(marks[2]!, [fn(1, "x^2-3"), fn(2, "x")], 1)).toBe(false);
+    // A function this can't work out is taken at the file's word.
+    expect(onItsGraph(zero, [fn(1, "g(x)")], 1)).toBe(true);
   });
 });

@@ -20,6 +20,18 @@ async function open3d(app: App, screen: Screen) {
 }
 
 describe("3D Graphing", () => {
+  test("a condition in z2(x,y) is refused as a syntax error, and stays in the entry line to mend", async ({ app, screen }) => {
+    const calculator = await open3d(app, screen);
+    for (const k of ["Enter", "x", "|", "x", ">", "y", "Enter"]) await calculator.press(k);
+    const error = screen.getByRole("alertdialog");
+    await expect(error).toContainText("Syntax");
+    await calculator.press("Enter");
+
+    for (const k of ["Backspace", "Backspace", "Backspace", "Backspace", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText(/Plotted z2\(x,y\)=x$/);
+  });
+
   test("Range/Zoom ▸ Range Settings shows the handheld's ranges and eye, and keeps what's typed", async ({ app, screen }) => {
     await open3d(app, screen);
     const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");

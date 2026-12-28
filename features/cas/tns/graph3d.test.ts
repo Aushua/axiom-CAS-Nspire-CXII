@@ -55,7 +55,7 @@ describe("surfaces", () => {
   it("keep every colour of the palette, and the wire in one the handheld draws", () => {
     for (const [, hex] of PALETTE) {
       const cards = raw(graphs({ surfaces: [{ n: 3, text: "1", row: [], look: { line: hex, fill: hex } }] }));
-      expect(readGeoGrapher(cards).surfaces[0]!.look ?? {}).toEqual({ ...(hex === "#000000" ? {} : { line: hex }), ...(hex === "#ff0000" ? {} : { fill: hex }) });
+      expect(readGeoGrapher(cards).surfaces[0]!.look ?? {}).toEqual({ ...(hex === "#000000" ? {} : { line: hex }), ...(hex === "#000000" ? {} : { fill: hex }) });
       const [graph, label] = ["graph3d", "lbl_g3d"].map((k) => cards.find((o) => o.type === k || k in o.fields)!.fields);
       expect(label!.atco).toBe(graph!.alco);
     }
@@ -76,15 +76,18 @@ describe("surfaces", () => {
     expect(objs.xml()).toBe("<gg:objs></gg:objs>");
   });
 
-  it("name what the handheld shows otherwise: a condition in the definition, or about x and y", () => {
+  it("name what the handheld draws nothing for: a condition in the definition, or in a function it calls", () => {
     const surface = (text: string, when?: string) => ({ n: 1, text, row: [], ...(when ? { look: { when: { text: when, giac: when } } } : {}) });
-    const of = (text: string, when?: string) => graphsUnwritten(graphs({ surfaces: [surface(text, when)] }));
+    const of = (text: string, when?: string) => graphsUnwritten(graphs({ surfaces: [surface(text, when)] }), new Map([["h", { body: "piecewise(x>0,x,undef)" }]]));
     expect(of("x*y")).toEqual([]);
     expect(of("when(x>0,1,2)")).toEqual(["surface"]);
-    expect(of("piecewise(x,x>0)")).toEqual(["surface"]);
-    expect(of("x", "x>y")).toEqual(["cond"]);
-    expect(of("x", "max1>2 and k<3")).toEqual([]);
-    expect(graphsUnwritten(graphs({ psurfaces: [{ n: 1, texts: ["t", "u", "1"], rows: [], range: [0, 1, 0, 1], look: { when: { text: "u>0", giac: "u>0" } } }] }))).toEqual(["cond"]);
+    expect(of("x/2|k=2")).toEqual(["surface"]);
+    expect(of("h(x)+1")).toEqual(["surface"]);
+    // A Show When is asked once there as here, whatever it's about: nothing to say.
+    expect(of("x", "x>y")).toEqual([]);
+    const tube = { n: 1, texts: ["t", "u", "1"], rows: [], range: [0, 1, 0, 1], look: { when: { text: "u>0", giac: "u>0" } } };
+    expect(graphsUnwritten(graphs({ psurfaces: [tube] }))).toEqual([]);
+    expect(graphsUnwritten(graphs({ psurfaces: [{ ...tube, texts: ["t", "u|u>0", "1"] }] }))).toEqual(["surface"]);
   });
 });
 

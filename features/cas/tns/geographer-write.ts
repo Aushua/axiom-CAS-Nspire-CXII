@@ -27,10 +27,12 @@
  */
 import { resolve, type GeoObj } from "../geometry/model";
 import { windowNumber, type GraphWindow } from "../graphs/model";
-import { DE_DEFAULTS, type CustomPlot, type GeometryPage, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
+import { DE_DEFAULTS, type CustomPlot, type DESettings, type GeometryPage, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
 import type { SymVar } from "./sym";
+import { SOLUTION_LOOK } from "./geographer";
 import { geometrySym, geometryUnwritten, graphConstruction } from "./geometry-write";
 import { objects3d, shaded, sym3d, unwritten3d } from "./graph3d";
+import { markObjects, marksUnwritten } from "./marks";
 import { TI_E, toTiChars } from "./ti-text";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -421,7 +423,7 @@ const NAMED = 8208;
  * stands without what makes it follow its parents (a point on a locus's image).
  * settings: a page whose Graphs & Geometry Settings aren't the ones the file has for all its pages.
  */
-export type UnwrittenKind = "de" | "deMany" | "system" | "sequence" | "surface" | "customPlot" | "coords" | "locusImage" | "pointon" | "parabola" | "arc" | "cond" | "mark" | "picture" | "settings";
+export type UnwrittenKind = "de" | "deMany" | "deAxes" | "system" | "sequence" | "surface" | "customPlot" | "coords" | "locusImage" | "pointon" | "parabola" | "arc" | "cond" | "mark" | "picture" | "settings";
 
 /** What's drawn on a Graphs page as the Geometry page it's written like, with the page's sliders, which its values and conditions read. */
 const drawn = (p: GraphsPage): GeometryPage => ({ kind: "geometry", id: p.id, problem: p.problem, objects: p.geo?.objects ?? [], sliders: p.sliders });
@@ -456,21 +458,22 @@ function turnedParabolas(p: GraphsPage): GeoObj[] {
   });
 }
 
-/** What a Graphs page holds that the card can't carry yet, one entry per object. */
-export function graphsUnwritten(p: GraphsPage): UnwrittenKind[] {
+/** What a Graphs page holds that the card can't carry yet, one entry per object. functions: the problem's own (engine/client.ts's definedFunctions), which a 3D graph may call. */
+export function graphsUnwritten(p: GraphsPage, functions?: ReadonlyMap<string, { body: string }>): UnwrittenKind[] {
   const n = (k: UnwrittenKind, count: number): UnwrittenKind[] => Array<UnwrittenKind>(count).fill(k);
   return [
     ...n("de", (p.des?.length ?? 0) - sameStart(p).length),
     ...n("deMany", sameStart(p).length - systemEquations(p).length),
+    ...n("deAxes", p.deSettings?.axes && p.des?.length && !systemAxes(p) ? 1 : 0),
     ...n("sequence", (p.sequences ?? []).filter((s) => !fitsSequence(s)).length),
     ...n("customPlot", (p.customPlots ?? []).filter((c) => !plotted(p, c)).length),
     // What's drawn on it is written as a Geometry page's is, so it leaves out the same.
     ...geometryUnwritten(drawn(p), 1),
     ...n("parabola", turnedParabolas(p).length),
     ...n("arc", brokenArcs(p).length),
-    ...unwritten3d(p),
-    // What Analyze Graph found and left marked: points, areas, lines and values.
-    ...n("mark", p.marks.length),
+    ...unwritten3d(p, functions),
+    // What Analyze Graph found and left marked, where the card has no such thing (marks.ts).
+    ...n("mark", marksUnwritten(p)),
     // A picture that came in with the file: an unedited page writes its card back with it.
     ...n("picture", p.image ? 1 : 0),
   ];
@@ -671,7 +674,27 @@ function sameStart(p: GraphsPage): GraphDE[] {
 const deText = (d: GraphDE) => tiExpression(d.rhs.replace(/(?<![\p{L}\p{N}_.])y(?![\p{L}\p{N}_(.])/gu, `y${d.y}`));
 
 /** What two Graphs pages' Diff Eqs must share to be the one system the handheld keeps for a problem. */
-const systemKey = (p: GraphsPage) => JSON.stringify([systemEquations(p).map((d) => [d.y, deText(d), d.x0, d.y0]), p.deSettings ?? DE_DEFAULTS]);
+const systemKey = (p: GraphsPage) => JSON.stringify([systemEquations(p).map((d) => [d.y, deText(d)]), systemStarts(systemEquations(p)), p.deSettings ?? DE_DEFAULTS]);
+
+/**
+ * The system's initial conditions, each its x₀ and every equation's y₀: the
+ * page's own, then the further ones a .tns gave its equations. An equation
+ * added since starts at 0 in those, as the handheld has it (checked on a real CX II CAS).
+ */
+function systemStarts(des: GraphDE[]): { x: number; ys: number[] }[] {
+  const further = Array.from({ length: Math.max(0, ...des.map((d) => d.starts?.length ?? 0)) }, (_, i) => ({
+    x: des.find((d) => d.starts?.[i])!.starts![i]!.x0,
+    ys: des.map((d) => d.starts?.[i]?.y0 ?? 0),
+  }));
+  return des[0]?.x0 === undefined ? further : [{ x: des[0].x0, ys: des.map((d) => d.y0!) }, ...further];
+}
+
+/** The axes a .tns gave the system, while the equations they name are in it. */
+function systemAxes(p: GraphsPage): DESettings["axes"] {
+  const axes = p.deSettings?.axes;
+  const names = systemEquations(p).map((d) => `y${d.y}`);
+  return axes?.every((a) => a === "x" || names.includes(a.replace("'", ""))) ? axes : undefined;
+}
 
 /**
  * The Graphs pages whose Diff Eqs can't go in the file: the handheld has one
@@ -689,8 +712,10 @@ export function otherSystems(pages: GraphsPage[]): Set<number> {
  * The page's Diff Eqs: the system (its eight expressions, empty where unused)
  * and, for each equation, a family of four solution graphs, one for each
  * initial condition the handheld has room for, each with its label and the
- * point it starts at. Axiom has one initial condition, so the other three
- * graphs are empty, as the handheld writes them. stat 73744 on the family has
+ * point it starts at. Axiom has one initial condition, and a .tns may have
+ * given more (GraphDE's starts); the graphs left over are empty, as the
+ * handheld writes them. With axes of its own the system is one family, y1
+ * against y2 or the like. stat 73744 on the family has
  * the handheld work the solution out as it opens the page: without it only the
  * part before x₀ is drawn, and no slope field (all checked on a real CX II CAS).
  */
@@ -712,30 +737,32 @@ function deObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
     ]);
   });
   const system = objs.add("systexpression", "r_systexpr", eqs, [["lbl", "DE1"]]);
-  des.forEach((d, i) => {
+  const axes = systemAxes(p);
+  const starts = systemStarts(des);
+  (axes ? des.slice(0, 1) : des).forEach((d, i) => {
     const family = objs.add("diffeqfoc", "rdfqfoc", [sys, system], [
       ["asho", d.hidden ? 0 : 1],
       ["lbl", `de1_${i + 1}`],
       ["stat", 73744],
     ]);
     // The handheld's own colours for the three spare solutions.
-    [deColour(p, d), ...["#0000ff", "#ff0000", "#000000"].map(ggColour)].forEach((colour, j) => {
-      const start = j === 0 && d.x0 !== undefined && d.y0 !== undefined ? { x: d.x0, y: d.y0 } : null;
+    const spare = ["#0000ff", "#ff0000", "#000000"].map(ggColour);
+    const looks = [...(d.x0 === undefined && starts.length ? [] : [{ alco: deColour(p, d), ...d.look }]), ...(d.starts ?? []).map((s) => s.look)];
+    Array.from({ length: Math.max(4, starts.length) }, (_, j) => {
+      const look: Record<string, string | number> = { alco: spare[j - 1] ?? spare[0]!, ...looks[j] };
+      const colour = look.alco!;
+      const start = starts[j] ? { x: starts[j].x, y: starts[j].ys[i]! } : null;
+      const text = axes ? `(${axes.map((a) => (a === "x" ? a : `${a}_${j + 1}`)).join(",")})` : `y${d.y}_${j + 1}`;
       const graph = objs.add("graphdfq", ["obj_seq", `<gg:i>${j}</gg:i>`], [family], [
         ["dfqn", "DE1"],
         ["dsln", j + 1],
         ["deq1", i + 1],
         ["deq2", i + 2],
         ["alco", colour],
-        ["apst", 0],
-        ["apth", 0],
-        ["asho", 1],
-        ["adst", 2],
-        ["ansy", 2],
-        ["adcn", 0],
+        ...Object.entries(SOLUTION_LOOK).map(([k, v]): [string, string | number] => [k, look[k] ?? v]),
       ]);
       objs.add("label", ["lbl_gdfq", "<gg:t>0</gg:t><gg:dx>0</gg:dx><gg:dy>0</gg:dy>"], [graph], [
-        ["chrs", chrs("1 1 3 0 0 0", j ? "" : `y${d.y}_1`)],
+        ["chrs", chrs("1 1 3 0 0 0", j && !start ? "" : text)],
         ["deta", 1],
         ["atta", 1],
         ["atco", colour],
@@ -761,10 +788,12 @@ function deObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
  * y1′'s own function. de1's x is how it's solved, by commas: the method (0
  * Euler, 1 Runge-Kutta), the field (0 none, 1 slope), the axes (0 x and y),
  * the plot's start, end and step, the field's resolution, Euler's iterations,
- * Runge-Kutta's error tolerance, 0; how many equations and their y's; how many
- * initial conditions and each one's x₀ and y₀s; 1, which equations are plotted
- * (−1 with a bit cleared for each that isn't), and what's on the axes (all
- * checked on a real CX II CAS). The solutions' own lists (de1.x_01 …) are left
+ * Runge-Kutta's error tolerance, the x a direction field (field 2) is drawn
+ * at; how many equations and their y's; how many initial conditions, their
+ * x₀s, then each equation's y₀s; 1 (0 with a y1′ on an axis), which equations are plotted
+ * (−1 with a bit cleared for each that isn't), and what's on the axes (axes 1
+ * when they're the student's own): each one's kind (4 x, 1 y1, 2 y1′), then
+ * their y's (all checked on a real CX II CAS). The solutions' own lists (de1.x_01 …) are left
  * out: the handheld works them out again.
  */
 export function deSym(p: GraphsPage): (SymVar & { name: string })[] {
@@ -772,14 +801,21 @@ export function deSym(p: GraphsPage): (SymVar & { name: string })[] {
   if (!des.length) return [];
   const s = p.deSettings ?? DE_DEFAULTS;
   const names = des.map((d) => `y${d.y}`);
-  const start = des[0]!.x0 === undefined ? [0] : [1, ggNum(des[0]!.x0), ...des.map((d) => ggNum(d.y0!))];
+  const starts = systemStarts(des);
+  const axes = systemAxes(p);
+  const field = s.field === "Slope" ? 1 : s.direction !== undefined && (axes || !s.axes) ? 2 : 0;
+  // The handheld leaves the tolerance 0 while the method is Euler, which Runge-Kutta can't use.
+  const tolerance = s.tolerance === undefined || (s.method === "Runge-Kutta" && !(s.tolerance > 0)) ? 0.001 : s.tolerance;
   const first = Math.max(0, des.findIndex((d) => !d.hidden));
   const plotted = -1 - des.reduce((bits, d, i) => bits + (d.hidden ? 2 ** i : 0), 0);
   const x = [
-    ...[s.method === "Euler" ? 0 : 1, s.field === "Slope" ? 1 : 0, 0],
-    ...[ggNum(s.start), ggNum(s.end), ggNum(s.step), s.resolution, s.iterations, 0.001, 0],
-    ...[des.length, `"${names.join(",")}"`, ...start],
-    ...[1, ggNum(plotted), 4, 1, '""', `"${names[first]}"${first + 1}`, first + 2, ""],
+    ...[s.method === "Euler" ? 0 : 1, field, axes ? 1 : 0],
+    ...[ggNum(s.start), ggNum(s.end), ggNum(s.step), s.resolution, s.iterations, ggNum(tolerance), field === 2 ? ggNum(s.direction!) : 0],
+    ...[des.length, `"${names.join(",")}"`, starts.length, ...[starts.map((q) => q.x), ...des.map((_, i) => starts.map((q) => q.ys[i]!))].flat().map(ggNum)],
+    ...[axes?.some((a) => a.endsWith("'")) ? 0 : 1, ggNum(plotted)],
+    ...(axes
+      ? [...axes.map((a) => (a === "x" ? 4 : a.endsWith("'") ? 2 : 1)), ...axes.map((a) => `"${a === "x" ? "" : a.replace("'", "")}"`)].map((v, i) => (i === 3 ? `${v}1` : v)).concat([2, ""])
+      : [4, 1, '""', `"${names[first]}"${first + 1}`, first + 2, ""]),
   ].join(",");
   return [
     { t: 5, f: 0x100000, name: "de1", value: '"DIFEQ"', x },
@@ -791,7 +827,8 @@ export function deSym(p: GraphsPage): (SymVar & { name: string })[] {
  * A Graphs page as a TI.GeoGrapher card: the window, axes and grid; the
  * functions (f1 …), relations (rel1 …), parametric (x1, y1 …) and polar (r1 …)
  * curves and scatter plots (s1 …), shown or hidden, each in its colour; what's
- * drawn on the graph (geometry-write.ts's graphConstruction); texts; Diff Eqs
+ * drawn on the graph (geometry-write.ts's graphConstruction) and what Analyze
+ * Graph marked (marks.ts); texts; Diff Eqs
  * (deObjects); sequences (sequenceObjects) and custom plots of them
  * (customPlotObjects); 3D Graphing's surfaces and view (graph3d.ts); and sliders.
  * degree: a degree in the file's Graphing Angle.
@@ -802,6 +839,8 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   const sys = axesObjects(objs, w, { axes: p.axes, grid: p.grid, endValues: !p.hideEndValues });
   const nF = p.functions.length;
   const nR = p.relations?.length ?? 0;
+  /** Each function's graph, for what Analyze Graph marked on it. */
+  const graphs = new Map<number, number>();
   objects3d(objs, p);
 
   // An expression the curves are drawn from: its text, its variables and its name (f1, rel1, x1 …).
@@ -853,6 +892,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       // alas 2: the label shows the whole function, f1(x)=x², not only f1.
       ["alas", 2],
     ]);
+    graphs.set(f.n, graph);
     // The "f1(x)=x^2" beside the curve is an object of its own, its parent the graph:
     // without it the handheld draws the curve with no label, and without alas 2 the
     // label is only "f1" (both checked on a real CX II CAS).
@@ -932,6 +972,8 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   customPlotObjects(objs, sys, p);
 
   graphConstruction(objs, sys, w, drawn(p), degree);
+  // The x axis is the first object after the axes system (axesObjects).
+  markObjects(objs, { system: sys, x: sys + 1 }, graphs, p, degree);
 
   for (const t of p.texts ?? []) {
     const at = toPage(w, t);

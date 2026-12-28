@@ -30,7 +30,7 @@ export type Look3D = {
   yres?: number;
   /** 0 (solid) to 100; 30 by default. */
   transparency?: number;
-  /** How much the light darkens a patch turned away from it: 0 to 100, 50 by default. */
+  /** How much the light whitens a patch facing it (lit): 0 to 100, 50 by default. */
   shading?: number;
   /** Line Color (the wire, black by default) and Fill Color (the surface; both sides). */
   line?: string;
@@ -40,7 +40,7 @@ export type Look3D = {
   vary?: "height" | "steepness";
   /** The context menu's Hide Label: the surface stays but its definition isn't listed. */
   noLabel?: boolean;
-  /** Conditional Attributes' Show When: the surface is drawn only where this holds (as typed, and for the engine). */
+  /** Conditional Attributes' Show When: the surface is drawn unless the problem's variables make this false (as typed, and for the engine). */
   when?: { text: string; giac: string };
 };
 
@@ -162,8 +162,14 @@ export function toBox(v: Resolved3D): (x: number, y: number, z: number) => Vec {
   return (x, y, z) => [((2 * (x - x0)) / (x1 - x0) - 1) * ax, ((2 * (y - y0)) / (y1 - y0) - 1) * ay, ((2 * (z - z0)) / (z1 - z0) - 1) * az];
 }
 
-/** How far the eye is, in box units, for Perspective View: the handheld's eye distance 1.9 looks about 4.4 half-boxes away. */
-const EYE_UNITS = 2.3;
+/**
+ * How far the eye is from the box's middle, in its own units: the eye distance
+ * counts the box's sides, which are 2 long (checked on a real CX II CAS, from
+ * eye distance 0.9 to 5).
+ */
+export const eyeAway = (v: Resolved3D) => 2 * v.dist;
+/** The nearest to the eye anything is drawn in Perspective View, in the same units. */
+export const NEAR = 0.05;
 
 /**
  * Where a point of the graph lands: screen x and y in box units from the
@@ -172,37 +178,37 @@ const EYE_UNITS = 2.3;
 export function projector(v: Resolved3D): (x: number, y: number, z: number) => Vec {
   const box = toBox(v);
   const { eye, right, up } = basis(v.theta, v.phi);
-  const far = Math.max(1.8, v.dist * EYE_UNITS);
+  const far = eyeAway(v);
   return (x, y, z) => {
     const p = box(x, y, z);
     const d = dot(p, eye);
-    const f = v.perspective ? far / (far - d) : 1;
+    const f = v.perspective ? far / Math.max(NEAR, far - d) : 1;
     return [dot(p, right) * f, dot(p, up) * f, d];
   };
 }
 
-/** The part of a flat polygon (points [x, y, z]) inside the ranges, cut where it leaves, as the handheld clips a surface to its box. */
+/** The part of a flat polygon where `inside` (linear in x, y and z) isn't negative, cut where it leaves. */
+export function clipWhere(poly: Vec[], inside: (q: Vec) => number): Vec[] {
+  const out: Vec[] = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i]!;
+    const b = poly[(i + 1) % poly.length]!;
+    const [va, vb] = [inside(a), inside(b)];
+    if (va >= 0) out.push(a);
+    if (va >= 0 !== vb >= 0) {
+      const t = va / (va - vb);
+      out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
+    }
+  }
+  return out;
+}
+
+/** The part of a flat polygon (points [x, y, z]) inside the ranges, as the handheld clips a surface to its box. */
 export function clipToRange(poly: Vec[], range: readonly number[]): Vec[] {
   let out = poly;
   for (let axis = 0; axis < 3 && out.length; axis++) {
-    for (const [bound, keep] of [
-      [range[axis * 2]!, (q: number, b: number) => q >= b],
-      [range[axis * 2 + 1]!, (q: number, b: number) => q <= b],
-    ] as const) {
-      const src = out;
-      out = [];
-      for (let i = 0; i < src.length; i++) {
-        const a = src[i]!;
-        const b = src[(i + 1) % src.length]!;
-        const ina = keep(a[axis]!, bound);
-        const inb = keep(b[axis]!, bound);
-        if (ina) out.push(a);
-        if (ina !== inb) {
-          const t = (bound - a[axis]!) / (b[axis]! - a[axis]!);
-          out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]);
-        }
-      }
-    }
+    out = clipWhere(out, (q) => q[axis]! - range[axis * 2]!);
+    out = clipWhere(out, (q) => range[axis * 2 + 1]! - q[axis]!);
   }
   return out;
 }
@@ -220,6 +226,29 @@ export function tickStep(scale: string | undefined, lo: number, hi: number): num
 export const num3 = (v: number) => String(Number(v.toPrecision(10))).replace("-", "−");
 
 // ─── The surfaces ──────────────────────────────────────────────────────────
+
+/** A condition as typed, or as the engine writes one: a |, a comparison, when or piecewise. */
+const CONDITION = /[<>≤≥≠|]|(?<!:)=|\b(?:when|piecewise)\(/;
+
+/**
+ * Whether a 3D graph's expression has a condition in it, or calls a function
+ * that has (h(x) after h(x):=x|x>0). The handheld takes none in 3D, not even
+ * k=2 after a |: it says "Syntax" when one is typed, and draws nothing for one
+ * in a file (checked on a real CX II CAS). `functions` are the problem's own,
+ * as engine/client.ts's definedFunctions gives them.
+ */
+export function hasCondition(text: string, functions: ReadonlyMap<string, { body: string }> = new Map()): boolean {
+  const seen = new Set<string>();
+  const has = (t: string): boolean =>
+    CONDITION.test(t) ||
+    [...t.matchAll(/([\p{L}_][\p{L}\p{N}_]*)\(/gu)].some(([, name]) => {
+      const f = functions.get(name!);
+      if (!f || seen.has(name!)) return false;
+      seen.add(name!);
+      return has(f.body);
+    });
+  return has(text);
+}
 
 /** A page's graphs in 3D by name: z1 …, then xp1 … for the parametric ones. */
 export function surfaceList(p: GraphsPage): { name: string; hidden?: boolean; look?: Look3D }[] {
@@ -546,12 +575,27 @@ export function graph3dDone(p: GraphsPage, built: string, palette: [string, stri
 
 // ─── Colours ───────────────────────────────────────────────────────────────
 
-/** The handheld fills z1 blue, z2 dark grey, z3 red, z4 magenta, z5 green and z6 gold, then round again (checked on a real CX II CAS). */
-const FILLS = ["#5555ff", "#484848", "#ff4a4a", "#e83ee8", "#45a845", "#c8b450"];
+/** The handheld fills z1 blue, z2 red, z3 black, z4 magenta, z5 green, z6 orange and z7 brown, then round again, and xp1, xp2 … the same (checked on a real CX II CAS). */
+const FILLS = ["#0000ff", "#ff0000", "#000000", "#ff00ff", "#008000", "#ff9933", "#993300"];
 export function defaultFill(name: string): string {
-  const m = /^(z|xp)(\d+)$/.exec(name);
-  const n = m ? Number(m[2]) - 1 + (m[1] === "xp" ? 3 : 0) : 0;
+  const n = Number(/^(?:z|xp)(\d+)$/.exec(name)?.[1] ?? 1) - 1;
   return FILLS[n % FILLS.length]!;
+}
+
+/**
+ * A surface's colour where its normal is `n`, under the light: white, from
+ * over the eye's right shoulder (1 right, 1 up and 2 back towards the eye),
+ * added by the cube of how squarely the surface faces it, times Shading. So
+ * a surface turned away keeps its own colour, and one facing the light at
+ * Shading 100 is white. The side seen is the side lit (all measured on a
+ * real CX II CAS, over 40 planes and two views).
+ */
+export function lit(colour: [number, number, number], n: Vec, theta: number, phi: number, shading: number): [number, number, number] {
+  const { eye, right, up } = basis(theta, phi);
+  const side = Math.sign(dot(n, eye)) / (Math.hypot(...n) || 1);
+  const facing = ((dot(n, right) + dot(n, up) + 2 * dot(n, eye)) * side) / Math.sqrt(6);
+  const white = (shading / 100) * Math.max(0, facing) ** 3;
+  return colour.map((c) => Math.round(c + (255 - c) * white)) as [number, number, number];
 }
 
 /** A colour along blue → green → red for t from 0 to 1 (Vary color by height or steepness). */
