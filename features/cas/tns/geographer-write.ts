@@ -25,9 +25,12 @@
  * card and widget around them), `ggNum`, `ggColour`, `pageSurface` and
  * `toPage`.
  */
+import { resolve, type GeoObj } from "../geometry/model";
 import { windowNumber, type GraphWindow } from "../graphs/model";
-import { DE_DEFAULTS, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
+import { DE_DEFAULTS, type CustomPlot, type GeometryPage, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
 import type { SymVar } from "./sym";
+import { geometrySym, geometryUnwritten, graphConstruction } from "./geometry-write";
+import { objects3d, shaded, sym3d, unwritten3d } from "./graph3d";
 import { TI_E, toTiChars } from "./ti-text";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -62,8 +65,12 @@ const TI_COLOURS: Record<string, string> = {
 /** The curve colours a page takes in turn when none is chosen (graphs-app.tsx's CURVE, by name). */
 const AUTO = ["Blue", "Red", "Green", "Orange", "Purple", "Teal"];
 const autoColour = (n: number) => TI_COLOURS[AUTO[(((n - 1) % AUTO.length) + AUTO.length) % AUTO.length]!]!;
+/** In the handheld's own shade: a curve in any other turns black there once a slider redraws it (checked on a real CX II CAS). */
 const colourOf = (chosen: string | undefined, n: number) =>
-  ggColour(chosen && chosen !== "Auto" ? (TI_COLOURS[chosen] ?? (chosen.startsWith("#") ? chosen : autoColour(n))) : autoColour(n));
+  ggColour(shaded(chosen && chosen !== "Auto" ? (TI_COLOURS[chosen] ?? (chosen.startsWith("#") ? chosen : autoColour(n))) : autoColour(n)));
+
+/** The same colour as a variable's c: 0xRRGGBB, one less red than on the card (255 is its 254), as the handheld has its own brown and dark grey. */
+const rgb = (card: number) => (card >>> 16 === 0xfe ? card + 0x010000 : card - 0x010000);
 
 /** Where the window's surface sits on a full page (cm): x, y its bottom-left corner. */
 export const pageSurface = { x: 34.0125786163522, y: 38.6415094339623, w: 32, h: 21.3333333333333 };
@@ -338,11 +345,25 @@ export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}
   return sys;
 }
 
-/** The card around a figure: one TI.GeoGrapher widget; `widgets` follow the figure (sliders). */
-export function geoGrapherCard(objs: GgObjects, widgets = ""): string {
+/**
+ * What the page shows (mode) and the figure's other settings, as the handheld
+ * writes them for a new page: with the mode alone, it draws the 2D page's
+ * texts and labels over the 3D view (checked on a real CX II CAS).
+ */
+const figureSettings = (mode: number) => {
+  const n = ggNum(-1);
+  const f: [string, string | number][] = [
+    ["geos", 1], ["geou", "cm"], ["mode", mode], ["trst", n], ["trmd", 0], ["trpi", 0], ["trcm", 0], ["bkgp", 0], ["gcid", n], ["scle", 1],
+    ["rscl", 1], ["dpik", 0], ["qmax", 0], ["prek", 1], ["aspa", n], ["aspp", n], ["aspo", n], ["afsh", 1], ["acod", 1],
+  ];
+  return f.map(([k, v]) => `<gg:${k}>${v}</gg:${k}>`).join("");
+};
+
+/** The card around a figure: one TI.GeoGrapher widget; `widgets` follow the figure (sliders). mode: what the page shows, 3 for 3D Graphing. */
+export function geoGrapherCard(objs: GgObjects, widgets = "", mode?: number): string {
   // The page is 100 cm square; the screen shows the part whose top-left corner is (vpx, vpy).
   // Without it the handheld shows another part, and free points and texts land away from the axes.
-  const view = `<gg:w>100</gg:w><gg:h>100</gg:h><gg:vpx>${ggNum(pageView.x)}</gg:vpx><gg:vpy>${ggNum(pageView.y)}</gg:vpy>`;
+  const view = `<gg:w>100</gg:w><gg:h>100</gg:h><gg:vpx>${ggNum(pageView.x)}</gg:vpx><gg:vpy>${ggNum(pageView.y)}</gg:vpy>${mode === undefined ? "" : figureSettings(mode)}`;
   return (
     '<card clay="0" h1="10000" h2="10000" w1="10000" w2="10000"><isDummyCard>0</isDummyCard><flag>0</flag>' +
     '<wdgt xmlns:gg="urn:TI.GeoGrapher" type="TI.GeoGrapher" ver="1.0"><gg:mFlags>0</gg:mFlags><gg:value>1</gg:value>' +
@@ -387,22 +408,55 @@ export function sliderXml(s: Slider, index: number): string {
 }
 
 /**
+ * An expression's stat when it's one of the problem's functions (f1, u1, y1p …): without it the handheld
+ * draws the curve once and never again when a slider or a stored measurement it reads changes (checked
+ * on a real CX II CAS).
+ */
+const NAMED = 8208;
+
+/**
  * What a page holds that the card can't carry as it is, one entry per object,
  * for the student's message (export.ts's droppedMessage): left out of the file
  * (a sequence starting before n=0, a 3D graph …), or written as it
  * stands without what makes it follow its parents (a point on a locus's image).
  */
-export type UnwrittenKind = "de" | "system" | "sequence" | "surface" | "customPlot" | "drawing" | "coords" | "pointon" | "cond" | "picture";
+export type UnwrittenKind = "de" | "deMany" | "system" | "sequence" | "surface" | "customPlot" | "coords" | "pointon" | "parabola" | "cond" | "mark" | "picture";
+
+/** What's drawn on a Graphs page as the Geometry page it's written like, with the page's sliders, which its values and conditions read. */
+const drawn = (p: GraphsPage): GeometryPage => ({ kind: "geometry", id: p.id, problem: p.problem, objects: p.geo?.objects ?? [], sliders: p.sliders });
+
+/**
+ * The parabolas the handheld draws turned: from a focus and a directrix that slants, in a window whose
+ * two scales differ. It takes the axis square to the directrix as the screen shows it, not as the graph
+ * measures it (the curve's points then aren't as far from one as from the other). An upright or level
+ * directrix is right in any window, and so is every other conic. Checked on a real CX II CAS.
+ */
+function turnedParabolas(p: GraphsPage): GeoObj[] {
+  const w = p.window;
+  const [x, y] = [pageSurface.w / (w.xmax - w.xmin), pageSurface.h / (w.ymax - w.ymin)];
+  if (Math.abs(x / y - 1) < 0.01) return [];
+  const page = drawn(p);
+  const shapes = resolve(page.objects, { vars: Object.fromEntries((p.sliders ?? []).map((s) => [s.name, s.value])) });
+  return page.objects.filter((o) => {
+    const s = o.kind === "conic" && o.type === "parabola" ? shapes.get(o.of[1]!) : undefined;
+    return s?.t === "line" && Math.abs(s.q.x - s.p.x) > 1e-9 && Math.abs(s.q.y - s.p.y) > 1e-9;
+  });
+}
 
 /** What a Graphs page holds that the card can't carry yet, one entry per object. */
 export function graphsUnwritten(p: GraphsPage): UnwrittenKind[] {
   const n = (k: UnwrittenKind, count: number): UnwrittenKind[] => Array<UnwrittenKind>(count).fill(k);
   return [
-    ...n("de", (p.des?.length ?? 0) - systemEquations(p).length),
+    ...n("de", (p.des?.length ?? 0) - sameStart(p).length),
+    ...n("deMany", sameStart(p).length - systemEquations(p).length),
     ...n("sequence", (p.sequences ?? []).filter((s) => !fitsSequence(s)).length),
-    ...n("customPlot", p.customPlots?.length ?? 0),
-    ...n("surface", (p.surfaces?.length ?? 0) + (p.psurfaces?.length ?? 0)),
-    ...n("drawing", (p.geo?.objects ?? []).filter((o) => o.kind !== "point").length),
+    ...n("customPlot", (p.customPlots ?? []).filter((c) => !plotted(p, c)).length),
+    // What's drawn on it is written as a Geometry page's is, so it leaves out the same.
+    ...geometryUnwritten(drawn(p), true),
+    ...n("parabola", turnedParabolas(p).length),
+    ...unwritten3d(p),
+    // What Analyze Graph found and left marked: points, areas, lines and values.
+    ...n("mark", p.marks.length),
     // A picture that came in with the file: an unedited page writes its card back with it.
     ...n("picture", p.image ? 1 : 0),
   ];
@@ -450,6 +504,7 @@ function sequenceObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
       ["acol", colour],
       ["relv", text],
       ["lbl", name],
+      ["stat", NAMED],
     ]);
     const range: [string, string | number][] = [
       ["step", s.nstep],
@@ -501,6 +556,65 @@ function sequenceObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
   }
 }
 
+/** The sequences a custom plot pairs, when the card has both. */
+function plotted(p: GraphsPage, c: CustomPlot): [GraphSequence, GraphSequence] | null {
+  const [x, y] = [c.x, c.y].map((n) => (p.sequences ?? []).find((s) => s.n === n && fitsSequence(s)));
+  return x && y ? [x, y] : null;
+}
+
+/**
+ * The page's custom plots (p1 …), one sequence's terms against another's: an
+ * expression for each sequence, the pair that carries the plot's name, the
+ * plot (its parents the axes and the pair) and its label (all as the handheld
+ * writes them itself, checked on a real CX II CAS). n runs from 1 to 99: what
+ * the handheld sets each time it opens a file, whatever the file says. A plot
+ * isn't a variable of the problem, so sequenceSym has nothing for it.
+ */
+function customPlotObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
+  for (const c of [...(p.customPlots ?? [])].sort((a, b) => a.n - b.n)) {
+    const pair = plotted(p, c);
+    if (!pair) continue;
+    const names = pair.map((s) => `u${s.n}`);
+    // The colour the page draws it in.
+    const colour = colourOf(c.colour, c.n + 4);
+    const shown = c.hidden ? 0 : 1;
+    const terms = names.map((u) =>
+      objs.add("expression", "r_expr", [], [
+        ["expr", `${u}(n)`],
+        ["prms", "n"],
+        ["xtpe", 1],
+        ["acol", ggColour("#000000")],
+        ["relv", `${u}(n)`],
+        ["lbl", u],
+        ["stat", 73744],
+      ]),
+    );
+    const both = objs.add("systexpression", "r_systexpr", terms, [["lbl", `p${c.n}`]]);
+    const plot = objs.add("graphphs", ["graphphs_e", "<gg:step>1</gg:step><gg:nmpt>100</gg:nmpt><gg:nmin>1</gg:nmin><gg:nmax>99</gg:nmax>"], [sys, both], [
+      ["pre1", names[0]!],
+      ["pre2", names[1]!],
+      ["pvar", "n"],
+      ["pnam", `p${c.n}`],
+      ["alco", colour],
+      ["apst", 0],
+      ["apth", 0],
+      ["asho", shown],
+      ["adst", 0],
+      ["ansy", 0],
+      ["adcn", c.joined ? 1 : 0],
+      ["asqm", 3],
+    ]);
+    objs.add("label", ["lbl_gphs", "<gg:n>1</gg:n><gg:dx>0</gg:dx><gg:dy>0</gg:dy>"], [plot], [
+      ["chrs", chrs("1 1 3 0 0 0", `p${c.n}:(${names.map((u) => `${u}(n)`).join(",")})`)],
+      ["deta", 1],
+      ["atta", 1],
+      ["atco", colour],
+      ["afon", 0],
+      ["asho", shown],
+    ]);
+  }
+}
+
 /**
  * The page's sequences as the problem's variables: u1(n), a function marked as
  * a sequence (0x80000) with x, how it's worked out (the first n, minus how
@@ -512,7 +626,7 @@ export function sequenceSym(p: GraphsPage): (SymVar & { name: string })[] {
   return (p.sequences ?? []).filter(fitsSequence).flatMap((s) => {
     const value = tiExpression(s.rhs);
     const init = initialTerms(s);
-    const c = (seqColour(p, s) ^ 0x010000) >>> 0;
+    const c = rgb(seqColour(p, s));
     return [
       { t: 6, f: 0x80000, name: `u${s.n}`, params: "n", value, c, x: `${ggNum(s.nmin)},${init.length ? `−${init.length}` : 0},0,${value}` },
       { t: 1, f: 256, name: `u${s.n}.initialterms`, value: `{${init.join(",")}}` },
@@ -531,10 +645,12 @@ const deColour = (p: GraphsPage, d: GraphDE) =>
  * number of initial conditions" (checked on a real CX II CAS). The first one
  * shown sets the start.
  */
-function systemEquations(p: GraphsPage): GraphDE[] {
+const systemEquations = (p: GraphsPage): GraphDE[] => sameStart(p).slice(0, 8);
+/** The page's Diff Eqs that start where the first one shown does, in order. */
+function sameStart(p: GraphsPage): GraphDE[] {
   const des = [...(p.des ?? [])].sort((a, b) => a.n - b.n);
   const x0 = (des.find((d) => !d.hidden) ?? des[0])?.x0;
-  return des.filter((d) => d.x0 === x0).slice(0, 8);
+  return des.filter((d) => d.x0 === x0);
 }
 
 /** y′ as the handheld keeps it. Axiom also takes a plain y for the equation's own y1; the handheld doesn't. */
@@ -578,6 +694,7 @@ function deObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
       ["acol", ggColour("#000000")],
       ["relv", text],
       ["lbl", d ? `y${d.y}p` : ""],
+      ["stat", d ? NAMED : 16],
     ]);
   });
   const system = objs.add("systexpression", "r_systexpr", eqs, [["lbl", "DE1"]]);
@@ -659,16 +776,19 @@ export function deSym(p: GraphsPage): (SymVar & { name: string })[] {
 /**
  * A Graphs page as a TI.GeoGrapher card: the window, axes and grid; the
  * functions (f1 …), relations (rel1 …), parametric (x1, y1 …) and polar (r1 …)
- * curves and scatter plots (s1 …), shown or hidden, each in its colour; free
- * points; texts; Diff Eqs (deObjects); sequences (sequenceObjects); and sliders. 3D graphs
- * and constructions other than free points aren't written yet (graphsUnwritten).
+ * curves and scatter plots (s1 …), shown or hidden, each in its colour; what's
+ * drawn on the graph (geometry-write.ts's graphConstruction); texts; Diff Eqs
+ * (deObjects); sequences (sequenceObjects) and custom plots of them
+ * (customPlotObjects); 3D Graphing's surfaces and view (graph3d.ts); and sliders.
+ * degree: a degree in the file's Graphing Angle.
  */
-export function graphsCard(p: GraphsPage): string {
+export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   const w = p.window;
   const objs = new GgObjects();
   const sys = axesObjects(objs, w, { axes: p.axes, grid: p.grid, endValues: !p.hideEndValues });
   const nF = p.functions.length;
   const nR = p.relations?.length ?? 0;
+  objects3d(objs, p);
 
   // An expression the curves are drawn from: its text, its variables and its name (f1, rel1, x1 …).
   const expression = (text: string, prms: string, lbl: string, colour: number, rhs = text, xtpe = prms ? 1 : 0) =>
@@ -679,6 +799,7 @@ export function graphsCard(p: GraphsPage): string {
       ["acol", colour],
       ["relv", rhs],
       ["lbl", lbl],
+      ["stat", NAMED],
     ]);
   const look = (attrs: { weight?: string; style?: string } | undefined): [string, number][] => [
     ["apst", STYLE[attrs?.style ?? ""] ?? 0],
@@ -794,18 +915,9 @@ export function graphsCard(p: GraphsPage): string {
 
   deObjects(objs, sys, p);
   sequenceObjects(objs, sys, p);
+  customPlotObjects(objs, sys, p);
 
-  for (const o of p.geo?.objects ?? []) {
-    if (o.kind !== "point") continue;
-    const at = toPage(w, o);
-    objs.add("point", "point_", [], [
-      ["x", ggNum(at.x)],
-      ["y", ggNum(at.y)],
-      ["acol", ggColour("#000000")],
-      ["asho", o.hidden ? 0 : 1],
-      ["lbl", o.label ?? ""],
-    ]);
-  }
+  graphConstruction(objs, sys, w, drawn(p), degree);
 
   for (const t of p.texts ?? []) {
     const at = toPage(w, t);
@@ -821,19 +933,18 @@ export function graphsCard(p: GraphsPage): string {
     ]);
   }
 
-  return geoGrapherCard(objs, (p.sliders ?? []).map(sliderXml).join(""));
+  return geoGrapherCard(objs, (p.sliders ?? []).map(sliderXml).join(""), p.view === "3d" ? 3 : undefined);
 }
 
 /**
  * The page's curves and sliders as the problem's variables (TI's <sym> entries), as
  * the handheld keeps them: functions (t 6) f1(x), rel1(x,y), x1(t) and y1(t), r1(θ),
- * each slider's variable (t 3) at its value, Diff Eqs (deSym) and sequences (sequenceSym).
+ * each slider's variable (t 3) at its value, Diff Eqs (deSym), sequences (sequenceSym) and surfaces (graph3d.ts).
  */
-export function graphsSym(p: GraphsPage): (SymVar & { name: string })[] {
+export function graphsSym(p: GraphsPage, degree = Math.PI / 180): (SymVar & { name: string })[] {
   const out: (SymVar & { name: string })[] = [];
   // Each curve's colour goes with it as plain 0xRRGGBB (the entry's c): the handheld draws a
   // function from its entry's colour, black for 0 (checked on a real CX II CAS: f1 is c 255, blue).
-  const rgb = (cardColour: number) => (cardColour ^ 0x010000) >>> 0;
   const nF = p.functions.length;
   const nR = p.relations?.length ?? 0;
   const nP = (p.parametrics ?? []).filter((c) => !c.polar).length;
@@ -845,6 +956,8 @@ export function graphsSym(p: GraphsPage): (SymVar & { name: string })[] {
     else out.push({ t: 6, name: `x${c.n}`, params: "t", value: tiExpression(c.x), c: k }, { t: 6, name: `y${c.n}`, params: "t", value: tiExpression(c.y), c: k });
   }
   for (const s of p.sliders ?? []) out.push({ t: 3, name: s.name, value: ggNum(s.value) });
-  out.push(...deSym(p), ...sequenceSym(p));
+  // What's measured on the graph and stored in a variable, which its conditions and functions read.
+  for (const v of geometrySym(drawn(p), degree)) if (!p.sliders?.some((s) => s.name === v.name)) out.push({ t: 3, ...v });
+  out.push(...deSym(p), ...sequenceSym(p), ...sym3d(p));
   return out;
 }

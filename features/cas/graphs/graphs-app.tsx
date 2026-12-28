@@ -68,6 +68,9 @@ const deColour = (page: GraphsPage, n: number) =>
   ownColour(page.des?.find((d) => d.n === n)?.colour) ??
   curveColour(page.functions.length + (page.relations?.length ?? 0) + (page.parametrics?.length ?? 0) + n);
 
+/** A Custom plot draws its sequences' terms from n=1 to this one, as the handheld's does each time a document opens. */
+const CUSTOM_LAST = 99;
+
 /**
  * The Graphs page: axes with a tick per unit and the window's end values,
  * each function in its colour with its "f1(x)=…" label beside the curve,
@@ -290,13 +293,18 @@ export function GraphsApp({
     void (async () => {
       await giac(SEQ_TERMS);
       const terms = new Map<number, number[]>();
-      for (const s of sequences) terms.set(s.n, parseTerms(await giac(seqTermsCommand(seqName(page.id, s.n), s.depth, s.initValues, s.nmin, s.nmax))));
+      // A Custom plot has its own n range, whatever its sequences': only the terms before a recursive
+      // one's first are missing, so one in n alone is worked out from n=1 (checked on a real CX II CAS).
+      const first = (s: (typeof sequences)[number]) => (customs.length && !s.initValues.length ? Math.min(1, s.nmin) : s.nmin);
+      const last = (s: (typeof sequences)[number]) => (customs.length ? Math.max(s.nmax, CUSTOM_LAST) : s.nmax);
+      for (const s of sequences) terms.set(s.n, parseTerms(await giac(seqTermsCommand(seqName(page.id, s.n), s.depth, s.initValues, first(s), last(s)))));
       const out: { n: number; custom?: boolean; pts: [number, number][] }[] = [];
       for (const s of sequences) {
         if (s.hidden) continue;
         const pts: [number, number][] = [];
         (terms.get(s.n) ?? []).forEach((v, i) => {
-          if (i % s.nstep === 0) pts.push([s.nmin + i, v]);
+          const n = first(s) + i;
+          if (n >= s.nmin && n <= s.nmax && (n - s.nmin) % s.nstep === 0) pts.push([n, v]);
         });
         out.push({ n: s.n, pts });
       }
@@ -305,7 +313,7 @@ export function GraphsApp({
         if (c.hidden || !sx || !sy) continue;
         const [tx, ty] = [terms.get(c.x) ?? [], terms.get(c.y) ?? []];
         const pts: [number, number][] = [];
-        for (let k = Math.max(sx.nmin, sy.nmin); k <= Math.min(sx.nmax, sy.nmax); k++) pts.push([tx[k - sx.nmin]!, ty[k - sy.nmin]!]);
+        for (let k = Math.max(1, first(sx), first(sy)); k <= CUSTOM_LAST; k++) pts.push([tx[k - first(sx)]!, ty[k - first(sy)]!]);
         out.push({ n: c.n, custom: true, pts });
       }
       if (!cancelled) setSeqPts(out);
@@ -849,14 +857,15 @@ export function GraphsApp({
       }
       g.restore();
     }
-    // Sequences: a dot per term, joined where the handheld's file joined them; a Custom plot's dots joined, as the handheld draws them.
+    // Sequences: a dot per term, joined where the handheld's file joined them; a Custom plot's the same (dots alone unless its Attributes join them, checked on a real CX II CAS).
     const ww = page.window;
     const X = (x: number) => ((x - ww.xmin) / (ww.xmax - ww.xmin)) * size.w;
     const Y = (y: number) => ((ww.ymax - y) / (ww.ymax - ww.ymin)) * size.h;
     for (const s of seqPts) {
-      g.fillStyle = g.strokeStyle = s.custom ? curveColour(s.n + 4) : seqColour(page, s.n);
+      const custom = page.customPlots?.find((c) => c.n === s.n);
+      g.fillStyle = g.strokeStyle = s.custom ? (ownColour(custom?.colour) ?? curveColour(s.n + 4)) : seqColour(page, s.n);
       const r = Math.max(2, size.w * 0.005);
-      if (s.custom || page.sequences?.find((q) => q.n === s.n)?.joined) {
+      if ((s.custom ? custom : page.sequences?.find((q) => q.n === s.n))?.joined) {
         g.lineWidth = Math.max(1, size.w * 0.003);
         g.beginPath();
         s.pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y)).forEach(([x, y], k) => (k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))));

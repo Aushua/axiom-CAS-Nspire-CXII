@@ -175,6 +175,10 @@ describe("export", () => {
     );
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { pointon: 2 } })).toBe("2 points on images of loci are written where they stand: on the handheld they don't move with what they're built on.");
     expect(leftOut({ dropped: 0, droppedKinds: [], unwritten: { pointon: 2 } })).toBe(0);
+    // What Analyze Graph marked is named, but doesn't stop the document going back to its file.
+    expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { mark: 2 } })).toBe("2 results Analyze Graph marked can't be written to .tns yet, so they're left out. The rest is in the file.");
+    expect(leftOut({ dropped: 0, droppedKinds: [], unwritten: { mark: 2 } })).toBe(0);
+    expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { parabola: 1 } })).toBe("A parabola with a slanting directrix is drawn turned on the handheld, unless you use Zoom – Square first.");
   });
 
   it("writes a Program Editor page's text in TI's characters", () => {
@@ -208,6 +212,10 @@ describe("export", () => {
     };
     const second = problemCurveNames([seqPage(1, "u1(n-1)+1"), seqPage(2, "2*u1(n-1)")]).get(2);
     expect([second?.sequences?.map((s) => [s.n, s.rhs]), second?.customPlots]).toEqual([[[2, "2*u2(n-1)"]], [{ n: 1, x: 2, y: 2 }]]);
+    // Its z1 and xp1 too, the parametric one past a variable called yp2.
+    const surfaces = (id: number, text: string): Page => ({ ...(newPage("graphs", 1) as GraphsPage), id, surfaces: [{ n: 1, text, row: [] }], psurfaces: [{ n: 1, texts: [text, "t", "u"], rows: [], range: [0, 1, 0, 1] }] });
+    const third = problemCurveNames([surfaces(1, "x"), surfaces(2, "3"), surfaces(3, "x")], new Set(["yp2"]));
+    expect([third.get(2)?.surfaces?.[0]?.n, third.get(2)?.psurfaces?.[0]?.n, third.get(3)]).toEqual([2, 3, undefined]);
     const p1 = decodeTns(exportTns({ title: "t", active: 0, pages: [a, b] }, DEFAULT_SETTINGS).bytes).xml.get("Problem1.xml")!;
     expect([...p1.matchAll(/<n>(f\d+)<\/n>/g)].map((m) => m[1])).toEqual(["f1", "f2", "f3"]);
     expect([...p1.matchAll(/<gg:pref>(f\d+)\(x\)<\/gg:pref>/g)].map((m) => m[1])).toEqual(["f1", "f2", "f3"]);

@@ -17,14 +17,15 @@
  */
 import { meet, paramAt, resolve, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { autoScale, windowInput, type GraphWindow } from "../graphs/model";
-import { DE_DEFAULTS, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
+import { DE_DEFAULTS, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
 import { textWidth } from "./geographer-write";
+import { read3d, type Read3d, unshaded } from "./graph3d";
 
 /** One object of <gg:objs>: its element name and its children's text by name. */
 export type RawObj = { type: string; fields: Record<string, string> };
 
-export type GeoGrapherPage = {
+export type GeoGrapherPage = Read3d & {
   /** Graphs when it has graphs or shows its axes; else plane Geometry. */
   app: "graphs" | "geometry";
   window: GraphWindow;
@@ -42,6 +43,8 @@ export type GeoGrapherPage = {
   scatters: { n: number; x: string; y: string; hidden?: boolean }[];
   /** Sequences (u1 …): the term, the initial terms as typed and their values, and the n range and step. */
   sequences: Omit<GraphSequence, "row" | "depth">[];
+  /** Custom plots (p1 …) of one sequence's terms against another's. */
+  customPlots: CustomPlot[];
   /** Differential equations (d1 …), and their settings where they aren't Axiom's own defaults. */
   des: Omit<GraphDE, "row">[];
   deSettings?: DESettings;
@@ -77,8 +80,8 @@ const chrsText = (chrs: string) => fromTiChars(chrs.replace(/^(?:\S+(?: |$)){6}/
 const VAR = /^[A-Za-z][A-Za-z0-9_]*$/;
 const SLIDER_NAME = /^\p{L}[\p{L}\p{N}_]*$/u;
 
-/** onLost: told of each object left out (for checking a file by hand). */
-export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): GeoGrapherPage {
+/** onLost: told of each object left out (for checking a file by hand). degree: what a degree is in the file's Graphing Angle, which a Graphs page turns by (1, or π/180 in radians). */
+export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degree = 1): GeoGrapherPage {
   const axesSys = raw.find((o) => o.type === "axes_system");
   const f = axesSys?.fields ?? {};
   const [umin, umax, vmin, vmax] = [num(f.umin), num(f.umax), num(f.vmin), num(f.vmax)];
@@ -99,6 +102,9 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
   const app = f.fsmo !== undefined ? (f.fsmo === "1" && !graphs.length ? "geometry" : "graphs") : graphs.length || axisShown ? "graphs" : "geometry";
   // A Graphs page's construction is in graph coordinates; a Geometry page's in cm about the origin.
   const at = (o: RawObj): Pt | null => {
+    // A point of the axes says where it is on them, in full.
+    const on = app === "graphs" ? { x: num(o.fields["pton_axes.x"]), y: num(o.fields["pton_axes.y"]) } : null;
+    if (on && Number.isFinite(on.x) && Number.isFinite(on.y)) return on;
     const x = num(o.fields.x);
     const y = num(o.fields.y);
     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
@@ -123,7 +129,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
     }
     if (o.type === "text" && par0 && !textOf.has(par0)) textOf.set(par0, o);
   }
-  /** A length or a step on the page (cm) in the construction's units. */
+  /** A step on the page (cm) in the construction's units. A radius, a direction or a width in the file is in those units already: a circle on a graph measures its r in them, and is drawn an ellipse where they differ across and up (checked on a real CX II CAS). */
   const vec = (dx: number, dy: number): Pt => (app === "graphs" ? { x: dx * kx, y: dy * ky } : { x: dx, y: dy });
   /**
    * Where a value's text box sits, as a measurement's `at` (its middle, near its foot).
@@ -215,6 +221,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
   const parametrics: GeoGrapherPage["parametrics"] = [];
   const scatters: GeoGrapherPage["scatters"] = [];
   const sequences: GeoGrapherPage["sequences"] = [];
+  const customPlots: CustomPlot[] = [];
   const texts: GeoGrapherPage["texts"] = [];
 
   for (const o of raw) {
@@ -331,7 +338,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
           const d = o.fields[`${ctor}.ux`] !== undefined ? [num(o.fields[`${ctor}.ux`]), num(o.fields[`${ctor}.uy`])] : old;
           const s = shape(p[0]!);
           if (d.length === 2 && d.every(Number.isFinite) && s?.t === "pt") {
-            const step = vec(d[0]!, d[1]!);
+            const step = { x: d[0]!, y: d[1]! };
             const kind = ctor === "ray_p" ? "ray" : "line";
             add({ id: id(kind), kind, a: p[0]!, b: helperAt({ x: s.p.x + step.x, y: s.p.y + step.y }) }, ti, o);
           } else lose(o);
@@ -364,7 +371,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
           const third = raw.find((q) => q.fields.vx_pol !== undefined && q.fields["vx_pol.i"] === "2" && (q.fields.par ?? "").trim() === ti);
           const thirdAt = third && !(third.fields.x === "0" && third.fields.y === "0") ? at(third) : null;
           if ([d, ux, uy].every(Number.isFinite) && all && p.length === 2) {
-            const step = vec(d * ux, d * uy);
+            const step = { x: d * ux, y: d * uy };
             const c = helperAt(b?.t === "pt" ? { x: b.p.x + step.x, y: b.p.y + step.y } : (thirdAt ?? step));
             add({ id: id("rectangle"), kind: "rectangle", a: p[0]!, b: p[1]!, c }, ti, o);
             vertices.set(ids.get(ti)!, [p[0], p[1], c]);
@@ -380,8 +387,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
           add({ id: id("circle"), kind: "circle", centre: p[0], r: Math.abs(numbers.get(par[1]!)!) }, ti, o);
         else if (ctor === "circle_pp" && all && p.length === 2) add({ id: id("circle"), kind: "circle", centre: p[0]!, through: p[1]! }, ti, o);
         else if (ctor === "circle_p" && all && p.length === 1 && num(o.fields["circle_p.r"]) > 0)
-          // A circle about a point with the radius it was drawn with (cm).
-          add({ id: id("circle"), kind: "circle", centre: p[0]!, r: vec(num(o.fields["circle_p.r"]), 0).x }, ti, o);
+          // A circle about a point with the radius it was drawn with (cm, or on a graph its units).
+          add({ id: id("circle"), kind: "circle", centre: p[0]!, r: num(o.fields["circle_p.r"]) }, ti, o);
         else if (ctor === "compass_ps" && all && p.length === 2)
           // Compass: about a point, as wide as a segment.
           add({ id: id("compass"), kind: "compass", centre: p[0]!, r: [p[1]!] }, ti, o);
@@ -502,6 +509,15 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
         else lose(o);
         break;
       }
+      case "graphphs": {
+        // A custom plot (p1) of two sequences by name; adcn 1 joins its dots. Its n range isn't
+        // read: the handheld itself starts at 1 to 99 again when it opens the file.
+        const [n, x, y] = ["pnam", "pre1", "pre2"].map((k) => Number(/^[pu](\d+)$/.exec((o.fields[k] ?? "").trim())?.[1]));
+        const colour = curveHex(o.fields.alco);
+        if (x && y) customPlots.push({ n: n || customPlots.length + 1, x, y, ...(shown(o) ? {} : { hidden: true }), ...(colour ? { colour } : {}), ...(o.fields.adcn === "1" ? { joined: true } : {}) });
+        else lose(o);
+        break;
+      }
       case "scatter_plot": {
         // Its parent pairs two expressions, the x and y lists by name (s1: xs, ys).
         const pair = byId.get(par[0] ?? "");
@@ -534,6 +550,10 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
         else lose(o);
         break;
       }
+      case "graph3d":
+      case "graph3dp":
+        // 3D Graphing's surfaces and view are read on their own (graph3d.ts).
+        break;
       case "graphdfq":
         // One of a differential equation's solutions: the system has them all (readSystem).
         break;
@@ -602,6 +622,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
       else if (Number.isFinite(numbers.get(par[1] ?? "") ?? NaN)) {
         by = [p[2]];
         amount = numbers.get(par[1]!)!;
+        if (app === "graphs" && op === "rotation" && degree !== 1) amount = Number((amount / degree).toFixed(9));
       }
     }
     if (!of || !by) return lose(o);
@@ -809,7 +830,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
   }
   // An analytic window of 1 cm units with no end values is how Axiom's own axes, right across the page, are written (geometry-write.ts).
   const pageAxes = app === "geometry" && axes && hideEndValues && Math.abs(kx - 1) < 1e-9 && Math.abs(ky - 1) < 1e-9;
-  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, des, ...(system?.settings ? { deSettings: system.settings } : {}), texts, view, lost };
+  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */
@@ -895,7 +916,7 @@ function graphAttrs(o: RawObj, n: number): GraphFunction["attrs"] | undefined {
   let colour: string | undefined;
   // 0 is no colour of its own (TI writes it on numbers and texts), not #010000.
   if (o.fields.alco && Number.isInteger(c) && c > 0) {
-    const hex = `#${((c ^ 0x010000) & 0xffffff).toString(16).padStart(6, "0")}`;
+    const hex = unshaded(`#${((c ^ 0x010000) & 0xffffff).toString(16).padStart(6, "0")}`);
     if (hex !== AUTO_TI[(n - 1) % AUTO_TI.length]) colour = TI_NAMED[hex] ?? hex;
   }
   const attrs = { ...(weight ? { weight } : {}), ...(style ? { style } : {}), ...(colour ? { colour } : {}) };
@@ -905,7 +926,7 @@ function graphAttrs(o: RawObj, n: number): GraphFunction["attrs"] | undefined {
 /** A curve's colour (alco: 0xRRGGBB with the lowest bit of red flipped) as #rrggbb; 0 or nothing is none of its own. */
 function curveHex(alco: string | undefined): string | undefined {
   const c = Number(alco);
-  return alco && Number.isInteger(c) && c > 0 ? `#${((c ^ 0x010000) & 0xffffff).toString(16).padStart(6, "0")}` : undefined;
+  return alco && Number.isInteger(c) && c > 0 ? unshaded(`#${((c ^ 0x010000) & 0xffffff).toString(16).padStart(6, "0")}`) : undefined;
 }
 
 /**

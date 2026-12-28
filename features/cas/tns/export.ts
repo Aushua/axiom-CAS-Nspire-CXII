@@ -13,8 +13,9 @@
  *   Notes → TI.Notepad (r2dtotree): the original card while unedited, else written afresh
  *   Unsupported pages, and imported Graphs and Geometry pages while unedited → their original card XML
  *   Graphs made here, or imported and edited → TI.GeoGrapher (geographer-write.ts): the window,
- *     axes and grid, functions, relations, parametric and polar curves, scatter plots, free points,
- *     texts and sliders; its curves also go into the problem's variables (f1, rel1, x1/y1, r1)
+ *     axes and grid, functions, relations, parametric and polar curves, scatter plots, what's drawn
+ *     on it, 3D Graphing's surfaces and view (graph3d.ts), texts and sliders; its curves also go
+ *     into the problem's variables (f1, rel1, x1/y1, r1, z1, xp1/yp1/zp1)
  *   Geometry made here, or imported and edited → TI.GeoGrapher (geometry-write.ts): each object as
  *     the handheld's own tool builds it, on its parents, so dragging a free point on the handheld
  *     moves what's built on it; names, Attributes, measurements, Calculate, texts, the analytic
@@ -33,7 +34,7 @@ import { geometryCard, geometryRegion, geometrySym, geometryUnwritten } from "./
 import { dataGrapherCard, type DataLists } from "./datagrapher";
 import { parseValues } from "../data/plot";
 import { settingsFields } from "../state/doc-settings";
-import { columnList, SETTING_TAGS, textHash, TI_WIDTH_CQW } from "./import";
+import { columnList, graphDegree, SETTING_TAGS, textHash, TI_WIDTH_CQW } from "./import";
 import { DEFAULT_WIDTH } from "../lists/sheet";
 import { readTiColour, tiColourXml } from "./lists-colour";
 import { LAYOUTS } from "../state/layout";
@@ -89,11 +90,8 @@ function settingsXml(settings: Settings, theirs?: string): string {
   return order.map((i) => `<${SETTING_TAGS[i]}>${at(i)}</${SETTING_TAGS[i]}>`).join("");
 }
 
-/** Whether the file graphs in degrees: its own Graphing Angle (gg_graphang: 0 Auto, 1 Radian, 2 Degree, 3 Gradian), Auto being the document's. */
-function graphsInDegrees(settings: Settings, original?: string): boolean {
-  const own = /<gg_graphang>\s*(\d+)\s*<\/gg_graphang>/.exec(original ?? "")?.[1] ?? "0";
-  return own === "0" ? settings.angle === "deg" : own === "2";
-}
+/** Whether the file graphs in degrees. */
+const graphsInDegrees = (settings: Settings, original?: string) => graphDegree(settings, original) === 1;
 
 /**
  * Document.xml. An opened file's own settings that Axiom doesn't have (a
@@ -437,7 +435,7 @@ export function pendingVar(s: string): [string, SymVar] | null {
  * functions, and imported variables never opened here. Each name once: a
  * column or a graph over the engine's copy of it, either over an imported one.
  */
-function symXml(pages: Page[], pending: string[], definitions: string[] = [], attrs: Record<string, [number, number]> = {}, consts: string[] = []): string {
+function symXml(pages: Page[], pending: string[], definitions: string[] = [], attrs: Record<string, [number, number]> = {}, consts: string[] = [], degree?: number): string {
   const vars = definedVars(definitions);
   const fromPages = new Set<string>();
   for (const p of pages) {
@@ -466,7 +464,7 @@ function symXml(pages: Page[], pending: string[], definitions: string[] = [], at
     // Its sequences are always variables of the problem, and need how they're worked out beside them.
     // A system of differential equations a kept page shows is the file's own, with what Axiom doesn't hold of it.
     if (p.kind === "graphs")
-      for (const f of p.xml ? sequenceSym(p) : graphsSym(p)) {
+      for (const f of p.xml ? sequenceSym(p) : graphsSym(p, degree)) {
         if (fromPages.has(f.name) || (f.name === "de1" && pages.some((q) => q.kind === "graphs" && q.xml && q.des?.length))) continue;
         fromPages.add(f.name);
         const { name, ...v } = f;
@@ -560,33 +558,40 @@ export type ExportLoss = Pick<ExportResult, "dropped" | "droppedKinds"> & { unwr
 /** Each object's name, one and several. */
 const UNWRITTEN_NAMES: Record<UnwrittenKind, [one: string, many: string]> = {
   de: ["a differential equation that doesn't start at the first one's x₀", "differential equations that don't start at the first one's x₀"],
+  deMany: ["a differential equation past the eight the handheld solves together", "differential equations past the eight the handheld solves together"],
   system: ["a differential equation of a second Graphs page", "differential equations of a second Graphs page"],
   sequence: ["a recursive sequence starting before n=0", "recursive sequences starting before n=0"],
-  surface: ["a 3D graph", "3D graphs"],
-  customPlot: ["a custom plot", "custom plots"],
-  drawing: ["a shape drawn on a graph", "shapes drawn on graphs"],
+  customPlot: ["a custom plot of a sequence that isn't in the file", "custom plots of sequences that aren't in the file"],
+  surface: ["a 3D graph with a condition in its definition", "3D graphs with conditions in their definitions"],
   coords: ["an object's coordinates or equation", "objects' coordinates and equations"],
   pointon: ["a point on an image of a locus", "points on images of loci"],
+  parabola: ["a parabola with a slanting directrix", "parabolas with slanting directrices"],
   cond: ["a hidden object's condition", "hidden objects' conditions"],
+  mark: ["a result Analyze Graph marked", "results Analyze Graph marked"],
   picture: ["a picture behind a graph", "pictures behind graphs"],
 };
 /** Left out of the file altogether (the rest are written as they stand). */
-const LEFT_OUT: UnwrittenKind[] = ["de", "system", "sequence", "surface", "customPlot", "drawing", "coords", "picture"];
+const LEFT_OUT: UnwrittenKind[] = ["de", "deMany", "system", "sequence", "customPlot", "coords", "mark", "picture"];
 
 /** "a, b and c". */
 const listed = (items: string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** How many objects an export left out of the file (pages aside): a write-back that would lose them is refused, as for a page. */
+/**
+ * How many objects an export left out of the file (pages aside): a write-back that would lose them is
+ * refused, as for a page. Not for what Analyze Graph marked, which takes a menu pick to find again:
+ * a document is still saved to its file after finding a zero, with a word about it (droppedMessage).
+ */
 export function leftOut(r: ExportLoss): number {
-  return LEFT_OUT.reduce((n, k) => n + (r.unwritten?.[k] ?? 0), 0);
+  return LEFT_OUT.reduce((n, k) => n + (k === "mark" ? 0 : (r.unwritten?.[k] ?? 0)), 0);
 }
 
 /**
  * The warning for what an export couldn't write, or null when it wrote
  * everything: pages left out, objects on a Graphs or Geometry page left out,
  * and objects written as they stand (they don't follow their parents on the
- * handheld, or a hidden one has lost its condition).
+ * handheld, a hidden one has lost its condition, a surface with a condition in
+ * it isn't drawn, a parabola is drawn turned).
  * rest: end by saying the rest is in the file (not when nothing was written).
  */
 export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | null {
@@ -617,6 +622,10 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
         ? `${named(["pointon"])} is written where it stands: on the handheld it doesn't move with what it's built on.`
         : `${named(["pointon"])} are written where they stand: on the handheld they don't move with what they're built on.`,
     );
+  const surface = count(["surface"]);
+  if (surface) parts.push(`${named(["surface"])} ${surface === 1 ? "is" : "are"} in the file, but the handheld can't draw ${surface === 1 ? "it" : "them"}.`);
+  const turned = count(["parabola"]);
+  if (turned) parts.push(`${named(["parabola"])} ${turned === 1 ? "is" : "are"} drawn turned on the handheld, unless you use Zoom – Square first.`);
   const cond = count(["cond"]);
   if (cond)
     parts.push(
@@ -664,7 +673,7 @@ export function pythonFileNames(pages: Page[]): Map<number, string> {
 /**
  * A problem's Graphs pages renamed where two would write the same curve name
  * with different curves, by page id (pages that need no change aren't in it).
- * The handheld's f1, rel1, x1 and y1, r1, u1 are the problem's variables, one f1 a
+ * The handheld's f1, rel1, x1 and y1, r1, u1, z1, xp1 (yp1, zp1) are the problem's variables, one f1 a
  * problem: a second Graphs page's first function is f2 (checked on a real CX II
  * CAS), and a file whose two pages both graph f1 opens with two different f1s,
  * whichever page last enters it redefining the other's. A page kept as the file
@@ -680,10 +689,12 @@ export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> =
     ...(g.relations ?? []).map((r) => ({ kind: "rel", n: r.n, value: r.text })),
     ...(g.parametrics ?? []).map((c) => ({ kind: c.polar ? "r" : "x", n: c.n, value: c.polar ? c.x : `${c.x};${c.y}` })),
     ...(g.sequences ?? []).map((s) => ({ kind: "u", n: s.n, value: `${s.rhs};${s.init};${s.nmin}` })),
+    ...(g.surfaces ?? []).map((s) => ({ kind: "z", n: s.n, value: s.text })),
+    ...(g.psurfaces ?? []).map((s) => ({ kind: "xp", n: s.n, value: s.texts.join(";") })),
   ];
   /** Each name written so far, and the curve it holds. */
   const claimed = new Map<string, string>();
-  const taken = (kind: string, k: number) => claimed.has(kind + k) || reserved.has(kind + k) || (kind === "x" && reserved.has(`y${k}`));
+  const taken = (kind: string, k: number) => claimed.has(kind + k) || reserved.has(kind + k) || (kind === "x" && reserved.has(`y${k}`)) || (kind === "xp" && (reserved.has(`yp${k}`) || reserved.has(`zp${k}`)));
   for (const g of graphs) if (g.xml) for (const c of curves(g)) if (!claimed.has(c.kind + c.n)) claimed.set(c.kind + c.n, c.value);
   const out = new Map<number, GraphsPage>();
   for (const g of graphs) {
@@ -713,6 +724,8 @@ export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> =
       ...(g.parametrics ? { parametrics: g.parametrics.map((c) => ({ ...c, n: to(c.polar ? "r" : "x", c.n) })) } : {}),
       ...(g.sequences ? { sequences: g.sequences.map((s) => ({ ...s, n: to("u", s.n), rhs: terms(s.rhs) })) } : {}),
       ...(g.customPlots ? { customPlots: g.customPlots.map((c) => ({ ...c, x: to("u", c.x), y: to("u", c.y) })) } : {}),
+      ...(g.surfaces ? { surfaces: g.surfaces.map((s) => ({ ...s, n: to("z", s.n) })) } : {}),
+      ...(g.psurfaces ? { psurfaces: g.psurfaces.map((s) => ({ ...s, n: to("xp", s.n) })) } : {}),
     });
   }
   return out;
@@ -796,7 +809,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
         );
       else if ((p.kind === "notes" || p.kind === "unsupported" || p.kind === "graphs" || p.kind === "datastats" || p.kind === "geometry") && p.xml) cards.push(p.xml);
       else if (p.kind === "graphs") {
-        cards.push(graphsCard(p));
+        cards.push(graphsCard(p, graphDegree(settings, doc.tnsDocument)));
         count(graphsUnwritten(p));
       } else if (p.kind === "geometry") {
         // In a Page Layout, the view is the region's, so the same part of the plane is in the middle.
@@ -817,7 +830,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
     }
     // What the opened file's problem held that no page writes, as it came (CasDocument.tnsProblems).
     const kept = doc.tnsProblems?.[String(n)];
-    const vars = symXml(pages, doc.pendingSym?.[String(n)] ?? [], defs, kept?.attrs, kept?.consts);
+    const vars = symXml(pages, doc.pendingSym?.[String(n)] ?? [], defs, kept?.attrs, kept?.consts, graphDegree(settings, doc.tnsDocument));
     xml.set(
       `Problem${i + 1}.xml`,
       `${DECL}<prob xmlns="urn:TI.Problem" ver="1.0" pbname="${esc(doc.problemNames?.[String(n)] ?? "")}">${vars.replace(/<\/sym>$/, () => `${keptEntries(kept?.sym ?? "", vars, pages)}</sym>`)}${kept?.extra ?? ""}${cards.join("")}</prob>`,

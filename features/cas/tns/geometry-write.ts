@@ -38,9 +38,10 @@
  */
 import { conicOfFive, driverRange, mapping, pointAt, refsOf, resolve, SAMPLES, type GeoAttrs, type GeoObj, type Pt, type Shape } from "../geometry/model";
 import { freeNames } from "../geometry/numeric";
+import type { GraphWindow } from "../graphs/model";
 import type { GeometryPage } from "../state/document";
 import { LAYOUTS, type PageGroup } from "../state/layout";
-import { ggColour, ggNum, GgObjects, sliderXml, textWidth, type UnwrittenKind } from "./geographer-write";
+import { ggColour, ggNum, GgObjects, pageSurface, sliderXml, textWidth, toPage, type UnwrittenKind } from "./geographer-write";
 import { toTiChars, toTiText } from "./ti-text";
 
 /** Where Axiom's origin sits on the handheld's page (cm): its middle, near where a new page looks. */
@@ -115,6 +116,11 @@ export function geometryUnwritten(p: GeometryPage, degrees = false): UnwrittenKi
   return out;
 }
 
+/**
+ * What the page lends its figure (its sliders' values), with angles as the file has them: a degree is
+ * 1 on a Geometry page, and on a Graphs page whatever the Graphing Angle makes it (π/180 in radians).
+ */
+const envOf = (p: GeometryPage, degree = 1) => ({ vars: sliderVars(p), radians: Math.abs(degree - Math.PI / 180) < 1e-12 });
 /** The page's sliders as the variables its Calculate results and conditions read. */
 const sliderVars = (p: GeometryPage): Record<string, number> => Object.fromEntries((p.sliders ?? []).map((s) => [s.name, s.value]));
 
@@ -123,9 +129,10 @@ const sliderVars = (p: GeometryPage): Record<string, number> => Object.fromEntri
  * handheld keeps them: a slider at its value, a decimal (4.) even when it's whole, so what's worked out
  * from it is one too (1.3, not 13/10); a measurement or Calculate stored in a variable at its value,
  * without which the name is only written beside it and nothing that reads it moves. Checked on a real CX II CAS.
+ * degree: as for envOf.
  */
-export function geometrySym(p: GeometryPage): { name: string; value: string }[] {
-  const shapes = p.objects.some((o) => (o.kind === "measure" || o.kind === "calc") && o.store) ? resolve(p.objects, { vars: sliderVars(p) }) : undefined;
+export function geometrySym(p: GeometryPage, degree = 1): { name: string; value: string }[] {
+  const shapes = p.objects.some((o) => (o.kind === "measure" || o.kind === "calc") && o.store) ? resolve(p.objects, envOf(p, degree)) : undefined;
   return [
     ...(p.sliders ?? []).map((s) => ({ name: s.name, value: Number.isInteger(s.value) ? `${ggNum(s.value)}.` : ggNum(s.value) })),
     ...p.objects.flatMap((o) => {
@@ -198,6 +205,41 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
   const noCoords = coordsLeftOut(p.objects, degrees);
   const { frame, shown, inWindow } = analyticWindow(p, shapes, region, noCoords);
   const axes = writeAxes(objs, p, frame, shown);
+  construction(objs, p, { shapes, noCoords, inWindow, axes, page, unit: { x: 1, y: 1 } });
+  return card(objs, p, region, shown);
+}
+
+/**
+ * Where a construction goes: its shapes; the Coordinates and Equations left
+ * out; the free points that are points of the axes system, and its id; where a
+ * point of the plane is on the page (cm); how many cm one unit of it is; and,
+ * on a Graphs page, what a degree is in its Graphing Angle (1, or π/180 in radians).
+ */
+type Place = { shapes: Map<string, Shape>; noCoords: Set<string>; inWindow: Set<string>; axes: number; page: (p: Pt) => Pt; unit: Pt; graph?: { degree: number } };
+
+/**
+ * What's drawn on a Graphs page with its Geometry tools, onto its axes system
+ * (its id): the same objects as on a Geometry page, but in the graph's own
+ * units, so every free point is a point of the axes and moves with them, and
+ * a length is in u (checked on a real CX II CAS). degree: a degree in the
+ * file's Graphing Angle, which is what the handheld turns by here.
+ */
+export function graphConstruction(objs: GgObjects, axes: number, w: GraphWindow, p: GeometryPage, degree: number): void {
+  construction(objs, p, {
+    shapes: resolve(p.objects, envOf(p, degree)),
+    noCoords: new Set(),
+    inWindow: new Set(p.objects.map((o) => o.id)),
+    axes,
+    // A point that isn't there right now is at the page's corner here too (NOWHERE).
+    page: (q) => (q === NOWHERE ? { x: 0, y: 0 } : toPage(w, q)),
+    unit: { x: pageSurface.w / (w.xmax - w.xmin), y: pageSurface.h / (w.ymax - w.ymin) },
+    graph: { degree },
+  });
+}
+
+/** A page's objects and texts, each built from its parents. */
+function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWindow, axes, page, unit, graph }: Place): void {
+  const { radians } = envOf(p, graph?.degree);
   /** Axiom id → the card's id, and what kind of element each became (an image is filed the same way). */
   const ids = new Map<string, number>();
   const elements = new Map<string, string>();
@@ -329,15 +371,19 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
   };
   /** A hidden helper the handheld needs where Axiom keeps something else (a segment for a compass's two points). */
   const hiddenSegment = (a: string, b: string) => objs.add("segment", "seg_pp", [ti(a), ti(b)], lineFields(null, 0, false));
-  /** A number typed on the page, read by a transformation: its text (hidden, as Axiom shows none), the number and the link between them. */
-  const typedNumber = (v: number) => {
+  /**
+   * A number typed on the page, read by a transformation: its text (hidden, as Axiom shows none), the number and the link between them.
+   * An angle on a graph is typed with its °, and the number is its value in the Graphing Angle: 90 alone would turn 90 radians (checked on a real CX II CAS).
+   */
+  const typedNumber = (v: number, angle = false) => {
+    const typed = ggNum(v) + (angle ? "°" : "");
     const text = objs.add("text", ["text_", "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0</gg:t>"], [], [
-      ["chrs", chrs("1 1 2 0 0 0", ggNum(v))],
+      ["chrs", chrs("1 1 2 0 0 0", typed)],
       ["deta", 1],
       ["atta", 0],
       ["x", ggNum(ORIGIN.x)],
       ["y", ggNum(ORIGIN.y)],
-      ["w", ggNum(textW(ggNum(v)))],
+      ["w", ggNum(textW(typed))],
       ["h", ggNum(TEXT_H)],
       ["atco", 1],
       ["afon", 0],
@@ -346,14 +392,14 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
       ["stat", 0],
     ]);
     const n = objs.add("number", ["num_", "<gg:rstv>0</gg:rstv><gg:aani>0</gg:aani><gg:aanb>0</gg:aanb><gg:sg>0</gg:sg>"], [], [
-      ["num", ggNum(v)],
+      ["num", ggNum(angle && graph ? v * graph.degree : v)],
       ["cpr", 1],
       ["anst", 0],
       ["apre", 9],
       ["aloc", 0],
       ["asho", 0],
       ["acol", 0],
-      ["tge", ""],
+      ["tge", angle ? typed : ""],
       ["anfc", 1],
       ["lbl", ""],
       ["stat", 16],
@@ -380,16 +426,18 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
       ["stat", stat],
     ]);
     record(o, id, "number");
-    const text = s?.t === "value" ? (o.store ? `${o.store}=${s.text}` : s.text) : "";
+    const words = s?.t === "value" ? (graph ? s.text.replace(/ cm(²?)$/, " u$1") : s.text) : "";
+    const text = words && o.store ? `${o.store}=${words}` : words;
     // The box's top-left corner: the reader takes its middle, near its foot, as where the value is.
     const where = o.at ?? (s?.t === "value" ? s.at : undefined) ?? { x: 0, y: 0 };
     const w = textW(text);
-    const q = page({ x: where.x - w / 2, y: where.y + TEXT_H });
+    const q = page({ x: where.x - w / 2 / unit.x, y: where.y + TEXT_H / unit.y });
     objs.add("text", ["text_", "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0.5</gg:t>"], [id], [
       ["chrs", chrs("1 1 1 0 0 1", text.replace(/−/g, "-"))],
       ["deta", 1],
       // Attached (it follows what it measures) unless Detach left it somewhere.
-      ["atta", o.kind === "calc" || !o.at ? 1 : 0],
+      // (A Calculate result attached on a graph would jump beside its variable: checked on a real CX II CAS.)
+      ["atta", (o.kind === "calc" && !graph) || !o.at ? 1 : 0],
       ["x", ggNum(q.x)],
       ["y", ggNum(q.y)],
       ["w", ggNum(w)],
@@ -418,8 +466,8 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
     const t = of?.t === "circle" ? Math.PI / 4 : ["segment", "line", "ray", "vector"].includes(p.objects.find((x) => x.id === o.of)?.kind ?? "") ? 0.5 : 0;
     const from = of?.t === "pt" ? of.p : of?.t === "line" ? { x: of.p.x + t * (of.q.x - of.p.x), y: of.p.y + t * (of.q.y - of.p.y) } : of?.t === "circle" ? { x: of.c.x + of.r * Math.SQRT1_2, y: of.c.y + of.r * Math.SQRT1_2 } : NOWHERE;
     // Axiom keeps the middle of the words' baseline.
-    const corner = s?.t === "value" ? { x: s.at.x - textW(words) / 2, y: s.at.y + 0.74 * TEXT_H } : from;
-    const off = `<gg:dx>${ggNum(corner.x - from.x)}</gg:dx><gg:dy>${ggNum(corner.y - from.y)}</gg:dy>`;
+    const corner = s?.t === "value" ? { x: s.at.x - textW(words) / 2 / unit.x, y: s.at.y + (0.74 * TEXT_H) / unit.y } : from;
+    const off = `<gg:dx>${ggNum((corner.x - from.x) * unit.x)}</gg:dx><gg:dy>${ggNum((corner.y - from.y) * unit.y)}</gg:dy>`;
     const text = (how: [string, string], par: number[], runs: string) => {
       const at = page(corner);
       ids.set(
@@ -500,7 +548,7 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
     let par = ends && [ti(ends.a), ti(ends.b)];
     if (ends?.a !== o.from) {
       // A step along the line from the point: a line built another way has two hidden points on it to take the step from.
-      const step = s?.t === "line" ? [0, 1].map((t) => pointAt(s, t / lineUnit(p.objects, o.onto, shapes))!) : undefined;
+      const step = s?.t === "line" ? [0, 1].map((t) => pointAt(s, t / lineUnit(p.objects, o.onto, shapes, radians))!) : undefined;
       par ??= [0, 1].map((t) => objs.add("point", ["pton_l", `<gg:t>${t}</gg:t><gg:rstv>0</gg:rstv><gg:aani>0</gg:aani><gg:aanb>0</gg:aanb><gg:sg>0</gg:sg>`], [ti(o.onto)], pointFields(null, step?.[t] ?? NOWHERE, false)));
       const f = ptAt(o.from);
       par = [ti(o.from), objs.add("point", "transl_ppo", [ti(o.from), ...par], pointFields(null, f && step ? { x: f.x + step[1]!.x - step[0]!.x, y: f.y + step[1]!.y - step[0]!.y } : NOWHERE, false))];
@@ -667,7 +715,7 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
             record(o, objs.add("point", [how, `<gg:t>${ggNum(how === "pton_gco" ? 0 : o.t)}</gg:t><gg:rstv>0</gg:rstv><gg:aani>0</gg:aani><gg:aanb>0</gg:aanb><gg:sg>0</gg:sg>`], [ti(o.on)], pointFields(o, NOWHERE)), "point");
           break;
         }
-        const t = pointOnParam(p.objects, o, shapes);
+        const t = pointOnParam(p.objects, o, shapes, radians);
         if (t === undefined || !ids.has(o.on)) {
           loose(o);
           break;
@@ -693,7 +741,7 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
         else if (o.op === "translation") par = [ti(o.of), ti(o.by[0]!), ti(o.by[1]!)];
         else {
           // The angle (degrees) or factor: a measurement on the page, or a number typed there.
-          const amount = o.by[1] ? ti(o.by[1]) : o.amount !== undefined ? typedNumber(o.amount) : 0;
+          const amount = o.by[1] ? ti(o.by[1]) : o.amount !== undefined ? typedNumber(o.amount, graph !== undefined && o.op === "rotation") : 0;
           par = [ti(o.of), amount, ti(o.by[0]!)];
         }
         const how = { symmetry: "symm_po", reflection: "refl_lo", translation: "transl_ppo", rotation: "rot_ao", dilation: "rot_pno" }[o.op];
@@ -821,7 +869,6 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, degrees = f
       ["stat", 0],
     ]);
   }
-  return card(objs, p, region, shown);
 }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -1052,12 +1099,12 @@ function rootIndex(l: Extract<Shape, { t: "line" }>, c: Shape | undefined, at: P
   return k > mid ? 1 : 0;
 }
 
-/** The object an image (of an image …) was first made from, and the map from its place to the image's. */
-function original(all: GeoObj[], id: string, shapes: Map<string, Shape>): { of: GeoObj; carry: (p: Pt) => Pt } | undefined {
+/** The object an image (of an image …) was first made from, and the map from its place to the image's (radians: a turn read off the page is in them). */
+function original(all: GeoObj[], id: string, shapes: Map<string, Shape>, radians: boolean): { of: GeoObj; carry: (p: Pt) => Pt } | undefined {
   const maps: ((p: Pt) => Pt)[] = [];
   let o = all.find((x) => x.id === id);
   while (o?.kind === "transform") {
-    const m = mapping(o, shapes);
+    const m = mapping(o, shapes, radians);
     if (!m) return undefined;
     maps.push(m.map);
     const of: string = o.of;
@@ -1073,8 +1120,8 @@ function original(all: GeoObj[], id: string, shapes: Map<string, Shape>): { of: 
  * step is 1 cm; an image's is its original's, moved with it (checked on a real
  * CX II CAS).
  */
-function lineUnit(all: GeoObj[], id: string, shapes: Map<string, Shape>): number {
-  const of = original(all, id, shapes)?.of;
+function lineUnit(all: GeoObj[], id: string, shapes: Map<string, Shape>, radians: boolean): number {
+  const of = original(all, id, shapes, radians)?.of;
   const s = of && !["segment", "line", "ray", "vector"].includes(of.kind) ? shapes.get(of.id) : undefined;
   return s?.t === "line" ? Math.hypot(s.q.x - s.p.x, s.q.y - s.p.y) || 1 : 1;
 }
@@ -1088,8 +1135,8 @@ function lineUnit(all: GeoObj[], id: string, shapes: Map<string, Shape>): number
  * focus). One through five points counts from the first of them instead. An
  * image has its own t, from its own foci or points. All checked on a real CX II CAS.
  */
-function onConic(all: GeoObj[], id: string, at: Pt, shapes: Map<string, Shape>): number | undefined {
-  const root = original(all, id, shapes);
+function onConic(all: GeoObj[], id: string, at: Pt, shapes: Map<string, Shape>, radians: boolean): number | undefined {
+  const root = original(all, id, shapes, radians);
   if (root?.of.kind !== "conic") return undefined;
   const pts = root.of.of.flatMap((x) => {
     const s = shapes.get(x);
@@ -1140,9 +1187,9 @@ function onConic(all: GeoObj[], id: string, at: Pt, shapes: Map<string, Shape>):
  * its driver is on its own object. Undefined on what the handheld has no such
  * point for (a locus's image).
  */
-function pointOnParam(all: GeoObj[], o: Extract<GeoObj, { kind: "pointon" }>, shapes: Map<string, Shape>): number | undefined {
+function pointOnParam(all: GeoObj[], o: Extract<GeoObj, { kind: "pointon" }>, shapes: Map<string, Shape>, radians = false): number | undefined {
   const on = shapes.get(o.on);
-  if (on?.t === "line") return o.t * lineUnit(all, o.on, shapes);
+  if (on?.t === "line") return o.t * lineUnit(all, o.on, shapes, radians);
   if (on?.t === "circle") {
     const c = all.find((x) => x.id === o.on);
     const through = c?.kind === "circle" && c.through ? shapes.get(c.through) : undefined;
@@ -1173,11 +1220,11 @@ function pointOnParam(all: GeoObj[], o: Extract<GeoObj, { kind: "pointon" }>, sh
       let i = 0;
       while (i < steps.length - 1 && left > steps[i]!) left -= steps[i++]!;
       const [lo, hi] = driverRange(under);
-      return pointOnParam(all, { ...driver, t: lo + ((hi - lo) * (i + (steps[i] ? Math.min(1, left / steps[i]!) : 0))) / steps.length }, shapes);
+      return pointOnParam(all, { ...driver, t: lo + ((hi - lo) * (i + (steps[i] ? Math.min(1, left / steps[i]!) : 0))) / steps.length }, shapes, radians);
     }
-    if (original(all, o.on, shapes)?.of.kind === "arc") return o.t;
+    if (original(all, o.on, shapes, radians)?.of.kind === "arc") return o.t;
     const at = pointAt(on, o.t);
-    return at && onConic(all, o.on, at, shapes);
+    return at && onConic(all, o.on, at, shapes, radians);
   }
   return undefined;
 }

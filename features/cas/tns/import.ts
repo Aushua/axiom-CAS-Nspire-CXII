@@ -32,6 +32,8 @@ import { LAYOUTS, type PageGroup } from "../state/layout";
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
 import { typedNumberShown } from "../lists/sheet";
 import { seqDefinition } from "../graphs/sequence";
+import type { Look3D } from "../graphs/view3d";
+import { translate } from "../engine/translate";
 import { readTiColour } from "./lists-colour";
 import { settingsFields, settingsFrom } from "../state/doc-settings";
 
@@ -427,8 +429,8 @@ export function pythonSource(file: string, files: Map<string, Uint8Array>): stri
   return src ? utf8.decode(src).replace(/\r\n?/g, "\n") : "";
 }
 
-/** One card's page: an app built here, or an "unsupported" page that keeps its XML. */
-function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: Map<string, SymEntry>, lost: { n: number }): Page {
+/** One card's page: an app built here, or an "unsupported" page that keeps its XML. degree: a degree in the file's Graphing Angle. */
+function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: Map<string, SymEntry>, lost: { n: number }, degree: number): Page {
   const w = kids(c, "wdgt")[0];
   const type = w?.getAttribute("type") ?? "";
   if (!w) return { kind: "unsupported", id: newId(), problem, app: "Unknown" };
@@ -475,7 +477,7 @@ function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: 
   }
   if (type === "TI.PythonShell") return { kind: "pyshell", id: newId(), problem, lines: [], input: "" };
   if (type === "TI.DataGrapher") return { kind: "datastats", id: newId(), problem, ...readDataGrapher(dataGrapherFields(w)), xml: cardXml(c) };
-  if (type === "TI.GeoGrapher") return geoGrapher(c, w, problem, sym, lost, files);
+  if (type === "TI.GeoGrapher") return geoGrapher(c, w, problem, sym, lost, files, degree);
   // A Lua program can carry its title (a widget such as the Stopwatch does), which names it better than "Lua program".
   const title = type === "TI.ScriptApp" ? all(w, "mde").find((m) => m.getAttribute("name") === "TITLE")?.textContent?.trim() : undefined;
   const app = title ? `${title} (Lua)` : (APP_NAMES[type] ?? type.replace(/^TI\./, ""));
@@ -523,7 +525,7 @@ export function graphsImage(f: Record<string, string>, files: Map<string, Uint8A
  * has graphs or shows axes, else a Geometry page. Either keeps the card's XML,
  * written back on export until the page is edited.
  */
-function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, SymEntry>, lost: { n: number }, files: Map<string, Uint8Array>): Page {
+function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, SymEntry>, lost: { n: number }, files: Map<string, Uint8Array>, degree: number): Page {
   const objs = first(w, "objs");
   // Each child's text by name; a child with children of its own (graphp_e's tmin, axisval's ty) also gives them as parent.child, after it.
   const raw: RawObj[] = objs
@@ -543,7 +545,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   // The problem's system of differential equations, which the card only names: de1, and each y1p, as one more object.
   const de = sym.get("de1");
   if (de?.x) raw.push({ type: "system", fields: { x: de.x, ...Object.fromEntries([...sym].filter(([name, e]) => name.endsWith("p") && e.t === "6").map(([name, e]) => [name, e.v])) } });
-  const g = readGeoGrapher(raw);
+  const g = readGeoGrapher(raw, undefined, degree);
   lost.n += g.lost;
   const xml = cardXml(c);
   // Sliders are widgets of their own inside the card, on a Graphs or a Geometry page.
@@ -590,6 +592,33 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       return { ...c, n, x, y, xRow: mathRow(x), yRow: mathRow(y) };
     });
   if (g.scatters.length) page.scatters = g.scatters;
+  // Surfaces as typed, from the problem's z1 and xp1, yp1, zp1, where it has them.
+  const typed3d = (name: string, prms: string, text: string) => {
+    const e = sym.get(name);
+    return fromTiMath(e?.t === "6" && e.p === prms && e.v.trim() ? e.v : text);
+  };
+  // Set Conditions' Show When, for the engine too.
+  const look3d = <T extends { look?: Look3D }>(s: T): T => {
+    if (!s.look?.when) return s;
+    const { when, ...look } = s.look;
+    const text = fromTiMath(when.text);
+    try {
+      return { ...s, look: { ...look, when: { text, giac: translate(parse(text), DEFAULT_SETTINGS).giac } } };
+    } catch {
+      return { ...s, look };
+    }
+  };
+  if (g.surfaces.length)
+    page.surfaces = g.surfaces.map((s) => {
+      const text = typed3d(`z${s.n}`, "x,y", s.text);
+      return look3d({ ...s, text, row: mathRow(text) });
+    });
+  if (g.psurfaces.length)
+    page.psurfaces = g.psurfaces.map((s) => {
+      const texts = s.texts.map((t, i) => typed3d(`${"xyz"[i]}p${s.n}`, "t,u", t));
+      return look3d({ ...s, texts, rows: texts.map(mathRow) });
+    });
+  if (g.view3d) page.view3d = g.view3d;
   if (g.sequences.length)
     page.sequences = g.sequences.map((s) => {
       // As typed, from the problem's u1, where it has one (n^2/4 where the card writes ((n^(2))/(4))).
@@ -603,6 +632,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       }
       return { ...s, rhs, row: mathRow(rhs), init: fromTiMath(s.init), depth };
     });
+  if (g.customPlots.length) page.customPlots = g.customPlots;
   if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));
   if (g.deSettings) page.deSettings = g.deSettings;
   if (sliders.length) page.sliders = sliders;
@@ -617,7 +647,8 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   if (g.hideEndValues) page.hideEndValues = true;
   if (g.objects.length) page.geo = { objects: g.objects };
   if (g.texts.length) page.texts = g.texts;
-  if (!g.axes && !g.functions.length && !g.sequences.length && !g.des.length && !page.functions.length) page.view = "plane";
+  if (g.shown3d) page.view = "3d";
+  else if (!g.axes && !g.functions.length && !g.sequences.length && !g.des.length && !page.functions.length) page.view = "plane";
   if (xml) page.xml = xml;
   return page;
 }
@@ -682,6 +713,16 @@ export function readSettings(documentXml: string | undefined): Settings {
 }
 
 /**
+ * What a degree is in the angle a file graphs in: its own Graphing Angle
+ * (gg_graphang: 0 Auto, 1 Radian, 2 Degree, 3 Gradian), Auto being the document's.
+ */
+export function graphDegree(settings: Settings, documentXml: string | undefined): number {
+  const own = /<gg_graphang>\s*(\d+)\s*<\/gg_graphang>/.exec(documentXml ?? "")?.[1] ?? "0";
+  const angle = ({ "1": "rad", "2": "deg", "3": "grad" } as const)[own] ?? settings.angle;
+  return angle === "deg" ? 1 : angle === "grad" ? 10 / 9 : Math.PI / 180;
+}
+
+/**
  * A card's Page Layout, from its attributes. TI's clay is the layout's number
  * less one, and its apps fill the regions in the card's order (clockwise from
  * the top left). The first divider's place is w1 (a vertical one) or h1 (a
@@ -711,6 +752,8 @@ export function importTns(contents: TnsContents, title: string): Imported {
   const tnsProblems: NonNullable<CasDocument["tnsProblems"]> = {};
   let skipped = 0;
   const lost = { n: 0 };
+  const settings = readSettings(contents.xml.get("Document.xml"));
+  const degree = graphDegree(settings, contents.xml.get("Document.xml"));
   const problems = [...contents.xml.keys()]
     .map((k) => /^Problem(\d+)\.xml$/.exec(k))
     .filter((m): m is RegExpExecArray => m !== null)
@@ -759,7 +802,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
       if (text(c, "isDummyCard") === "1") continue;
       const apps = kids(c, "wdgt");
       if (apps.length < 2) {
-        pages.push(card(c, n, contents.files, sym, lost));
+        pages.push(card(c, n, contents.files, sym, lost, degree));
         continue;
       }
       // A page with several apps (Page Layout): each is a page of its own, grouped as the
@@ -769,7 +812,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
         for (const k of Array.from(c.children)) if (k.localName !== "wdgt") single.appendChild(k.cloneNode(true));
         single.appendChild(w.cloneNode(true));
         for (const [a, v] of [["clay", "0"], ["h1", "10000"], ["h2", "10000"], ["w1", "10000"], ["w2", "10000"]]) single.setAttribute(a!, v!);
-        return card(single, n, contents.files, sym, lost);
+        return card(single, n, contents.files, sym, lost, degree);
       });
       pages.push(...here);
       const group = layoutGroup((a) => c.getAttribute(a), here.map((p) => p.id));
@@ -784,7 +827,6 @@ export function importTns(contents: TnsContents, title: string): Imported {
     if (fromColumns.length) pendingSym[String(n)] = [...(pendingSym[String(n)] ?? []), ...fromColumns];
   }
   if (!pages.length) pages.push(newPage("calculator"));
-  const settings = readSettings(contents.xml.get("Document.xml"));
   // A typed number shows in the document's mode (1/2 as 0.5 in Approximate), as the handheld shows it.
   for (const p of pages) if (p.kind === "lists") p.cols = shownInMode(p.cols, settings, p.colModes);
   // The entries no page reads (pictures, compiled Python modules), kept for export.

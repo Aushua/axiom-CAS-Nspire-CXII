@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The Graphs card writer, read back with the card reader: Axiom-made pages only (no TI document's content).
 import { describe, expect, it } from "vitest";
+import { resolve, type GeoObj } from "../geometry/model";
 import { newPage, type GraphDE, type GraphSequence, type GraphsPage } from "../state/document";
 import { readGeoGrapher, readSliders, type RawObj } from "./geographer";
-import { deSym, familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, otherSystems, tiExpression, unchain } from "./geographer-write";
+import { deSym, familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, otherSystems, textWidth, tiExpression, toPage, unchain } from "./geographer-write";
 
 type Node = { name: string; kids: Node[]; text: string };
 
@@ -251,6 +252,90 @@ describe("sequences", () => {
   });
 });
 
+describe("measurements and conditions on a graph", () => {
+  const objects: GeoObj[] = [
+    { id: "A", kind: "point", x: -3, y: 1 },
+    { id: "B", kind: "point", x: 0, y: 5 },
+    { id: "C", kind: "point", x: 4, y: 1 },
+    { id: "s1", kind: "segment", a: "A", b: "B" },
+    { id: "m1", kind: "measure", what: "length", of: ["s1"], store: "len" },
+    { id: "m2", kind: "measure", what: "dangle", of: ["B", "A", "C"], store: "ang" },
+    { id: "r1", kind: "ray", a: "A", b: "C" },
+    { id: "D", kind: "transfer", measure: "m1", onto: "r1", from: "A" },
+    { id: "c1", kind: "circle", centre: "C", r: 1, cond: { show: "len>k", line: "k+5" } },
+    { id: "s2", kind: "transform", op: "rotation", of: "s1", by: ["A", "m2"] },
+    { id: "n1", kind: "calc", expr: "k*a", vars: { a: "m1" }, at: { x: 1, y: -2 }, store: "twice" },
+  ];
+  const page = graphs({ geo: { objects }, sliders: [{ name: "k", value: 2, min: 0, max: 5, step: "auto" }], marks: [{ kind: "point", fn: 1, x: 2, y: 0 }] });
+
+  it("come back the same, and only what Analyze Graph marked is left out", () => {
+    const g = readGeoGrapher(rawObjects(graphsCard(page)));
+    expect(g.lost).toBe(0);
+    // The image's two ends are the handheld's own points, after it.
+    expect(g.objects.map((o) => o.kind)).toEqual(objects.flatMap((o) => (o.kind === "transform" ? [o.kind, o.kind, o.kind] : [o.kind])));
+    expect(g.objects.find((o) => o.kind === "circle")?.cond).toEqual({ show: "len>k", line: "k+5" });
+    expect(g.objects.find((o) => o.kind === "measure" && o.what === "dangle")).toMatchObject({ store: "ang" });
+    expect(graphsUnwritten(page)).toEqual(["mark"]);
+  });
+
+  it("name a parabola the handheld turns: a slanting directrix, in a window that isn't square", () => {
+    const parabola = (bx: number, by: number): GeoObj[] => [
+      { id: "F", kind: "point", x: 1, y: 3 },
+      { id: "A", kind: "point", x: -2, y: 0 },
+      { id: "B", kind: "point", x: bx, y: by },
+      { id: "l", kind: "line", a: "A", b: "B" },
+      { id: "k", kind: "conic", type: "parabola", of: ["F", "l"] },
+    ];
+    const lost = (objects: GeoObj[], ymax: number) => graphsUnwritten(graphs({ geo: { objects }, window: { xmin: -8, xmax: 8, ymin: -ymax, ymax, xscl: 1, yscl: 1 } }));
+    expect(lost(parabola(4, 1), 8)).toEqual(["parabola"]);
+    expect(lost(parabola(4, 1), 16 / 3)).toEqual([]);
+    expect(lost(parabola(4, 0), 8)).toEqual([]);
+    expect(lost(parabola(-2, 5), 8)).toEqual([]);
+  });
+
+  it("are the problem's variables, an angle in the file's Graphing Angle", () => {
+    const value = (degree?: number) => Object.fromEntries(graphsSym(page, degree).map((v) => [v.name, v.value]));
+    expect(value(1)).toMatchObject({ k: "2", len: "5", twice: "10", ang: "306.869897645844" });
+    expect(Number(value()["ang"])).toBeCloseTo((306.86989764584 * Math.PI) / 180, 10);
+    // The image turned by it is where the page draws it, whichever angle that is.
+    const ends = (degree: number) => rawObjects(graphsCard(page, degree)).filter((o) => o.fields["vx_subl.i"] === "1").map((o) => [o.fields.x, o.fields.y]);
+    expect(ends(Math.PI / 180)).toEqual(ends(1));
+  });
+});
+
+describe("custom plots", () => {
+  const page = graphs({
+    sequences: [seq(1, "0.7*u1(n-1)+1", "6", [6]), seq(2, "n/2", "", []), seq(3, "u3(n-1)/2", "8", [8], { nmin: -5 })],
+    customPlots: [{ n: 1, x: 1, y: 2, colour: "#008000", joined: true }, { n: 3, x: 2, y: 1, colour: "#0000ff", hidden: true }],
+  });
+
+  it("writes each with its two sequences, look and colour, and reads it back the same", () => {
+    const raw = rawObjects(graphsCard(page));
+    const g = readGeoGrapher(raw);
+    expect(g.lost).toBe(0);
+    expect(g.customPlots).toEqual(page.customPlots);
+    // Its parents the axes and the pair of sequences, which carries the plot's name.
+    const plot = raw.find((o) => o.type === "graphphs")!;
+    const pair = raw.find((o) => o.fields.id === plot.fields.par?.split(" ")[1])!;
+    expect(pair.fields.lbl).toBe("p1");
+    expect(pair.fields.par!.trim().split(" ").map((id) => raw.find((o) => o.fields.id === id)?.fields.expr)).toEqual(["u1(n)", "u2(n)"]);
+    // The handheld's own range, whatever its sequences' are.
+    expect([plot.fields["graphphs_e.nmin"], plot.fields["graphphs_e.nmax"]]).toEqual(["1", "99"]);
+  });
+
+  it("leaves out and counts one whose sequence isn't in the file", () => {
+    const p = { ...page, customPlots: [{ n: 1, x: 1, y: 3 }, { n: 2, x: 1, y: 7 }] };
+    expect(rawObjects(graphsCard(p)).some((o) => o.type === "graphphs")).toBe(false);
+    expect(graphsUnwritten(p)).toEqual(["sequence", "customPlot", "customPlot"]);
+  });
+
+  it("counts one in a file that isn't of two sequences as lost", () => {
+    const raw = rawObjects(graphsCard(page)).map((o) => (o.type === "graphphs" ? { ...o, fields: { ...o.fields, pre2: "" } } : o));
+    const g = readGeoGrapher(raw);
+    expect([g.lost, g.customPlots]).toEqual([2, []]);
+  });
+});
+
 describe("differential equations", () => {
   const de = (n: number, rhs: string, more: Partial<GraphDE> = {}): GraphDE => ({ n, y: n, rhs, row: [], ...more });
   const page = graphs({
@@ -290,6 +375,8 @@ describe("differential equations", () => {
   it("leaves out an equation that doesn't start where the first one shown does, and a second page's other system", () => {
     const mixed = graphs({ des: [de(1, "x", { hidden: true }), de(2, "y2", { x0: 0, y0: 1 }), de(3, "y3", { x0: 2, y0: 1 }), de(4, "-x", { x0: 0, y0: 2 })] });
     expect(graphsUnwritten(mixed)).toEqual(["de", "de"]);
+    // A ninth that starts where the others do has words of its own.
+    expect(graphsUnwritten(graphs({ des: Array.from({ length: 10 }, (_, i) => de(i + 1, "x", { x0: i === 4 ? 1 : 0, y0: 1 })) }))).toEqual(["de", "deMany"]);
     expect(deSym(mixed).map((v) => v.name)).toEqual(["de1", "y2p", "y4p"]);
     const a = { ...page, id: 1 };
     const pages = [{ ...graphs({}), id: 9 }, a, { ...a, id: 2, window: { ...a.window, xmax: 3 } }, { ...a, id: 3, deSettings: undefined }, { ...mixed, id: 4 }];
@@ -374,10 +461,67 @@ describe("graphsSym", () => {
   });
 });
 
+/** What each object works out to, whatever it's called: a point, a circle …, to 6 places. */
+const shapesOf = (objects: GeoObj[]) =>
+  [...resolve(objects)].map(([id, s]) => JSON.stringify([objects.find((o) => o.id === id)?.hidden ?? false, s], (_, v) => (typeof v === "number" ? Number(v.toFixed(6)) + 0 : v)));
+
+describe("drawings on a graph", () => {
+  // Across and up aren't the same scale here: 0.625 and 1.875 units a centimetre.
+  const window = { xmin: -4, xmax: 16, ymin: -20, ymax: 20, xscl: 2, yscl: 5 };
+  const objects: GeoObj[] = [
+    { id: "A", kind: "point", x: 2, y: 10, label: "A" },
+    { id: "B", kind: "point", x: 1 / 3, y: -10 },
+    { id: "s1", kind: "segment", a: "A", b: "B", attrs: { colour: "Red", weight: "Thick" } },
+    { id: "c1", kind: "circle", centre: "A", r: 3 },
+    { id: "C", kind: "point", x: 7, y: 5 },
+    { id: "D", kind: "point", x: 10, y: 8 },
+    { id: "E", kind: "point", x: 8, y: 10, hidden: true },
+    { id: "r1", kind: "rectangle", a: "C", b: "D", c: "E" },
+    { id: "s2", kind: "transform", op: "rotation", of: "s1", by: ["C"], amount: -50 },
+    { id: "m1", kind: "measure", what: "area", of: ["c1"], at: { x: 5, y: -14 } },
+    { id: "k1", kind: "calc", expr: "2*a", vars: { a: "m1" }, at: { x: 9, y: -9 } },
+    { id: "e1", kind: "coords", of: "B" },
+  ];
+  const raw = (degree?: number) => rawObjects(graphsCard(graphs({ window, geo: { objects } }), degree));
+
+  it("go in the graph's units, each free point a point of the axes, and read back the same", () => {
+    const g = readGeoGrapher(raw(), undefined, Math.PI / 180);
+    expect(g.lost).toBe(0);
+    const read = shapesOf(g.objects);
+    // The handheld's own extra points (an image's ends, a rectangle's other corner) come back too.
+    for (const s of shapesOf(objects)) expect(read).toContain(s);
+    const points = raw().filter((o) => o.fields.pton_axes !== undefined);
+    expect(points.map((o) => [o.fields.par, o.fields["pton_axes.x"], o.fields["pton_axes.y"]])).toEqual([["1", "2", "10"], ["1", "0.3333333333333", "−10"], ["1", "7", "5"], ["1", "10", "8"], ["1", "8", "10"]]);
+    expect(raw().find((o) => o.type === "circle")!.fields["circle_p.r"]).toBe("3");
+  });
+
+  it("measure in u, as the handheld does on a graph", () => {
+    const area = raw().find((o) => o.fields.area_c !== undefined)!;
+    const text = raw().find((o) => o.type === "text" && o.fields.par === area.fields.id)!;
+    expect(text.fields.chrs).toBe("1 1 1 0 0 1 28.27 u²");
+    // Its box's top left corner, in cm: half its width left of the middle.
+    const at = toPage(window, { x: 5, y: -14 });
+    expect(Number(text.fields.x)).toBeCloseTo(at.x - textWidth("28.27 u²") / 2, 9);
+  });
+
+  it("turn by a typed angle in degrees whatever the document graphs in", () => {
+    for (const [degree, num] of [[Math.PI / 180, "−0.8726646259972"], [1, "−50"], [10 / 9, "−55.5555555555556"]] as const) {
+      const n = raw(degree).find((o) => o.fields.num_ !== undefined)!;
+      expect([n.fields.num, n.fields.tge]).toEqual([num, "−50°"]);
+      expect(readGeoGrapher(raw(degree), undefined, degree).objects.find((o) => o.kind === "transform" && o.op === "rotation")).toMatchObject({ op: "rotation", amount: -50 });
+    }
+  });
+});
+
 describe("the card's pieces", () => {
   it("writes numbers with U+2212 and colours with red's low bit flipped", () => {
     expect([ggNum(-2.5), ggNum(1 / 3), ggNum(12345.678), ggNum(1e-13)]).toEqual(["−2.5", "0.3333333333333", "12345.678", "1\uF000−13"]);
     expect([ggColour("#0000ff"), ggColour("#ff0000"), ggColour("#000000")]).toEqual([65791, 16646144, 65536]);
+    // A curve in the handheld's own shades, on the card and as its variable's: any other turns black once a slider redraws it.
+    const p = graphs({ functions: ["Teal", "#993300", "#555555", "Red"].map((colour, i) => ({ n: i + 1, text: "k*x", row: [], attrs: { colour } })) });
+    expect(graphsSym(p).map((v) => v.c)).toEqual([0x1e90ff, 0x993300, 0x555555, 0xff0000]);
+    expect([...graphsCard(p).matchAll(/<gg:acol>(\d+)<\/gg:acol><gg:relv>[^<]*<\/gg:relv><gg:lbl>f\d<\/gg:lbl><gg:stat>8208</g)].map((m) => Number(m[1]))).toEqual([0x1f90ff, 0x9a3300, 0x565555, 0xfe0000]);
+    expect(readGeoGrapher(rawObjects(graphsCard(p))).functions.map((g) => g.attrs?.colour)).toEqual(["Teal", "#993300", "#555555", "Red"]);
   });
 
   it("wraps objects in one GeoGrapher widget", () => {
@@ -391,6 +535,8 @@ describe("the card's pieces", () => {
 
   it("counts what it can't write yet", () => {
     // A recursive sequence from before n=0: the handheld would start it again at 0.
-    expect(graphsUnwritten(graphs({ sequences: [seq(1, "u1(n-1)/2", "8", [8], { nmin: -5 }), seq(2, "n-1", "", [], { nmin: -5 }), seq(3, "u3(n-1)/2", "8", [8], { nmin: 0 })], geo: { objects: [{ id: "A", kind: "point", x: 0, y: 0 }, { id: "c1", kind: "circle", centre: "A", r: 1 }] } }))).toEqual(["sequence", "drawing"]);
+    expect(graphsUnwritten(graphs({ sequences: [seq(1, "u1(n-1)/2", "8", [8], { nmin: -5 }), seq(2, "n-1", "", [], { nmin: -5 }), seq(3, "u3(n-1)/2", "8", [8], { nmin: 0 })], geo: { objects: [{ id: "A", kind: "point", x: 0, y: 0 }, { id: "c1", kind: "circle", centre: "A", r: 1 }] } }))).toEqual(["sequence"]);
+    // A drawing whose condition the handheld would show it by is named as on a Geometry page.
+    expect(graphsUnwritten(graphs({ geo: { objects: [{ id: "A", kind: "point", x: 0, y: 0, hidden: true, cond: { show: "a>1" } }] } }))).toEqual(["cond"]);
   });
 });

@@ -136,8 +136,8 @@ export type GraphSequence = {
   dots?: number;
 };
 
-/** A Custom sequence plot: one sequence's terms (x) against another's (y). */
-export type CustomPlot = { n: number; x: number; y: number; hidden?: boolean };
+/** A Custom sequence plot: one sequence's terms (x) against another's (y). colour and joined come from a .tns file, as a sequence's do. */
+export type CustomPlot = { n: number; x: number; y: number; hidden?: boolean; colour?: string; joined?: boolean };
 
 /** The Differential Equation dialog's settings, one set per page; defaults as on the handheld. */
 export type DESettings = {

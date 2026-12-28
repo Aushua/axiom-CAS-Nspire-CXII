@@ -843,16 +843,19 @@ export function CasApp() {
   const storedGeo = useMemo(() => {
     const out: [string, string][] = [];
     for (const pg of doc.pages) {
-      if (pg.kind !== "geometry" || problemOf(pg) !== activeProblem || !pg.objects.some((o) => (o.kind === "measure" || o.kind === "calc") && o.store)) continue;
-      const shapes = resolveGeo(pg.objects, { vars: Object.fromEntries((pg.sliders ?? []).map((sl) => [sl.name, sl.value])) });
-      for (const o of pg.objects) {
+      // What's measured on a graph is in its Graphing Angle.
+      const objects = pg.kind === "geometry" ? pg.objects : pg.kind === "graphs" ? (pg.geo?.objects ?? []) : [];
+      if ((pg.kind !== "geometry" && pg.kind !== "graphs") || problemOf(pg) !== activeProblem || !objects.some((o) => (o.kind === "measure" || o.kind === "calc") && o.store)) continue;
+      const radians = pg.kind === "graphs" && (pg.gsettings?.graphAngle && pg.gsettings.graphAngle !== "Auto" ? pg.gsettings.graphAngle === "Radian" : settings.angle === "rad");
+      const shapes = resolveGeo(objects, { vars: Object.fromEntries((pg.sliders ?? []).map((sl) => [sl.name, sl.value])), radians });
+      for (const o of objects) {
         const s = shapes.get(o.id);
         if ((o.kind === "measure" || o.kind === "calc") && o.store && s?.t === "value" && Number.isFinite(s.value))
           out.push([o.store, String(Math.abs(s.value) < 1e-10 ? 0 : Number(s.value.toPrecision(12)))]);
       }
     }
     return out;
-  }, [doc.pages, activeProblem]);
+  }, [doc.pages, activeProblem, settings.angle]);
   const sentGeo = useRef(new Map<string, string>());
   useEffect(() => {
     // A document (or a problem) being opened puts its own definitions in the engine: what was sent before is gone, and what's sent now would be too.
@@ -2466,6 +2469,8 @@ export function CasApp() {
     if (!rec?.handle || rec.disk === "no") return;
     const name = files.nameOf(path);
     let bytes: Uint8Array;
+    // What went in changed, or without Analyze Graph's marks: said once it's saved.
+    let warn: string | null = null;
     if (/\.py$/i.test(name)) {
       const pys = saved.doc.pages.filter((p) => p.kind === "python");
       const py = pys.find((p) => p.file === name) ?? pys[0];
@@ -2478,6 +2483,7 @@ export function CasApp() {
         return;
       }
       bytes = r.bytes;
+      warn = droppedMessage(r);
       if (rec.disk !== "yes") {
         const choice = await new Promise<"yes" | "no" | null>((resolve) =>
           setConfirm({
@@ -2506,6 +2512,7 @@ export function CasApp() {
       }
       await files.savedToDisk(path, bytes);
       toast.success(`Saved ${name} on the computer`);
+      if (warn) toast(warn);
     } catch (err) {
       toast.error(`Saved in My Documents, but couldn't write ${name} on the computer: ${(err as Error).message || "the browser refused"}`);
     }
@@ -2553,6 +2560,8 @@ export function CasApp() {
       await files.savedToDisk(path, r.bytes);
       await files.patch(path, { calcPending: false });
       toast.success(`Saved ${name} on the handheld`, { id });
+      const warn = droppedMessage(r);
+      if (warn) toast(warn);
     } catch (err) {
       await files.patch(path, { calcPending: true });
       toast.error(`Saved in My Documents, but not on the handheld: ${(err as Error).message}`, { id });
@@ -7983,7 +7992,7 @@ export function CasApp() {
               {view === "doc" && page?.kind === "graphs" && page.view !== "3d" && !page.table && (page.geo?.objects.length || page.geo?.tool) ? (
                 <GeometryApp
                   key={`graphgeo${page.id}`}
-                  page={geoOfGraph(page)}
+                  page={geoOfGraph(page, shownAngle === "RAD")}
                   env={{ ...geoEnv, ...Object.fromEntries((page.sliders ?? []).map((sl) => [sl.name, sl.value])) }}
                   overlay={{
                     view: { x: (page.window.xmin + page.window.xmax) / 2, y: (page.window.ymin + page.window.ymax) / 2, w: page.window.xmax - page.window.xmin },
@@ -8421,10 +8430,11 @@ function pageTakesEsc(page: Page | undefined, py: { status: PyStatus; canvas: Dr
   }
 }
 
-/** A Graphs page's construction as the Geometry view and keys take it: no grid or axes of its own. */
-const geoOfGraph = (g: GraphsPage): GeometryPage => ({
+/** A Graphs page's construction as the Geometry view and keys take it: no grid or axes of its own. Its angles are in the page's Graphing Angle, as on the handheld (radians). */
+const geoOfGraph = (g: GraphsPage, radians = false): GeometryPage => ({
   kind: "geometry",
   id: g.id,
+  ...(radians ? { gsettings: { geoAngle: "Radian" } } : {}),
   objects: g.geo?.objects ?? [],
   tool: g.geo?.tool ?? null,
   sel: g.geo?.sel ?? null,

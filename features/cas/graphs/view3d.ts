@@ -10,7 +10,8 @@
  * The numbers follow the handheld (checked on a real CX II CAS): the view
  * opens at eye θ 35°, eye φ 160°, eye distance 1.9 over −5 to 5 on every
  * axis in a cube (Aspect Ratio 1 : 1 : 1). An arrow turns it 0.05 radians
- * (◄ ► change θ, ▲ ▼ change φ); Shrink Box and Magnify Box scale it by 1.2;
+ * (◄ ► change θ, ▲ ▼ change φ); Shrink Box and Magnify Box move the eye 1.2
+ * times as far or as near, and the box is drawn that much smaller or bigger;
  * the x-y, y-z and x-z views are θ, φ = 0, 90 / 90, 180 / 0, 180. φ is 90
  * looking straight down and 180 looking level, so the eye is 180 − φ
  * degrees above the x-y plane.
@@ -55,7 +56,7 @@ export type View3D = {
   scale?: string[];
   /** Aspect Ratio x : y : z. */
   aspect?: number[];
-  /** Shrink Box and Magnify Box: how big the box is drawn, 1 at the start. */
+  /** Documents saved before Shrink Box and Magnify Box moved the eye: how many times nearer it is than dist. */
   zoom?: number;
   /** View ▸ Hide Box, Hide Axes, Hide Legend and Hide Box End Values; Perspective View. */
   hideBox?: boolean;
@@ -110,14 +111,16 @@ export type Resolved3D = {
 export function resolve3d(v: View3D | undefined): Resolved3D {
   const r = v?.range?.length === 6 && v.range.every(Number.isFinite) ? v.range : RANGE3D;
   const a = v?.aspect?.length === 3 && v.aspect.every((n) => n > 0) ? v.aspect : [1, 1, 1];
+  const dist = (v?.dist ?? EYE.dist) / (v?.zoom ?? 1);
   return {
     theta: v?.theta ?? EYE.theta,
     phi: v?.phi ?? EYE.phi,
-    dist: v?.dist ?? EYE.dist,
+    dist,
     range: r as Resolved3D["range"],
     scale: v?.scale ?? ["Auto", "Auto", "Auto"],
     aspect: a as Resolved3D["aspect"],
-    zoom: v?.zoom ?? 1,
+    // How big the box is drawn, 1 from the distance the view opens at.
+    zoom: EYE.dist / dist,
     box: !v?.hideBox,
     axes: !v?.hideAxes,
     legend: !v?.hideLegend,
@@ -334,9 +337,9 @@ export function graph3dView(p: GraphsPage, id: string): GraphsPage {
     case "persp":
       return setView(p, { perspective: true });
     case "shrink":
-      return setView(p, { zoom: Number((v.zoom / BOX_FACTOR).toPrecision(12)) });
+      return setView(p, { dist: Number((v.dist * BOX_FACTOR).toPrecision(12)), zoom: undefined });
     case "magnify":
-      return setView(p, { zoom: Number((v.zoom * BOX_FACTOR).toPrecision(12)) });
+      return setView(p, { dist: Number((v.dist / BOX_FACTOR).toPrecision(12)), zoom: undefined });
     case "rotate":
       return setView(p, { mode: "rotate" });
     // Auto Rotation: a turns it on and off; Esc stops it too.
@@ -495,7 +498,7 @@ export function graph3dDone(p: GraphsPage, built: string, palette: [string, stri
       if (!nums.every((x) => Number.isFinite(x)) || !scalesOk || !(dist! > 0)) return bad;
       // The handheld's words for it (checked on a real CX II CAS).
       if (x0! >= x1! || y0! >= y1! || z0! >= z1!) return { error: "Error: Invalid value(s). Minimums must be smaller than maximums" };
-      return setView(p, { range: [x0!, x1!, y0!, y1!, z0!, z1!], scale: scale.every((s) => s === "Auto") ? undefined : scale, theta, phi, dist });
+      return setView(p, { range: [x0!, x1!, y0!, y1!, z0!, z1!], scale: scale.every((s) => s === "Auto") ? undefined : scale, theta, phi, dist, zoom: undefined });
     }
     case "g3daspect": {
       const a = parts.map((s) => evaluate(s.trim()));

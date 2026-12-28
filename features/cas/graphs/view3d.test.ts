@@ -125,10 +125,14 @@ describe("turning", () => {
     expect(at("o")).toEqual([35, 160]);
   });
 
-  it("shrinks and magnifies the box by 1.2", () => {
+  it("shrinks and magnifies the box by 1.2, by the eye's distance", () => {
     const p = graph3dKey(page(), { k: "char", c: "÷" })!;
-    expect(p.view3d?.zoom).toBeCloseTo(1 / 1.2, 9);
-    expect(graph3dKey(graph3dKey(p, { k: "char", c: ">" })!, { k: "char", c: "×" })!.view3d?.zoom).toBeCloseTo(1.2, 9);
+    expect(p.view3d?.dist).toBe(2.28);
+    expect(resolve3d(p.view3d).zoom).toBeCloseTo(1 / 1.2, 9);
+    expect(resolve3d(graph3dKey(graph3dKey(p, { k: "char", c: ">" })!, { k: "char", c: "×" })!.view3d).zoom).toBeCloseTo(1.2, 9);
+    // A box shrunk before then is as small, and its eye as far off as the handheld has it.
+    expect(resolve3d({ zoom: 0.5 })).toMatchObject({ dist: 3.8, zoom: 0.5 });
+    expect(graph3dKey({ ...page(), view3d: { zoom: 0.5 } }, { k: "char", c: "÷" })!.view3d).toEqual({ dist: 4.56 });
   });
 
   it("starts and stops Auto Rotation with a, and Esc stops it", () => {

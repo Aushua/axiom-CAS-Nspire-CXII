@@ -241,7 +241,7 @@ export function resolve(objs: GeoObj[], env: GeoEnv = {}): Map<string, Shape> {
         break;
       }
       case "transform": {
-        const f = mapping(o, out);
+        const f = mapping(o, out, env.radians);
         const src = out.get(o.of);
         if (f && src) s = image(src, f.map, f.scale);
         break;
@@ -278,7 +278,7 @@ function coordsOf(s: Shape | undefined): Shape | undefined {
 }
 
 /** The point map a transformation makes, and how it scales lengths. */
-export function mapping(o: Extract<GeoObj, { kind: "transform" }>, out: Map<string, Shape>): { map: (p: Pt) => Pt; scale: number } | undefined {
+export function mapping(o: Extract<GeoObj, { kind: "transform" }>, out: Map<string, Shape>, radians = false): { map: (p: Pt) => Pt; scale: number } | undefined {
   const at = (i: number) => out.get(o.by[i]!);
   const c = at(0)?.t === "pt" ? (at(0) as Extract<Shape, { t: "pt" }>).p : undefined;
   // The amount, given or read off a measurement.
@@ -307,7 +307,9 @@ export function mapping(o: Extract<GeoObj, { kind: "transform" }>, out: Map<stri
     }
     case "rotation": {
       if (!c || amount === undefined) return undefined;
-      const [cos, sin] = [Math.cos((amount * Math.PI) / 180), Math.sin((amount * Math.PI) / 180)];
+      // A number read off the page is in its own angle (3.14 turns half way round in radians); one typed is in degrees.
+      const turn = radians && o.amount === undefined ? amount : (amount * Math.PI) / 180;
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
       return { map: (p) => ({ x: c.x + (p.x - c.x) * cos - (p.y - c.y) * sin, y: c.y + (p.x - c.x) * sin + (p.y - c.y) * cos }), scale: 1 };
     }
     case "dilation":
