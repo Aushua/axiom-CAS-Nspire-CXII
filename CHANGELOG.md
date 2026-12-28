@@ -104,7 +104,12 @@
 - **A function with ° or ∠ in it** gives the right values wherever it's used: on a graph, in its table and in the Calculator, also after the angle setting changes. A table that's open follows a change of the document's angle straight away.
 - **Display Digits on Fix** (or Auto in a document on Fix): a graph's traces, points and Analyze Graph results show that many decimal places, and a number too small for them goes to scientific form, on Geometry pages too. Float on its own shows 6 digits.
 - **Graphs ▸ View ▸ Plane Geometry** measures in cm and the Geometry Angle, and with nothing graphed goes into a `.tns` unstretched.
-- **`fMin` and `fMax` of a function that repeats** give every place: `fMin(sin(x),x)` is x=(4n−1)·π/2. They gave one place, or nothing that could be shown. `fMin(sin(x),x,0,2π)`, limits with `|` and Degree mode are right too.
+- **Sine, cosine and tangent equations give every solution.** `solve(sin(x)=0.3,x)` and `zeros(sin(x),x)` gave those of one period only, and `solve(sin(x)=-1,x)|x>0` now says which n count: x=2·n1·π−π/2 and n1≥1.
+- **`fMin` and `fMax` of a function that repeats** give every place: `fMin(sin(x),x)` is x=(4·n1−1)·π/2, and `fMin(a·sin(x),x)` gives its places for a>0 and for a<0. They gave one place, or nothing that could be shown. `fMin(sin(x),x,0,2π)`, limits with `|` and Degree mode are right too. Where a wave's peaks keep growing, as in `fMax(x·sin(x),x)`, they say there's no maximum and suggest limits instead of giving a place that isn't one.
+- **A `solve` in a list or matrix keeps its equation:** `[solve(x=1,x),2]` is `[x=1,2]`.
+- **A condition kept in a variable works after `|`:** `x=1→w`, then `x^2|w`.
+- **A function can take an expression as text:** with `Define h(s,x)=expr(s)`, `h("x^2",3)` is 9.
+- **`completeSquare` and `isPrime` of a list, `round` to a list of digits and the log of a row matrix** are refused, instead of showing the engine's own text or a wrong answer.
 - **`nCr`, `nPr`, `gcd` and the distributions work through a list,** as in `nCr({4,5},2)`. They showed the engine's own text or a wrong answer.
 - **`expr` reads its string as if you'd typed it,** matrices and lists included, and `string` writes a matrix as it's shown.
 - **A matrix can hold `1=1`,** which shows as true, and refuses a list or another matrix in a cell.
@@ -143,7 +148,7 @@
 - `.tns`: `tns/geographer-write.ts` writes sequences, custom plots and the problem's system of differential equations, `tns/graph3d.ts` writes and reads 3D Graphing, `tns/marks.ts` what Analyze Graph, Conics and dy/dx marked, and `tns/geometry-write.ts` a Geometry page and what's drawn on a graph; `tns/geographer.ts` reads them. Hidden objects an export adds are in `HELPER_COLOUR`, and `withoutHelpers` folds them back.
 - Geometry: `resolve()` in `geometry/model.ts` works a locus out from only what its traced point depends on. `graphAngleOf` and `geoAngleOf` are the only places a page's angle is worked out, and `CasEngine.giacIn(angle)` runs commands in it.
 - Graphs: `graphs/surd.ts` holds exact square-root arithmetic for `graphs/conics.ts`, and `refused3d` in `graphs/view3d.ts` says what a 3D graph can't use.
-- `engine/eval-extremum.ts` (`fMin` and `fMax`) and `engine/eval-parts.ts` (`expr`, `string`, functions over a list) are new. `scripts/check-cas-correctness.mjs` runs as it is again, expects what the handheld answers for a stored variable, and checks `fMin` and `fMax` of repeating functions.
+- `engine/eval-families.ts` (every solution of a trig equation), `engine/eval-extremum.ts` (`fMin` and `fMax`) and `engine/eval-parts.ts` (`expr`, `string`, functions over a list) are new. `scripts/check-cas-correctness.mjs` runs as it is again, expects what the handheld answers for a stored variable, and checks `fMin` and `fMax` of repeating functions.
 - The first-visit keypad chooser (`screen/keypad-choice.tsx`) is valid markup.
 - Practice: marking is in `practice/mark.ts`, and `AXIOM_BENCH=1 npx vitest run features/cas/addons/practice/mark` checks it on the real engine.
 
