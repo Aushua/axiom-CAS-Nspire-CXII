@@ -359,6 +359,26 @@ describe("calculator", () => {
     await expect(screen.getByRole("status")).toHaveText("fMin(sin(x),x). Result: x=(4*n1-1)*π/2");
   });
 
+  test("says there's no maximum where a wave's peaks keep growing", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "fMax(x*sin(x),x)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toContainText("No maximum found");
+  });
+
+  test("gives every solution of a sine equation with a decimal", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "solve(sin(x)=0.3,x)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("solve(sin(x)=0.3,x). Result: x=6.28319*n1+0.304693 or x=6.28319*n1+2.8369");
+  });
+
   test("works gcd out for each number in a list", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
