@@ -8,7 +8,7 @@ import { FlagBadge, flagHex } from "../screen/flag";
 import { conditionColour, dashPattern, NAMED_COLOURS, weightFactor } from "../graphs/colours";
 import { SliderMenu } from "../graphs/graphs-app";
 import { recogniseShape } from "../graphs/mathdraw";
-import { autoScale, type GraphWindow } from "../graphs/model";
+import { autoScale, endNumber, type GraphWindow } from "../graphs/model";
 import { SliderView } from "../graphs/sliders";
 import type { GeoMode, GeometryPage, GraphsPage } from "../state/document";
 import type { GeoUnder } from "./geometry-menu";
@@ -83,6 +83,16 @@ export function withWindow(p: GeometryPage, window: GraphWindow): GeometryPage {
     ),
     ...(p.texts ? { texts: p.texts.map((t) => ({ ...t, ...from(t) })) } : {}),
   };
+}
+
+/**
+ * Zoom – Square: an opened file's analytic window is made square, its y range scaled about 0 to x's units and its
+ * place on the page kept (−3…8 becomes −4.5…12, checked on a real CX II CAS). The page itself always is.
+ */
+export function squared(p: GeometryPage): GeometryPage {
+  if (!p.analytic || !p.unit || !p.window) return p;
+  const k = p.unit.x / p.unit.y;
+  return withWindow(p, { ...p.window, ymin: p.window.ymin * k, ymax: p.window.ymax * k });
 }
 
 /** The grid's spacing for a view w cm across: the smallest 1, 2 or 5 × 10ⁿ cm giving at most 25 squares (2 cm at the standard 32). */
@@ -1121,7 +1131,7 @@ function WindowFrame({ frame: f, page, X, Y, k, fs }: { frame: AnalyticFrame; pa
   };
   const xs = steps(w.xmin, w.xmax, w.xscl, f.unit.x);
   const ys = steps(w.ymin, w.ymax, w.yscl, f.unit.y);
-  const shown = (v: number) => String(Number(v.toPrecision(3))).replace("-", "−");
+  const shown = (v: number) => endNumber(v).replace(/-/g, "−");
   const [left, right, top, bottom] = [X(f.xmin), X(f.xmax), Y(f.ymax), Y(f.ymin)];
   const across = f.ymin <= 0 && f.ymax >= 0;
   const up = f.xmin <= 0 && f.xmax >= 0;

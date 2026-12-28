@@ -138,7 +138,7 @@ import { mathBoxAttributes, notesContextMenu, notesMenu, readMathBoxAttributes }
 import { DataStatsApp } from "./data/data-app";
 import { dataContextMenu, dataMenu, type DataUnder } from "./data/data-menu";
 import { dataKey, dataTakesEsc } from "./data/keys";
-import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, VIEW as GEO_VIEW, withAnalyticWindow, withWindow, zoomed as zoomedGeo } from "./geometry/geometry-app";
+import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, squared, VIEW as GEO_VIEW, withAnalyticWindow, withWindow, zoomed as zoomedGeo } from "./geometry/geometry-app";
 import { COLOUR_OPTIONS, numberColour } from "./graphs/colours";
 import { geometryContextMenu, onGraphsPage, geometryMenu, type GeoUnder, type RecentItem } from "./geometry/geometry-menu";
 import { freeNames } from "./geometry/numeric";
@@ -4261,8 +4261,7 @@ export function CasApp() {
             if (z === "user") return { ...p, view: p.userView };
             if (z === "trig") return { ...p, view: { x: 0, y: 0, w: (17 * Math.PI) / 4 } };
             if (z === "decimal") return { ...p, view: { x: 0, y: 0, w: 31.8 } };
-            // Plane Geometry is always square, so Zoom – Square leaves the view as it is.
-            if (z === "square") return p;
+            if (z === "square") return squared(p);
             // Zoom – Fit and Zoom – Data: everything on the page in view.
             const pts = [...resolveGeo(p.objects).values()].flatMap((sh) => (sh.t === "pt" ? [sh.p] : sh.t === "line" && sh.bound === "segment" ? [sh.p, sh.q] : sh.t === "circle" ? [{ x: sh.c.x - sh.r, y: sh.c.y - (sh.ry ?? sh.r) }, { x: sh.c.x + sh.r, y: sh.c.y + (sh.ry ?? sh.r) }] : sh.t === "poly" ? sh.pts : sh.t === "value" ? [sh.at] : []));
             if (!pts.length) return { ...p, view: v };

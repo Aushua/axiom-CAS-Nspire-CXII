@@ -238,6 +238,39 @@ describe("tns files", () => {
     await expect(screen.getByText("5 cm")).toBeVisible();
   });
 
+  test("Zoom – Square makes a .tns's analytic window square, keeping its x range", async ({ app, screen }) => {
+    const geometry = newPage("geometry");
+    if (geometry.kind !== "geometry") throw new Error("unreachable");
+    const unit = { x: 1.5, y: 1 };
+    const doc: CasDocument = {
+      title: "square",
+      active: 0,
+      pages: [
+        {
+          ...geometry,
+          analytic: true,
+          unit,
+          window: { xmin: -6, xmax: 12, ymin: -3, ymax: 8, xscl: 2, yscl: 2 },
+          objects: [
+            { id: "A", kind: "point", x: 3 / unit.x, y: 4 / unit.y, unit },
+            { id: "c1", kind: "circle", centre: "A", r: 2 },
+          ],
+        },
+      ],
+    };
+    const calculator = await openTns(app, screen, "square", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+    await expect(screen.getByText("−3", { exact: true })).toBeVisible();
+
+    // ctrl menu ▸ Window / Zoom ▸ Zoom – Square.
+    await calculator.press("Control+Shift+m");
+    await screen.getByRole("menuitem", /Window \/ Zoom$/).tap();
+    await screen.getByRole("menuitem", /Zoom – Square$/).tap();
+
+    await expect(screen.getByText("−4.5", { exact: true })).toBeVisible();
+    await expect(screen.getByText("−3", { exact: true })).toHaveCount(0);
+    await expect(screen.getByText("−6", { exact: true })).toBeVisible();
+  });
+
   test("a .tns's Graphs & Geometry Settings are its pages': the angle in radians, to two places", async ({ app, screen }) => {
     const geometry = newPage("geometry");
     if (geometry.kind !== "geometry") throw new Error("unreachable");

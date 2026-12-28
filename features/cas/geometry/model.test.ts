@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withWindow } from "./geometry-app";
+import { squared, withWindow } from "./geometry-app";
 import { addSpec, analyticFrame, click, describe as read, geoAngleOf, graphAngleOf, inFrame, placeOn, redefinePoint, remove, resolve, settled, transformWith, type GeoObj, type GeoSpec, type Shape } from "./model";
 
 const build = (specs: GeoSpec[]) =>
@@ -425,6 +425,18 @@ describe("figures in an analytic window", () => {
     const [f, a] = [analyticFrame(p)!, p.objects.find((o) => o.id === "A") as { x: number }];
     expect([f.xmax - f.xmin, f.ymax - f.ymin]).toEqual([5, 5]);
     expect(a.x - f.xmin).toBeCloseTo(5 - frame.xmin);
+  });
+
+  it("are drawn true after Zoom – Square, which takes y's range to x's units about 0 (checked on a real CX II CAS)", () => {
+    const page = (unit: { x: number; y: number }, w: [number, number, number, number]) => squared({ kind: "geometry", id: 1, analytic: true, unit, window: { xmin: w[0], xmax: w[1], ymin: w[2], ymax: w[3], xscl: 1, yscl: 1 }, objects: objs });
+    const [up, down] = [page({ x: 1.5, y: 1 }, [-6, 12, -3, 8]), page({ x: 1, y: 2.5 }, [-10, 6, -20, 10])];
+    expect([up.unit, up.window]).toEqual([{ x: 1.5, y: 1.5 }, expect.objectContaining({ xmin: -6, xmax: 12, ymin: -4.5, ymax: 12 })]);
+    expect([down.unit, down.window]).toEqual([{ x: 1, y: 1 }, expect.objectContaining({ xmin: -10, xmax: 6, ymin: -8, ymax: 4 })]);
+    const p = squared({ kind: "geometry", id: 1, analytic: true, unit, window, objects: objs });
+    expect([text(p.objects, "e"), text(p.objects, "n")]).toEqual(["(4, 3)", "5 cm"]);
+    // A page with no such window is square as it is.
+    const plain = { kind: "geometry" as const, id: 1, objects: objs };
+    expect(squared(plain)).toBe(plain);
   });
 });
 
