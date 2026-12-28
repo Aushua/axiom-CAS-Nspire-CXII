@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { squared, withWindow } from "./geometry-app";
-import { addSpec, analyticFrame, click, describe as read, geoAngleOf, graphAngleOf, inFrame, placeOn, redefinePoint, remove, resolve, settled, transformWith, type GeoObj, type GeoSpec, type Shape } from "./model";
+import { addSpec, analyticFrame, click, describe as read, geoAngleOf, graphAngleOf, inFrame, letterNewPoints, placeOn, redefinePoint, remove, resolve, settled, transformWith, type GeoObj, type GeoSpec, type Shape } from "./model";
 
 const build = (specs: GeoSpec[]) =>
   specs.reduce<GeoObj[]>((objs, s) => {
@@ -130,9 +130,60 @@ describe("geometry", () => {
     expect(at(r.objs, "R")).toEqual([0, 4]);
   });
 
+  // Checked on a real CX II CAS: of clicks that could be either, the object is the last.
+  it("takes a transformation's centre, mirror or vector first, and the object last", () => {
+    const pts: GeoObj[] = [
+      { id: "P", kind: "point", x: 0, y: 1 },
+      { id: "Q", kind: "point", x: -2, y: -3 },
+      { id: "R", kind: "point", x: 3, y: -2 },
+      { id: "s1", kind: "segment", a: "P", b: "Q" },
+      { id: "s2", kind: "segment", a: "Q", b: "R" },
+    ];
+    const made = (tool: "symmetry" | "reflection" | "translation", ...hits: string[]) => {
+      let [objs, picked] = [pts, [] as string[]];
+      for (const hit of hits) ({ objs, picked } = click(objs, tool, picked, hit, { x: 0, y: 0 })!);
+      const t = objs[pts.length]!;
+      return t.kind === "transform" ? [t.of, ...t.by] : null;
+    };
+    expect(made("symmetry", "P", "Q")).toEqual(["Q", "P"]);
+    expect(made("symmetry", "s1", "R")).toEqual(["s1", "R"]);
+    expect(made("symmetry", "R", "s1")).toEqual(["s1", "R"]);
+    expect(made("reflection", "s1", "s2")).toEqual(["s2", "s1"]);
+    expect(made("reflection", "P", "s2")).toEqual(["P", "s2"]);
+    expect(made("translation", "P", "Q", "R")).toEqual(["R", "P", "Q"]);
+    expect(made("translation", "s1", "Q", "R")).toEqual(["s1", "Q", "R"]);
+    expect(made("translation", "Q", "s1", "R")).toEqual(["s1", "Q", "R"]);
+  });
+
+  // Checked on a real CX II CAS: they're drawn, and named after the ones that have names, whatever Automatically label points says.
+  it("gives an image its vertices, ends or centre, which go with it", () => {
+    const label = (o: GeoObj): GeoObj => (o.id === "B" || o.id === "O" ? { ...o, label: o.id } : o);
+    const objs = build([
+      { type: "point", name: "O", x: 0, y: 0 },
+      { type: "point", name: "A", x: 1, y: 1 },
+      { type: "point", name: "B", x: 4, y: 1 },
+      { type: "point", name: "C", x: 2, y: 3 },
+      { type: "triangle", name: "p1", points: ["A", "B", "C"] },
+      { type: "circle", name: "c1", points: ["B"], radius: 1 },
+    ]).map((o) => label({ ...o, label: undefined } as GeoObj));
+    const image = (hit: string) => {
+      const r = click(objs, "symmetry", ["O"], hit, { x: 2, y: 1 })!;
+      return letterNewPoints(objs, r.objs, false);
+    };
+    const tri = image("p1");
+    expect(tri.slice(objs.length).map((o) => [o.id, o.label])).toEqual([["p2", undefined], ["A'", undefined], ["B'", "B'"], ["C'", undefined]]);
+    expect(at(tri, "B'")).toEqual([-4, -1]);
+    expect(remove(tri, ["p2"])).toEqual(objs);
+    expect(image("c1").slice(objs.length).map((o) => [o.id, o.label])).toEqual([["c2", undefined], ["B'", "B'"]]);
+    // An image's image has them too, and one asked for by name is the one that's there.
+    const twice = addSpec(tri, { type: "translation", of: ["p2", "B'"], points: ["O", "A"] });
+    if ("error" in twice) throw new Error(twice.error);
+    expect(twice.objs.slice(tri.length).map((o) => o.id)).toEqual(["p3", "A''", "B''", "C''"]);
+  });
+
   it("asks for the angle once a rotation has its object and centre", () => {
-    const one = click(tri, "rotation", [], "B", { x: 4, y: 0 })!;
-    const two = click(one.objs, "rotation", one.picked, "A", { x: 0, y: 0 })!;
+    const one = click(tri, "rotation", [], "A", { x: 0, y: 0 })!;
+    const two = click(one.objs, "rotation", one.picked, "B", { x: 4, y: 0 })!;
     expect(two).toMatchObject({ picked: [], ask: ["B", "A"] });
     const done = transformWith(two.objs, "rotation", two.ask!, 180);
     if ("error" in done) throw new Error(done.error);

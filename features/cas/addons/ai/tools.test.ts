@@ -106,4 +106,36 @@ describe("pageContent", () => {
     expect(shown(geo, "objects", "rad")).toEqual(["5 cm", "90°", expect.stringMatching(/^lengths in cm, angles in degrees;/)]);
     expect(shown({ ...geo, gsettings: { geoAngle: "Radian" } }, "objects", "deg")).toEqual(["5 cm", "1.571 rad", expect.stringMatching(/^lengths in cm, angles in radians/)]);
   });
+
+  it("tells a graph's two surfaces apart, and look_at_screen's words keep to the one Plane Geometry shows", () => {
+    const objects = [...corner.slice(0, 3), { id: "A", kind: "point", x: 0, y: 0, plane: true }, { id: "B", kind: "point", x: 6, y: 8, plane: true }, { id: "m3", kind: "measure", what: "length", of: ["A", "B"], plane: true }];
+    const graph = { ...newPage("graphs"), functions: [{ n: 1, text: "x", row: [] }], view: "plane", hideAnalytic: true, geo: { objects, tool: null, sel: null } } as unknown as Page;
+    expect(shown(graph, "construction", "rad")).toEqual(["10 cm", expect.stringMatching(/^lengths in u, angles in radians; an object with onPlane .* in cm, angles in degrees$/)]);
+    const words = (page: Page) => describeScreen({ view: "doc", doc: { title: "t", pages: [page], active: 0 }, settings: { angle: "rad" }, geoValues: {}, highlights: [], variables: [], files: [] } as unknown as AgentSnapshot);
+    const said = words(graph);
+    expect(said).toContain("Plane Geometry, the analytic window hidden");
+    expect(said).toMatch(/Drawn on the plane: .*"id":"A".*"shown":"10 cm"/);
+    expect(said).not.toMatch(/Graphed|"id":"P"/);
+    expect(words({ ...graph, view: undefined } as Page)).toMatch(/Graphed: f1\(x\)=x\.[^]*Drawn on the graph: .*"id":"P".*"id":"B"/);
+  });
+});
+
+describe("construct_geometry", () => {
+  it("draws on a Graphs page, on the surface its view is of, and joins no figure to both", async () => {
+    let page = { ...newPage("graphs"), id: 1 } as Extract<Page, { kind: "graphs" }>;
+    const host = {
+      snapshot: () => ({ view: "doc", doc: { title: "t", pages: [page], active: 0 }, settings: DEFAULT_SETTINGS, geoValues: {}, highlights: [], dialog: null }),
+      setGeometry: (fn: (p: { objects: unknown[] }) => { objects: unknown[] }) => {
+        page = { ...page, geo: { objects: fn({ objects: page.geo?.objects ?? [] }).objects, tool: null, sel: null } } as typeof page;
+      },
+    } as unknown as AgentHost;
+    const point = (name: string) => ({ objects: [{ type: "point", name, x: 1, y: 2 }] });
+    await runTool("construct_geometry", point("A"), host);
+    page = { ...page, view: "plane", hideAnalytic: true };
+    await runTool("construct_geometry", point("B"), host);
+    expect(page.geo!.objects.map((o) => [o.id, Boolean(o.plane)])).toEqual([["A", false], ["B", true]]);
+    const joined = await runTool("construct_geometry", { objects: [{ type: "segment", points: ["A", "B"] }] }, host);
+    expect(joined).toMatchObject({ ok: false, text: expect.stringMatching(/nothing joins the two.*Nothing was changed/) });
+    expect(page.geo!.objects.length).toBe(2);
+  });
 });

@@ -47,11 +47,16 @@ describe("readGeoGrapher", () => {
       o("expression", { id: "20", r_expr: "", expr: "2x−1", lbl: "" }),
       o("graph", { id: "21", par: "1 20", graph_e: "", expr: "2x−1" }),
       o("point", { id: "22", point_: "", x: "51", y: "51", lbl: "P" }),
+      o("point", { id: "23", par: "1", pton_axes: "", "pton_axes.x": "2", "pton_axes.y": "2", x: "51", y: "51", lbl: "Q" }),
     ]);
     expect(g.app).toBe("graphs");
     expect(g.window).toMatchObject({ xmin: -10, xmax: 10, ymin: -5, ymax: 5 });
     expect(g.functions).toEqual([{ text: "2x-1" }]);
-    expect(g.objects).toEqual([{ id: "P", kind: "point", x: 2, y: 2 }]);
+    // A point of no axes is on the page's plane, in cm from the middle of what shows, and one of the axes on the graph.
+    expect(g.objects).toEqual([
+      { id: "P", kind: "point", x: 0.9874213836477992, y: 1.7924528301886653, plane: true },
+      { id: "Q", kind: "point", x: 2, y: 2 },
+    ]);
   });
 
   it("keeps points on objects and picks the right intersection", () => {
@@ -340,7 +345,7 @@ describe("readGeoGrapher on a Geometry page", () => {
     expect(g.lost).toBe(0);
     const ms = g.objects.filter((x) => x.kind === "measure" || x.kind === "calc").map((x) => ("at" in x && x.at ? { ...x, at: near(x.at) } : x));
     expect(ms).toEqual([
-      { id: "m1", kind: "measure", what: "length", of: ["s1"], store: "len" },
+      { id: "m1", kind: "measure", what: "length", of: ["s1"], store: "len", hang: expect.objectContaining({ dy: 2 }) },
       { id: "m2", kind: "measure", what: "area", of: ["p1"] },
       { id: "m3", kind: "measure", what: "perimeter", of: ["p1"], at: { x: 8, y: -2 } },
       { id: "n1", kind: "calc", expr: "2*len", vars: { len: "m1" }, at: { x: -5, y: -6 } },
@@ -364,7 +369,10 @@ describe("readGeoGrapher on a Geometry page", () => {
       o("text", { id: "19", par: "18", text_: "", chrs: "1 1 1 0 0 1 10 cm", atta: "1", ...box("10 cm", 55), y: "53", h: "2" }),
       o("text", { id: "20", text_: "", chrs: "1 1 2 0 0 0 hello", x: "40", y: "45", w: "3", h: "2" }),
     ]);
-    expect(g.objects.filter((x) => x.kind === "measure").map((x) => (x.kind === "measure" && x.at ? near(x.at) : undefined))).toEqual([{ x: 0, y: -3 }, { x: 0, y: 1 }, undefined]);
+    // Each hangs from the nearest place of what it measures by its box's top-left corner.
+    const corners = [...resolve(g.objects).values()].flatMap((s) => (s.t === "value" && s.hang ? [{ x: s.at.x + s.hang.x, y: s.at.y + s.hang.y }] : []));
+    const boxes = [["12.57 cm²", 50, 49], ["12.57 cm", 50, 53], ["10 cm", 55, 53]] as const;
+    expect(corners).toEqual(boxes.map(([words, x, y]) => ({ x: expect.closeTo(Number(box(words, x).x) - 50), y: expect.closeTo(y - 50) })));
     expect(g.texts).toEqual([{ x: -10, y: -5 - 0.74 * 2, text: "hello" }]);
   });
 

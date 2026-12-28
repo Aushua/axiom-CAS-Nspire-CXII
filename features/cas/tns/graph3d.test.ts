@@ -52,6 +52,14 @@ describe("surfaces", () => {
     expect(g.psurfaces).toEqual(page.psurfaces!.map(strip));
   });
 
+  it("keep their Mesh, Top and Bottom Color as typed, with the variables they read, and aren't hidden for good by Show When", () => {
+    const e = (text: string) => ({ text, giac: "" });
+    const look = { when: e("k>2"), by: { line: e("a+4"), fill: e("7"), bottom: e("a+1") } };
+    const saved = raw(graphs({ surfaces: [{ n: 1, text: "x", row: [], look }] })).map((o) => (o.type === "graph3d" ? { ...o, fields: { ...o.fields, asho: "0" } } : o));
+    expect(readGeoGrapher(saved).surfaces).toEqual([{ n: 1, text: "x", look }]);
+    expect(saved.find((o) => o.fields.r_dexpr !== undefined)?.fields.expr).toBe("a+k");
+  });
+
   it("keep every colour of the palette, and the wire in one the handheld draws", () => {
     for (const [, hex] of PALETTE) {
       const cards = raw(graphs({ surfaces: [{ n: 3, text: "1", row: [], look: { line: hex, fill: hex } }] }));

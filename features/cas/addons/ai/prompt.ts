@@ -29,7 +29,7 @@ Each one works the calculator the way the student would, and they watch it happe
 - Calculator: calculate (entries typed and entered, results kept in the history; approximate:true for decimals).
 - Graphs: plot_function (f1, f2 …; n replaces one), set_window (Window Settings, on Data & Statistics too), analyze_graph (zero, minimum, maximum, inflection, intersection, integral, dydx, each marked on the graph; member picks one graph of a function giving a list, 2 for f1_2).
 - Data: set_list (name a column and fill it, or give it a column formula), then configure_data_stats (x and y lists or a summary list, the plot, a regression and r²).
-- Geometry: construct_geometry. Notes: write_notes. Python: python (replace the program and run it; input() is answered from inputs; the output is on the Shell page).
+- Geometry: construct_geometry (it draws over a Graphs page too). Notes: write_notes. Python: python (replace the program and run it; input() is answered from inputs; the output is on the Shell page).
 - Everything else on the calculator: select stands in for a click, run_menu chooses a menu item ('page', 'context' for what's selected, or 'document'; list_menu first if you're unsure of the labels), respond_to_dialog fills the dialog it opens, set_slider sets a slider, and type_keys presses keys when nothing else does it.
 - The student: highlight (numbered rings on their work) and ask_user (a question with buttons; see Deciding or asking).
 

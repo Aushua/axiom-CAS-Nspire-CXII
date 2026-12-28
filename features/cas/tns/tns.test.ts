@@ -184,25 +184,6 @@ describe("export", () => {
     expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { deAxes: 1 } })).toBe("The differential equations were drawn on axes of their own, one of them an equation that isn't in the file, so on the handheld they're drawn against x, with no direction field.");
   });
 
-  it("writes a graph's Plane Geometry view as the plane it shows, in cm and not stretched, and its Graphing view as a graph", () => {
-    const graphs = newPage("graphs");
-    if (graphs.kind !== "graphs") throw new Error("unreachable");
-    const objects: GeoObj[] = [{ id: "A", kind: "point", x: 3, y: 4 }, { id: "B", kind: "point", x: 0, y: 0 }, { id: "m1", kind: "measure", what: "length", of: ["A", "B"] }];
-    const written = (p: Partial<GraphsPage>) => {
-      const page = { ...graphs, editing: null, window: { ...graphs.window, xmin: -10, xmax: 10, ymin: -20, ymax: 20 }, geo: { objects }, ...p };
-      return decodeTns(exportTns({ title: "t", active: 0, pages: [page] }, DEFAULT_SETTINGS).bytes).xml.get("Problem1.xml")!;
-    };
-    const plane = written({ view: "plane", hideAnalytic: true, axes: false });
-    expect(plane).toContain("<gg:fsmo>1</gg:fsmo>");
-    expect(plane).toContain("5 cm");
-    expect(plane).toContain("<gg:x>53</gg:x><gg:y>54</gg:y>");
-    // With something graphed it's the graph that's written, as its Graphing view has it.
-    for (const p of [{}, { view: "plane" as const, hideAnalytic: true, functions: [{ n: 1, text: "x", row: [] }] }]) {
-      expect(written(p)).toContain("<gg:fsmo>0</gg:fsmo>");
-      expect(written(p)).toContain("5 u");
-    }
-  });
-
   it("writes a Program Editor page's text in TI's characters", () => {
     const source = 'Define g(x)=\nFunc\nReturn ℯ^x+d(x^2,x)+2𝑖 ©"ℯ"\nEndFunc';
     const doc: CasDocument = { title: "t", active: 0, pages: [{ kind: "program", id: 1, problem: 1, name: "g", source }] };

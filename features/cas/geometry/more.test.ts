@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { graphMeasures, newPage, type GraphsPage } from "../state/document";
-import { click, resolve, transformWith, type GeoObj } from "./model";
+import { ARC, click, newHang, resolve, transformWith, type GeoObj } from "./model";
 
 const pts = (...xy: [string, number, number][]): GeoObj[] => xy.map(([id, x, y]) => ({ id, kind: "point", x, y }));
 
@@ -108,13 +108,11 @@ describe("a graph's own angle", () => {
     expect(s.get("R")).toEqual({ t: "pt", p: { x: expect.closeTo(0), y: expect.closeTo(1) } });
     expect(s.get("n")).toMatchObject({ value: expect.closeTo(1) });
   });
-  it("is the Graphing Angle, and in Plane Geometry the Geometry Angle, Auto being the document's", () => {
-    const graph = (view?: "plane", gsettings = {}) => ({ ...(newPage("graphs") as GraphsPage), view, gsettings });
-    const [rad, deg, grad] = [{ angle: "rad" }, { angle: "deg" }, { angle: "grad" }];
-    expect(graphMeasures(graph(), "grad")).toEqual({ ...grad, unit: "u" });
-    expect(graphMeasures(graph(undefined, { graphAngle: "Gradian", geoAngle: "Radian" }), "rad")).toEqual({ ...grad, unit: "u" });
-    expect(graphMeasures(graph("plane", { graphAngle: "Gradian" }), "rad")).toEqual({ ...deg, unit: "cm" });
-    expect(graphMeasures(graph("plane", { geoAngle: "Auto" }), "rad")).toEqual({ ...rad, unit: "cm" });
+  it("is the Graphing Angle, and on its plane the Geometry Angle, Auto being the document's", () => {
+    const graph = (gsettings = {}) => ({ ...(newPage("graphs") as GraphsPage), gsettings });
+    expect(graphMeasures(graph(), "grad")).toEqual({ angle: "grad", geoAngle: "deg", unit: "u" });
+    expect(graphMeasures(graph({ graphAngle: "Gradian", geoAngle: "Radian" }), "rad")).toEqual({ angle: "grad", geoAngle: "rad", unit: "u" });
+    expect(graphMeasures(graph({ geoAngle: "Auto" }), "rad")).toEqual({ angle: "rad", geoAngle: "rad", unit: "u" });
   });
 });
 
@@ -129,6 +127,34 @@ it("a parabola is smooth at its vertex, however sharp or wide", () => {
     // As far out as before.
     expect(Math.max(...p.map((q) => q.x))).toBeCloseTo(Math.max(40, 40 * gap));
   }
+});
+
+describe("where a new measurement's words hang", () => {
+  const [A, B, C, D, E] = [[36.93082, 56.55346], [42.96855, 58.56604], [46.99371, 57.55975], [55.04403, 57.55975], [49.00629, 52.5283]] as [number, number][];
+  const figure = (label?: string): GeoObj[] => [
+    ...pts(["A", ...A!], ["B", ...B!], ["C", ...C!], ["D", ...D!], ["E", ...E!]).map((o) => (label ? { ...o, label: o.id } : o)),
+    { id: "s", kind: "segment", a: "A", b: "B" },
+    { id: "p", kind: "polygon", pts: ["C", "D", "E"] },
+  ];
+  const measured = (what: "length" | "area" | "angle", of: string[], at: [number, number], label?: string) => {
+    const o: Extract<GeoObj, { kind: "measure" }> = { id: "m", kind: "measure", what, of };
+    const objs = [...figure(label), o];
+    const hang = newHang(objs, o, resolve(objs), { x: at[0], y: at[1] }, { x: 1, y: 1 })!;
+    return { hang: [hang.t, hang.dx, hang.dy].map((v) => Number(v.toFixed(3)) + 0), shape: resolve(objs.map((x) => (x.id === "m" ? { ...x, hang } : x))).get("m") };
+  };
+
+  // The numbers a real CX II CAS wrote for the same clicks.
+  it("is from the nearest place of it to the right of the click, as the handheld has it", () => {
+    expect(measured("length", ["s"], [38.9434, 57.25786]).hang).toEqual([0.41, 0.04, -0.12]);
+    expect(measured("area", ["p"], [52.02516, 55.04403]).hang).toEqual([1.451, 0.205, -0.246]);
+    const words = measured("area", ["p"], [52.02516, 55.04403]).shape;
+    expect(words?.t === "value" && [words.at.x + words.hang!.x, words.at.y + words.hang!.y]).toEqual([expect.closeTo(52.52516), expect.closeTo(55.04403)]);
+  });
+  it("is an angle's own: the middle of its arc, or beside a vertex with a name", () => {
+    expect(measured("angle", ["D", "C", "E"], [0, 0]).hang).toEqual([0.5, 0, 0]);
+    expect(measured("angle", ["D", "C", "E"], [0, 0], "named").hang).toEqual([0, 0.5 - ARC, 0]);
+    expect(measured("angle", ["C", "E", "D"], [0, 0], "named").hang).toEqual([1, -0.191, -0.576]);
+  });
 });
 
 describe("Calculate's result (checked on a real CX II CAS)", () => {

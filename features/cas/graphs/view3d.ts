@@ -19,7 +19,7 @@
 import type { Key } from "../keys";
 import type { MenuAction, WizardField } from "../menus/types";
 import type { GraphsPage } from "../state/document";
-import { conditionColour } from "./colours";
+import { COLOURS_ASIDE, conditionColour } from "./colours";
 
 /** A surface's look: Attributes (style, resolution, transparency, shading) and Color. */
 export type Look3D = {
@@ -42,7 +42,16 @@ export type Look3D = {
   noLabel?: boolean;
   /** Conditional Attributes' Show When: the surface is drawn unless the problem's variables make this false (as typed, and for the engine). */
   when?: { text: string; giac: string };
+  /** Its Mesh, Top and Bottom Color: each a colour number's expression, over the colour above while it has a value. */
+  by?: { line?: { text: string; giac: string }; fill?: { text: string; giac: string }; bottom?: { text: string; giac: string } };
 };
+
+/** A surface's look with the colours its conditions pick now (`now`: the value of each expression), worked out as it's drawn. name: the surface's. */
+export function tinted(name: string, l: Look3D, now: { line?: number; fill?: number; bottom?: number }): Look3D {
+  const [line, fill, bottom] = [now.line, now.fill, now.bottom].map((v) => conditionColour(v ?? NaN));
+  // A picked Top Color is a plain one, whatever the surface's own varied by, and leaves the underside its own (checked on a real CX II CAS).
+  return { ...l, ...(line ? { line } : {}), ...(fill ? { fill, vary: undefined, bottom: l.bottom ?? l.fill ?? defaultFill(name) } : {}), ...(bottom ? { bottom } : {}) };
+}
 
 /** 3D Graphing's view and tools, as a Graphs page keeps them. */
 export type View3D = {
@@ -453,10 +462,10 @@ const STYLES = ["Surface + Wire", "Surface only", "Wire only"];
  * `g3d…:` string that graph3dDone takes back. The surface dialogs need one
  * to act on: an error says so when there's none.
  */
-export function graph3dWizard(p: GraphsPage, id: string, palette: [string, string][]): Wizard | { error: string } {
+export function graph3dWizard(p: GraphsPage, id: string, palette: [string, string][], name?: string): Wizard | { error: string } {
   const v = resolve3d(p.view3d);
   const all = surfaceList(p);
-  const pick = picked3d(p) ?? all[0]?.name;
+  const pick = name ?? picked3d(p) ?? all[0]?.name;
   const colours = palette.map(([n]) => n);
   switch (id) {
     case "range": {
@@ -523,14 +532,21 @@ export function graph3dWizard(p: GraphsPage, id: string, palette: [string, strin
       };
     }
     // Conditional Attributes (the context menu's Conditions…, Actions ▸ Set Conditions with the graph to pick): Show When, and the
-    // mesh, top and bottom colours as the handheld's colour numbers 1 to 15.
+    // mesh, top and bottom colours as the handheld's colour numbers.
     case "conditions":
     case "setConditions": {
       const expr = (label: string, value = "", hint = "<Enter expression>"): WizardField => ({ label, value, hint });
-      const fields = [expr("Show When:", l.when?.text, "<Enter condition>"), expr("Mesh Color:"), expr("Top Color:"), expr("Bottom Color:")];
-      return id === "conditions"
-        ? { kind: "wizard", title: "Conditional Attributes", arrows: false, fields, build: `g3dwhen:${pick}:{0}:{1}:{2}:{3}` }
-        : { kind: "wizard", title: "Conditional Attributes", arrows: false, fields: [{ label: "Graph:", value: pick, options: all.map((s) => s.name) }, ...fields], build: "g3dwhen:{0}:{1}:{2}:{3}:{4}" };
+      const fields = [expr("Show When:", l.when?.text, "<Enter condition>"), expr("Mesh Color:", l.by?.line?.text), expr("Top Color:", l.by?.fill?.text), expr("Bottom Color:", l.by?.bottom?.text)];
+      if (id === "conditions" || all.length === 1) return { kind: "wizard", title: "Conditional Attributes", arrows: false, fields, aside: COLOURS_ASIDE, build: `g3dwhen:${pick}:{0}:{1}:{2}:{3}` };
+      // The handheld's tool takes a click on the graph; here it's picked from a list.
+      return {
+        kind: "wizard",
+        title: "Set Conditions",
+        arrows: false,
+        fields: [{ label: "Graph:", value: pick, options: all.map((s) => s.name) }],
+        build: "",
+        then: ([name]) => graph3dWizard(p, "conditions", palette, name) as Extract<MenuAction, { kind: "wizard" }>,
+      };
     }
     case "hideShow": {
       const list = all.slice(0, 12);
@@ -596,17 +612,16 @@ export function graph3dDone(p: GraphsPage, built: string, palette: [string, stri
       return withLook(p, name ?? "", { vary, fill: hexOf(palette, top ?? ""), bottom: hexOf(palette, bottom ?? ""), line: hexOf(palette, wire ?? "") });
     }
     case "g3dwhen": {
-      const [name, when, ...cols] = parts.map((s) => s.trim());
-      const colours = cols.map((c) => (c ? conditionColour(evaluate(c)) : undefined));
-      if (cols.some((c, i) => c && !colours[i])) return bad;
-      let giac: string;
+      const [name, ...typed] = parts.map((s) => s.trim());
       try {
-        giac = when ? toGiac(when) : "";
+        const [when, line, fill, bottom] = [0, 1, 2, 3].map((i) => (typed[i] ? { text: typed[i], giac: toGiac(typed[i]) } : undefined));
+        const by = line || fill || bottom ? { ...(line ? { line } : {}), ...(fill ? { fill } : {}), ...(bottom ? { bottom } : {}) } : undefined;
+        const q = withLook(p, name ?? "", { when, by });
+        // One with a Show When isn't hidden any other way (checked on a real CX II CAS).
+        return when ? mapSurface(q, name ?? "", (s) => ({ ...s, hidden: undefined })) : q;
       } catch {
         return { error: "Error: Syntax" };
       }
-      const [mesh, top, bottom] = colours;
-      return withLook(p, name ?? "", { when: when ? { text: when, giac } : undefined, ...(mesh ? { line: mesh } : {}), ...(top ? { fill: top, vary: undefined } : {}), ...(bottom ? { bottom } : {}) });
     }
     case "g3dhideshow": {
       const names = (parts[0] ?? "").split(",");

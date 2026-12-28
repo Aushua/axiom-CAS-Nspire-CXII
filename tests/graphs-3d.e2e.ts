@@ -41,6 +41,30 @@ describe("3D Graphing", () => {
     await expect(screen.getByRole("status")).not.toHaveText(/Plotted z2/);
   });
 
+  test("Set Conditions keeps a Top Color as typed, and hiding a surface with a Show When offers its conditions", async ({ app, screen, browser }) => {
+    const calculator = await open3d(app, screen);
+    const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");
+    const dialog = screen.getByRole("dialog", "Conditional Attributes");
+    await menu.tap();
+    await calculator.press("1");
+    await screen.getByRole("menuitem", /Set Conditions$/).tap();
+    await dialog.waitFor();
+    await calculator.pressSequentially("1=1");
+    for (const k of ["Tab", "Tab"]) await calculator.press(k);
+    await calculator.pressSequentially("3+4.5");
+    await calculator.press("Enter");
+    // The surface's definition is written in its Top Color.
+    const red = () => [...document.querySelectorAll("span")].some((s) => s.textContent?.includes("z1") && getComputedStyle(s).color === "rgb(255, 0, 0)");
+    await expect.poll(() => browser.evaluate(red)).toBe(true);
+
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Hide$/).tap();
+    await screen.getByRole("dialog", "Object Has Conditions").waitFor();
+    await calculator.press("Enter");
+
+    await expect(dialog).toContainText("3+4.5");
+  });
+
   test("true·x is taken in 3D but not drawn, and says why beside it", async ({ app, screen }) => {
     const calculator = await open3d(app, screen);
 

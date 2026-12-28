@@ -166,6 +166,9 @@ export function deleteObjs(p: GraphsPage, objs: GraphObj[]): GraphsPage {
   if (objs.some((o) => o.kind === "par")) q = { ...q, parametrics: (q.parametrics ?? []).filter((c) => !gone({ kind: "par", n: c.n, polar: c.polar })) };
   for (const o of objs) if (o.kind === "label") q = hideObj(q, o);
   const texts = objs.flatMap((o) => (o.kind === "text" ? [o.i] : []));
+  // A graph takes its label's conditions with it.
+  const kept = Object.entries(q.labelConds ?? {}).filter(([k]) => !keys.has(k.slice(6)));
+  if (kept.length !== Object.keys(q.labelConds ?? {}).length) q = { ...q, labelConds: kept.length ? Object.fromEntries(kept) : undefined };
   // What's left pinned: none of what was deleted, and each later text's pin follows it up.
   const shift = (i: number) => i - texts.filter((t) => t < i).length;
   let pinned = (q.pinned ?? []).filter((k) => !keys.has(k));

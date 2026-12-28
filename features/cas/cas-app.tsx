@@ -79,17 +79,17 @@ import { curveDefinition, curveSettings, deBody, deDefinition, fnBody, listDefin
 import { graphName, graphsOf } from "./graphs/family";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
-import { graph3dDone, graph3dView, graph3dWizard, refused3d, turn3d, undrawn3d } from "./graphs/view3d";
+import { graph3dDone, graph3dView, graph3dWizard, picked3d, refused3d, surfaceList, turn3d, undrawn3d } from "./graphs/view3d";
 import { feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { seqFaulty } from "./graphs/sequence";
-import { autoScale, fitLastX, fitWindow, fnName, functionMarks, isPar, pageNumber, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
+import { autoScale, fitLastX, fitWindow, framedWindow, fnName, functionMarks, isPar, pageNumber, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
 import { bin, isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
 import { giacName, RENAME_IN, translate } from "./engine/translate";
-import { DE_DEFAULTS, graphMeasures, type RelationOp, type Slider } from "./state/document";
+import { DE_DEFAULTS, graphMeasures, PLANE_FRAME, PLANE_VIEW, shownWindow, showsPlane, withPlanes, type PlaneFrame, type RelationOp, type Slider } from "./state/document";
 import { CARET, emptyEdit, insertText, selectBetween, selectedNodes, selection, selectionText, setRow } from "./math/editor";
 import { fromPaste as pasted, rowToLatex, rowToMathML } from "./math/latex";
 import { DefinedNames } from "./math/render";
@@ -98,7 +98,8 @@ import { calculatorContextMenu, calculatorMenu, mathMenu } from "./menus/calcula
 import { MATH_ACTION } from "./menus/math-actions";
 import { graph3dContextMenu, graphsContextMenu, graphsMenu, graphsObjectContextMenu } from "./menus/graphs-menu";
 import { graphsPointerMenu, menuObjs } from "./menus/graphs-context";
-import { clickObj, colourObjs, deleteObjs, hideObj, menuFor, PAGE, pickedObjs, showLabel, togglePins, traceOn, type GraphMenuFor, type GraphTarget } from "./graphs/targets";
+import { conditioned, conditionNames, conditionsOf, setConditions } from "./graphs/conditions";
+import { clickObj, colourObjs, deleteObjs, hideObj, menuFor, objKey, PAGE, pickedObjs, showLabel, togglePins, traceOn, type GraphMenuFor, type GraphTarget } from "./graphs/targets";
 import { clickAsKeys, MenuOverlay, menuKeyPress, openMenu, openMenuOn, type MenuState } from "./menus/menu";
 import { type Menu, type MenuAction, type MenuItem, type WizardField } from "./menus/types";
 import { paletteCommands, templateCommands, type Command } from "./menus/command-list";
@@ -114,7 +115,7 @@ import {
 } from "./catalog/catalog";
 import { PALETTE, paletteKeyPress, pickCell, TemplatePalette } from "./menus/palette";
 import { FinanceSolver, financeKeyPress, financePick, newFinance, PMT_AT, type FinanceState } from "./finance/finance-solver";
-import { openWizard, WizardDialog, wizardKeyPress, wizardPick, type WizardState } from "./menus/wizard";
+import { openAside, openWizard, WizardDialog, wizardKeyPress, wizardPick, type WizardState } from "./menus/wizard";
 import { download, screenPng } from "./screen/capture";
 import { ADD_PAGE, browseContextMenu, browseMenu, colorFrom, DOC_MENU, docMenu, SETTINGS_MENU, type BrowseMenuState, type DocMenuState } from "./menus/doc-menus";
 import { ICON_PLANS, withIcons } from "./menus/icons";
@@ -140,11 +141,11 @@ import { mathBoxAttributes, notesContextMenu, notesMenu, readMathBoxAttributes }
 import { DataStatsApp } from "./data/data-app";
 import { dataContextMenu, dataMenu, type DataUnder } from "./data/data-menu";
 import { dataKey, dataTakesEsc } from "./data/keys";
-import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, squared, VIEW as GEO_VIEW, withAnalyticWindow, withWindow, zoomed as zoomedGeo } from "./geometry/geometry-app";
-import { COLOUR_OPTIONS, numberColour } from "./graphs/colours";
+import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, squared, VIEW as GEO_VIEW, withAnalyticWindow, withWindow, writtenOn, zoomed as zoomedGeo } from "./geometry/geometry-app";
+import { COLOUR_OPTIONS, COLOURS_ASIDE, numberColour } from "./graphs/colours";
 import { geometryContextMenu, onGraphsPage, geometryMenu, type GeoUnder, type RecentItem } from "./geometry/geometry-menu";
 import { freeNames } from "./geometry/numeric";
-import { ASKS, geoAngleOf, graphAngleOf, inOwnUnits, labelNewPoints, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool } from "./geometry/model";
+import { ASKS, coordsFrom, geoAngleOf, graphAngleOf, letterNewPoints, planeFigures, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, offPlane, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool, type GeoCond } from "./geometry/model";
 import { effectivePlot, logicalPage, NO_INFO, ONE_VAR, type DataInfo } from "./data/plot";
 import type { GraphWindow } from "./graphs/model";
 import { PythonCanvas, PythonEditor, PythonShell, type DrawOp } from "./python/python-app";
@@ -941,6 +942,7 @@ export function CasApp() {
     for (const pg of doc.pages) {
       if (problemOf(pg) !== activeProblem) continue;
       const objects = pg.kind === "geometry" ? pg.objects : pg.kind === "graphs" ? (pg.geo?.objects ?? []) : [];
+      if (pg.kind === "graphs" || pg.kind === "geometry") for (const n of conditionNames(pg)) names.add(n);
       for (const o of objects) {
         for (const src of [o.cond?.show, o.cond?.line, o.cond?.fill, o.kind === "calc" ? o.expr : undefined]) if (src) for (const n of freeNames(src)) names.add(n);
         if (o.kind === "calc") for (const v of Object.values(o.vars)) if (v.startsWith("=")) names.add(v.slice(1));
@@ -1073,8 +1075,12 @@ export function CasApp() {
   const setGraphGeo = useCallback(
     (fn: (p: GeometryPage) => GeometryPage) =>
       update("graphs", (g) => {
-        const r = fn(geoOfGraph(g));
-        return { ...g, geo: { objects: r.objects, tool: r.tool ?? null, sel: r.sel ?? null, mode: r.mode ?? null, traced: r.traced, traceErased: r.traceErased, pinned: r.pinned } };
+        const geo = geoOfGraph(g);
+        const r = fn(geo);
+        // Words made in Plane Geometry are the plane's; + and − zoom the plane there.
+        const objects = writtenOn(geo.objects, r.objects, showsPlane(g));
+        const plane = showsPlane(g) && r.view && r.view !== geo.view ? { plane: { ...g.plane, ...r.view } } : {};
+        return { ...g, ...plane, geo: { objects, tool: r.tool ?? null, sel: r.sel ?? null, mode: r.mode ?? null, traced: r.traced, traceErased: r.traceErased, pinned: r.pinned } };
       }),
     [update],
   );
@@ -1592,8 +1598,10 @@ export function CasApp() {
         offerSliders([text], ["x"], p);
         setGraphs((g) => {
           const rest = g.functions.filter((f) => f.n !== n);
+          // Entered again, it keeps its look and its conditions, as on the handheld, and shows if it was hidden.
+          const { hidden: _hidden, ...was } = g.functions.find((f) => f.n === n) ?? {};
           // A label hidden on its own comes back with its graph entered again.
-          return showLabel({ ...g, functions: [...rest, { n, text, row }].sort((a, b) => a.n - b.n) }, { kind: "fn", n });
+          return showLabel({ ...g, functions: [...rest, { ...was, n, text, row }].sort((a, b) => a.n - b.n) }, { kind: "fn", n });
         });
       } else if ("relation" in effect) {
         // rel1: x²+y²=4 becomes rel1_(x,y) = left − right, which the graph
@@ -1637,7 +1645,8 @@ export function CasApp() {
         offerSliders([text], ["x", "y"], p);
         setGraphs((g) => {
           const rest = (g.relations ?? []).filter((r) => r.n !== n);
-          return { ...g, relations: [...rest, { n, text, row, op }].sort((a, b) => a.n - b.n) };
+          const { hidden: _hidden, ...was } = (g.relations ?? []).find((r) => r.n === n) ?? {};
+          return { ...g, relations: [...rest, { ...was, n, text, row, op }].sort((a, b) => a.n - b.n) };
         });
       } else if ("parametric" in effect) {
         // x1(t), y1(t) become xp1_(t), yp1_(t); the t range is worked out to numbers.
@@ -1694,7 +1703,10 @@ export function CasApp() {
         setGraphs((g) => {
           // Polar curves are numbered apart from parametric ones: r1 replaces r1, not x1.
           const rest = (g.parametrics ?? []).filter((c) => !isPar(c, n, polar));
+          // Entered again, it keeps its look and its conditions, and shows if it was hidden.
+          const { hidden: _hidden, polar: _polar, ...was } = (g.parametrics ?? []).find((c) => isPar(c, n, polar)) ?? {};
           const curve = {
+            ...was,
             n,
             x: texts[0]!,
             y: polar ? "" : texts[1]!,
@@ -2423,9 +2435,10 @@ export function CasApp() {
   );
 
   /** Put a saved document on screen: its pages, settings and the engine's definitions. */
-  const openSaved = useCallback(async (saved: Saved, path: string | null, scratch = false, wasDirty = false) => {
+  const openSaved = useCallback(async (kept: Saved, path: string | null, scratch = false, wasDirty = false) => {
     const e = engine.current;
     if (!e) return;
+    const saved = { ...kept, doc: withPlanes(kept.doc) };
     skipSave.current = true;
     // Another document: no thread's until one claims it (the assistant's tools, or a thread being reopened).
     own(null);
@@ -2955,6 +2968,9 @@ export function CasApp() {
     setGraphs((q) => (q.window !== w ? q : { ...q, window: fitWindow(q.window, [...plotted, ...past], points) }));
   };
 
+  /** A Graphs page as its Set Conditions have it drawn now. */
+  const conditionedGraph = (g: GraphsPage) => conditioned(g, { ...geoEnv, ...Object.fromEntries((g.sliders ?? []).map((sl) => [sl.name, sl.value])) }, graphAngleOf(g, settings.angle));
+
   /** The page's graphs by name (f1, rel1, x1 or r1, u1, s1, d1), for the Actions dialogs. */
   const graphList = (g: GraphsPage) => [
     ...g.functions.map((f) => ({ name: `f${f.n}`, kind: "fn" as const, n: f.n, hidden: f.hidden })),
@@ -2985,23 +3001,57 @@ export function CasApp() {
     recentUsed.current[p.kind] = [{ label, id }, ...list].slice(0, 9);
   };
 
-  /** Set Conditions on an object: the Conditional Attributes dialog, its colour numbers listed as the handheld's Colors… shows them. */
-  const geoConditions = (id: string) => {
-    const o = (page?.kind === "geometry" ? page.objects : page?.kind === "graphs" ? (page.geo?.objects ?? []) : []).find((x) => x.id === id);
-    if (!o) return;
-    const c = o.cond ?? {};
+  /** Set Conditions on an object: the Conditional Attributes dialog. */
+  const geoConditions = (...ids: string[]) => {
+    const o = (page?.kind === "geometry" ? page.objects : page?.kind === "graphs" ? (page.geo?.objects ?? []) : []).find((x) => x.id === ids.at(-1));
+    if (o) conditionsDialog(o.cond, `geocond:${ids.join(",")}`);
+  };
+  /** The same on a Graphs page's own: a graph, a label or a text, by its key (graphs/conditions.ts). Several get what's typed for the last of them, all at once (checked on a real CX II CAS). */
+  const graphConditions = (...keys: string[]) => {
+    if (page?.kind === "graphs" && keys.length) conditionsDialog(conditionsOf(page, keys.at(-1)!), `condition:${keys.join(",")}`);
+  };
+  const pickConditions = (key: string) => {
+    if (key.startsWith("geo:")) return geoConditions(key.slice(4));
+    if (!/^(z|xp)\d+$/.test(key) || page?.kind !== "graphs") return graphConditions(key);
+    const w = graph3dWizard(page, "conditions", COLOUR_PALETTE, key);
+    if (!("error" in w)) setWizard(openWizard(w));
+  };
+  /**
+   * Hide on these (their keys, a drawing's geo: and its id): one with a Show When is shown and hidden by that
+   * alone, so its conditions are offered instead, as on the handheld (checked on a real CX II CAS), and it's true.
+   */
+  const heldByConditions = (keys: string[]): boolean => {
+    const drawn = page?.kind === "geometry" ? page.objects : page?.kind === "graphs" ? (page.geo?.objects ?? []) : [];
+    const surfaces = page?.kind === "graphs" ? surfaceList(page) : [];
+    const when = (k: string) => surfaces.find((s) => s.name === k)?.look?.when?.text;
+    const key = keys.find((k) => when(k) ?? (k.startsWith("geo:") ? drawn.find((o) => o.id === k.slice(4))?.cond : page?.kind === "graphs" ? conditionsOf(page, k) : undefined)?.show?.trim());
+    if (key === undefined) return false;
+    setWizard(
+      openWizard({
+        kind: "wizard",
+        title: "Object Has Conditions",
+        note: "Its Show When decides when it's seen. Change its conditions now?",
+        fields: [],
+        buttons: ["Modify Conditions", "Cancel"],
+        resolve: (r) => void (r?.button === 0 && pickConditions(key)),
+        build: "",
+      }),
+    );
+    return true;
+  };
+  const conditionsDialog = (c: GeoCond = {}, build: string) => {
     setWizard(
       openWizard({
         kind: "wizard",
         title: "Conditional Attributes",
-        note: "Colors: 1 navy · 2 blue · 3 light blue · 4 green · 5 brown · 6 magenta · 7 red · 8 orange · 9 yellow · 10 white · 11–14 light to dark grey · 15 black",
+        aside: COLOURS_ASIDE,
         arrows: false,
         fields: [
           { label: "Show When:", value: c.show ?? "", hint: "<Enter condition>" },
           { label: "Line Color:", value: c.line ?? "", hint: "<Enter expression>" },
           { label: "Fill Color:", value: c.fill ?? "", hint: "<Enter expression>" },
         ],
-        build: `geocond:${id}\u0001{0}\u0001{1}\u0001{2}`,
+        build: `${build}\u0001{0}\u0001{1}\u0001{2}`,
       }),
     );
   };
@@ -3038,9 +3088,12 @@ export function CasApp() {
       );
       return;
     }
-    // Coordinates and Equations: a point's coordinates, a line's or circle's equation.
+    // Coordinates and Equations: a point's coordinates, a line's or circle's equation. On a Graphs page they're the graph's:
+    // the handheld's tool takes nothing drawn in Plane Geometry (checked on a real CX II CAS).
     const shapes = resolveGeo(p.objects);
+    const plane = planeFigures(p.objects);
     const labelled = ids.filter((id) => {
+      if (plane.has(id)) return false;
       const t = shapes.get(id)?.t;
       return t === "pt" || t === "line" || t === "circle";
     });
@@ -3054,27 +3107,29 @@ export function CasApp() {
     const g = page?.kind === "graphs" ? page : null;
     if (!g) return false;
     // With one of the page's geometry objects selected, these act on the construction rather than the graphs.
-    if (g.geo?.sel && (id === "hideShow" || id === "attributes" || id === "coordinates")) {
-      geoDialog(id === "hideShow" ? "hide" : id === "attributes" ? "attrs" : "label", geoOfGraph(g));
+    // In Plane Geometry there are only those.
+    if ((g.geo?.sel || showsPlane(g)) && (id === "hideShow" || id === "attributes" || id === "coordinates")) {
+      geoDialog(id === "hideShow" ? "hide" : id === "attributes" ? "attrs" : "label", geoShown(g));
       return true;
     }
     const fns = g.functions.map((f) => `f${f.n}`);
     const needFns = () => (fns.length ? false : (setError("Error: No functions on this page"), true));
     // The graph picked for the context menu comes first in the dialogs.
     const picked = g.pick !== undefined && fns.includes(`f${g.pick}`) ? g.functions.find((f) => f.n === g.pick)! : g.functions[0];
-    const w = g.window;
+    const w = shownWindow(g);
     const centre = (v: number) => String(Number(v.toPrecision(4)));
     // The pointer menus' items (menus/graphs-context.ts): they act on what the menu was opened for.
     if (id.startsWith("gt:")) {
       const objs = menuObjs(graphCtx.current);
       const what = id.slice(3);
       if (what === "pin") setGraphs((q) => togglePins(q, objs.length ? objs : q.pick !== undefined ? [{ kind: "fn", n: q.pick }] : []));
-      else if (what === "hide") setGraphs((q) => objs.reduce(hideObj, q));
+      else if (what === "hide") heldByConditions(objs.map(objKey)) || setGraphs((q) => objs.reduce(hideObj, q));
       else if (what === "delete") setGraphs((q) => deleteObjs(q, objs));
-      else if (what === "hideSelection") setGraphs((q) => ({ ...pickedObjs(q).reduce(hideObj, q), picked: undefined }));
+      else if (what === "hideSelection") heldByConditions(pickedObjs(g).map(objKey)) || setGraphs((q) => ({ ...pickedObjs(q).reduce(hideObj, q), picked: undefined }));
       else if (what === "axesPin") setGraphs((q) => ({ ...q, pinAxes: !q.pinAxes || undefined }));
       else if (what.startsWith("axesColour:")) setGraphs((q) => ({ ...q, axesColour: what.slice(11) || undefined }));
       else if (what.startsWith("colour:")) setGraphs((q) => colourObjs(q, objs, what.slice(7)));
+      else if (what === "conditions") graphConditions(...objs.map(objKey));
       else {
         const o = objs[0];
         if (what === "edit" && o?.kind === "rel") setGraphs((q) => openRelation(q, o.n));
@@ -3131,15 +3186,32 @@ export function CasApp() {
         );
         return true;
       }
-      case "setConditions":
-        if (needFns()) return true;
-        setWizard(openWizard({ kind: "wizard", title: "Set Conditions", arrows: false, fields: [{ label: "Graph:", value: `f${picked!.n}`, options: fns }, { label: "Show when:", value: picked!.condition?.text ?? "", hint: "a>0 (blank: always)" }], build: "condition:{0}:{1}" }));
+      case "graphCondPick":
+        if (picked) graphConditions(`f${picked.n}`);
         return true;
+      case "setConditions": {
+        // The handheld's tool takes a click on any object; here it's picked from a list where there's more than one.
+        if (g.geo?.sel) return geoConditions(g.geo.sel), true;
+        const plane = showsPlane(g);
+        const texts = (g.texts ?? []).flatMap((t, i) => (!plane || t.plane ? [{ name: `“${t.text}”`, key: `text:${i}` }] : []));
+        const all = [
+          ...(plane ? geoShown(g).objects.map((o) => ({ name: o.id, key: `geo:${o.id}` })) : graphList(g).flatMap((x) => (x.kind === "scatter" || x.kind === "de" ? [] : [{ name: x.name, key: x.name }]))),
+          ...(plane ? [] : (g.customPlots ?? []).map((c) => ({ name: `p${c.n}`, key: `p${c.n}` }))),
+          ...texts,
+        ];
+        if (!all.length) return setError("Error: Nothing on this page to set conditions on"), true;
+        if (all.length === 1) return pickConditions(all[0]!.key), true;
+        const names = all.map((x) => x.name);
+        const first = picked && !plane ? `f${picked.n}` : names[0]!;
+        setWizard(openWizard({ kind: "wizard", title: "Set Conditions", arrows: false, fields: [{ label: "Object:", value: first, options: names, codes: all.map((x) => x.key) }], build: "condpick:{0}" }));
+        return true;
+      }
       case "graphHidePick":
+        if (picked && heldByConditions([`f${picked.n}`])) return true;
         setGraphs((q) => ({ ...q, functions: q.functions.map((f) => (f.n === q.pick ? { ...f, hidden: true } : f)), pick: undefined }));
         return true;
       case "graphDeletePick":
-        setGraphs((q) => ({ ...q, functions: q.functions.filter((f) => f.n !== q.pick), marks: functionMarks(q.marks, (n) => n === q.pick), pick: undefined }));
+        setGraphs((q) => (q.pick === undefined ? q : deleteObjs(q, [{ kind: "fn", n: q.pick }])));
         return true;
       case "graphEditPick":
         if (g.pick !== undefined) setGraphs((q) => ({ ...openEntry(q, q.pick!), pick: undefined }));
@@ -3165,11 +3237,12 @@ export function CasApp() {
       }
       case "viewGraphing":
         // The analytic window is the Graphing view itself, so it's never hidden there.
-        setGraphs((q) => ({ ...q, view: undefined, axes: true, hideAnalytic: undefined }));
+        // The entry line opens with it (checked on a real CX II CAS).
+        setGraphs((q) => ({ ...openEntry(q, nextFree(q, takenFns)), view: undefined, axes: true, hideAnalytic: undefined }));
         return true;
       case "viewPlane":
         // Plane Geometry: no axes and no entry line; the analytic window is hidden unless Settings says to show it, as on the handheld (checked on a real CX II CAS).
-        setGraphs((q) => ({ ...q, view: "plane", axes: false, grid: "none", editing: null, hideAnalytic: q.gsettings?.analyticInPlane !== true }));
+        setGraphs((q) => ({ ...q, view: "plane", axes: false, grid: "none", editing: null, hideAnalytic: q.gsettings?.analyticInPlane !== true, plane: q.plane ?? PLANE_VIEW }));
         return true;
       case "view3d":
         if (PTT?.no3d) {
@@ -3253,6 +3326,7 @@ export function CasApp() {
       case "hideshow": {
         const [names = "", ...vals] = rest;
         const shown = new Map(names.split(",").map((n, i) => [n, vals[i]?.trim() !== "No"]));
+        if (page?.kind === "graphs" && heldByConditions(graphList(page).filter((x) => shown.get(x.name) === false && !x.hidden).map((x) => x.name))) return;
         const hide = (name: string, h: boolean | undefined) => (shown.has(name) ? !shown.get(name) || undefined : h);
         return setGraphs((g) => ({
           ...g,
@@ -3273,24 +3347,29 @@ export function CasApp() {
         }));
       }
       case "condition": {
-        const [fn = "", ...cond] = rest;
-        const n = Number(fn.trim().slice(1));
-        const text = cond.join(":").trim();
-        let condition: { text: string; giac: string } | undefined;
-        if (text) {
-          try {
-            condition = { text, giac: translate(parse(text), settings).giac };
-          } catch {
-            return setError("Error: Syntax");
-          }
+        const [keys = "", show, line, fill] = rest.join(":").split("\u0001").map((s) => s.trim());
+        try {
+          const [condition, lined, filled] = [show, line, fill].map((src) => (src ? { text: src, giac: translate(parse(src), settings).giac } : undefined));
+          const cond = show || line || fill ? { ...(show ? { show } : {}), ...(line ? { line } : {}), ...(fill ? { fill } : {}) } : undefined;
+          const of = keys.split(",");
+          // A function's are the engine's to work out, as it's plotted; the rest are the page's (graphs/conditions.ts).
+          return setGraphs((g) =>
+            of.reduce((q, key) => setConditions(q, key, cond), {
+              ...g,
+              functions: g.functions.map((f) => (of.includes(`f${f.n}`) ? { ...f, condition, line: lined, fill: filled, ...(condition ? { hidden: undefined } : {}) } : f)),
+            }),
+          );
+        } catch {
+          return setError("Error: Syntax");
         }
-        return setGraphs((g) => ({ ...g, functions: g.functions.map((f) => (f.n === n ? { ...f, condition } : f)) }));
       }
+      case "condpick":
+        return pickConditions(arg);
       case "gtext": {
         const [xs = "", ys = "", ...text] = rest;
         const [x, y] = [await num(xs), await num(ys)];
         if (![x, y].every(Number.isFinite)) return setError("Error: The place is two numbers, x and y");
-        return setGraphs((g) => ({ ...g, texts: [...(g.texts ?? []), { x, y, text: text.join(":") }] }));
+        return setGraphs((g) => ({ ...g, texts: [...(g.texts ?? []), { x, y, text: text.join(":"), ...(showsPlane(g) ? { plane: true as const } : {}) }] }));
       }
       case "coords": {
         const [fn = "", xs = ""] = rest.map((s) => s.trim());
@@ -3308,9 +3387,9 @@ export function CasApp() {
         if (!e) return;
         const r = await evaluate(arg, e.giac, { settings });
         if (!r.ok) return setError(r.error);
-        const w = page?.kind === "graphs" ? page.window : STANDARD;
+        const w = page?.kind === "graphs" ? shownWindow(page) : STANDARD;
         // The result goes near the top left, under any already there.
-        setGraphs((g) => ({ ...g, texts: [...(g.texts ?? []), { x: w.xmin + (w.xmax - w.xmin) * 0.05, y: w.ymax - (w.ymax - w.ymin) * (0.2 + 0.07 * (g.texts?.length ?? 0)), text: `${arg} = ${r.outputText}` }] }));
+        setGraphs((g) => ({ ...g, texts: [...(g.texts ?? []), { x: w.xmin + (w.xmax - w.xmin) * 0.05, y: w.ymax - (w.ymax - w.ymin) * (0.2 + 0.07 * (g.texts?.length ?? 0)), text: `${arg} = ${r.outputText}`, ...(showsPlane(g) ? { plane: true as const } : {}) }] }));
         return say(`${arg} = ${r.outputText}`);
       }
       case "redefine": {
@@ -3364,6 +3443,7 @@ export function CasApp() {
       if (id.startsWith("conic:")) return void analyzeConic(id.slice(6) as ConicFeature);
       // 3D Graphing's own (graphs/view3d.ts): g3d: changes the page, g3dw: opens one of its dialogs.
       if (id === "g3d:edit") return setGraphs((g) => editPicked3d(g));
+      if (id === "g3d:hide" && page?.kind === "graphs" && heldByConditions([picked3d(page) ?? ""])) return;
       if (id.startsWith("g3d:")) return setGraphs((g) => graph3dView(g, id.slice(4)));
       if (id.startsWith("g3dw:")) {
         const w = page?.kind === "graphs" ? graph3dWizard(page, id.slice(5), COLOUR_PALETTE) : null;
@@ -4253,9 +4333,10 @@ export function CasApp() {
       } else if (action.id.startsWith("geo") && page?.kind === "graphs" && page.geo?.sel) {
         // The selected object's context menu on a Graphs page (onGraphsPage): the items it leaves on.
         const id = action.id;
-        if (id === "geoAttrs") geoDialog("attrs", geoOfGraph(page));
-        else if (id === "geoLabel") geoDialog("label", geoOfGraph(page));
+        if (id === "geoAttrs") geoDialog("attrs", geoShown(page));
+        else if (id === "geoLabel") geoDialog("label", geoShown(page));
         else if (id === "geoCondSel") geoConditions(page.geo.sel);
+        else if (id === "geoHideSel" && heldByConditions([`geo:${page.geo.sel}`])) return;
         else if (SELECTION_ACTION.test(id)) setGraphGeo((p) => selectionAction(p, id));
       } else if (action.id.startsWith("geo") && page?.kind === "geometry") {
         const id = action.id;
@@ -4266,9 +4347,10 @@ export function CasApp() {
         else if (id.startsWith("geoMode:")) {
           const kind = id.slice(8) as "calculate" | "redefine" | "conditions" | "trace" | "mathdraw" | "region" | "zoombox";
           setGeo((p) => ({ ...p, tool: null, mode: p.mode?.kind === kind && kind === "mathdraw" ? null : { kind }, sel: null, multi: undefined }));
-        } else if (SELECTION_ACTION.test(id)) setGeo((p) => selectionAction(p, id));
+        } else if (id === "geoHideSel" && heldByConditions([...(page.multi ?? []), ...(page.sel ? [page.sel] : [])].map((x) => `geo:${x}`))) return;
+        else if (SELECTION_ACTION.test(id)) setGeo((p) => selectionAction(p, id));
         else if (id === "geoCondSel") {
-          if (page.sel) geoConditions(page.sel);
+          geoConditions(...((page.multi?.length ?? 0) > 1 ? page.multi! : page.sel ? [page.sel] : []));
         } else if (id === "geoSlider") {
           newSlider(page.sliders);
         } else if (id === "geoSettings") setWizard(geoSettingsWizard(page.gsettings ?? {}, { value: GRID_NAMES[page.gsettings?.grid ?? "none"], enabled: true }, true, "geosettings:{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}:{8}:{9}"));
@@ -4291,11 +4373,20 @@ export function CasApp() {
           const expr = page.texts?.[i]?.text;
           if (expr !== undefined)
             setGeo((p) => ({ ...p, tool: null, mode: { kind: "calculate", text: i, expr, names: freeNames(expr).filter((n) => !(p.sliders ?? []).some((sl) => sl.name === n)), vars: {} } }));
+        } else if (id.startsWith("geoTextCond:")) {
+          const i = Number(id.slice(12));
+          conditionsDialog(page.texts?.[i]?.cond, `geocond:text:${i}`);
         } else if (id === "geoLabelDelete") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel ? { ...o, label: undefined, labelAt: undefined } : o)) }));
         else if (id === "geoAttach") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel && o.kind === "measure" ? { ...o, at: undefined } : o)) }));
         else if (id === "geoDetach") {
           const at = page.sel ? shapes().get(page.sel) : undefined;
-          if (at?.t === "value") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel && o.kind === "measure" ? { ...o, at: at.at } : o)) }));
+          if (at?.t === "value")
+            setGeo((p) => {
+              // Words that hang go by their box's corner; left somewhere, by the middle of them (geometry-app.tsx's labelAt).
+              const em = 0.032 * (p.view?.w ?? 32);
+              const to = at.hang ? { x: at.at.x + at.hang.x + at.text.length * 0.275 * em, y: at.at.y + at.hang.y - 2 * em } : at.at;
+              return { ...p, objects: p.objects.map((o) => (o.id === p.sel && o.kind === "measure" ? { ...o, at: to } : o)) };
+            });
         } else if (id === "geoWindow") {
           // The analytic window's range, as Window Settings shows it in Plane Geometry on the handheld (the plane stays put).
           const w = page.window ?? STANDARD;
@@ -4338,10 +4429,10 @@ export function CasApp() {
         else if (id === "geoGuides") setGeo((p) => ({ ...p, hideGuides: !p.hideGuides }));
         else if (id === "geoTraceErase") setGeo((p) => ({ ...p, traceErased: (p.traceErased ?? 0) + 1 }));
         else if (id === "geoViewGraphing" || id === "geoView3d") {
-          // Graphing and 3D Graphing: the page becomes a Graphs page in that view, its construction and texts kept.
-          const g = newPage("graphs", problemOf(page)) as GraphsPage;
-          const next: GraphsPage = { ...g, id: page.id, problem: page.problem, editing: null, geo: { objects: inOwnUnits(page.objects).objs, tool: null, sel: null }, ...(page.pathSeconds ? { pathSeconds: page.pathSeconds } : {}), ...(page.texts ? { texts: page.texts } : {}), ...(id === "geoView3d" ? { view: "3d" as const } : {}) };
-          updatePage(page.id, () => next);
+          // Graphing and 3D Graphing: the page becomes a Graphs page in that view, its construction and texts kept, on its plane.
+          const g = withAnalyticWindow(page, newPage("graphs", problemOf(page)) as GraphsPage);
+          const next: GraphsPage = { ...(id === "geoView3d" ? { ...g, editing: null, view: "3d" } : { ...openEntry(g, nextFree(g, takenFns)), view: undefined }), hideAnalytic: undefined };
+          update("geometry", () => next);
         }
         else if (id === "geoClear")
           // Delete all asks first, as the handheld does (checked on a real CX II CAS), and takes the texts with the objects.
@@ -4364,7 +4455,7 @@ export function CasApp() {
             // Showing the analytic window makes the page Graphs in its Plane Geometry view, entry line open, so the
             // menu is Graphs' from then on, as the handheld's is (checked on a real CX II CAS); the construction stays.
             const next = withAnalyticWindow(page, newPage("graphs", problemOf(page)) as GraphsPage);
-            updatePage(page.id, () => next);
+            update("geometry", () => next);
           }
         }
         else if (id === "geoGrid") setGeo((p) => ({ ...p, grid: !p.grid }));
@@ -4836,13 +4927,17 @@ export function CasApp() {
         const toGiac = (text: string) => translate(parse(text), settings).giac;
         const r = page?.kind === "graphs" ? graph3dDone(page, built, COLOUR_PALETTE, windowInput, toGiac) : null;
         if (r && "error" in r) return setError(r.error);
+        if (built.startsWith("g3dhideshow:") && page?.kind === "graphs" && r) {
+          const now = surfaceList(r);
+          if (heldByConditions(surfaceList(page).filter((s, i) => !s.hidden && now[i]?.hidden).map((s) => s.name))) return;
+        }
         setGraphs((g) => {
           const next = graph3dDone(g, built, COLOUR_PALETTE, windowInput, toGiac);
           return "error" in next ? g : next;
         });
         return;
       }
-      if (/^(gridtype|hideshow|attrs|condition|gtext|coords|gcalc|redefine|pathsetup|gsettings):/.test(built)) {
+      if (/^(gridtype|hideshow|attrs|condition|condpick|gtext|coords|gcalc|redefine|pathsetup|gsettings):/.test(built)) {
         void graphsWizard(built);
         return;
       }
@@ -4878,7 +4973,10 @@ export function CasApp() {
           }
         }
         const cond = show || line || fill ? { ...(show ? { show } : {}), ...(line ? { line } : {}), ...(fill ? { fill } : {}) } : undefined;
-        const withCond = (p: GeometryPage) => ({ ...p, objects: p.objects.map((o) => (o.id === id ? { ...o, cond } : o)) });
+        const withCond = (p: GeometryPage) => ({ ...p, objects: p.objects.map((o) => (id.split(",").includes(o.id) ? { ...o, cond, ...(show ? { hidden: undefined } : {}) } : o)) });
+        // A text on a Geometry page, by its place in the list.
+        const text = /^text:(\d+)$/.exec(id);
+        if (text) return setGeo((p) => ({ ...p, texts: p.texts?.map((t, i) => (i === Number(text[1]) ? { ...t, cond } : t)) }));
         if (page?.kind === "graphs") setGraphGeo(withCond);
         else setGeo(withCond);
         return;
@@ -4986,7 +5084,7 @@ export function CasApp() {
             setTimeout(() => setError(`Error: ${r.error}`));
             return p;
           }
-          return { ...p, objects: p.gsettings?.labelPoints ? labelNewPoints(p.objects, r.objs!) : r.objs! };
+          return { ...p, objects: letterNewPoints(p.objects, r.objs!, p.gsettings?.labelPoints === true) };
         });
         return;
       }
@@ -4996,6 +5094,8 @@ export function CasApp() {
         if (kind === "geohide") {
           const [names = "", ...vals] = rest;
           const shown = new Map(names.split(",").map((n, i) => [n, vals[i]?.trim() !== "No"]));
+          const objects = page?.kind === "graphs" ? (page.geo?.objects ?? []) : page?.kind === "geometry" ? page.objects : [];
+          if (heldByConditions(objects.filter((o) => shown.get(o.id) === false && !o.hidden).map((o) => `geo:${o.id}`))) return;
           set((p) => ({
             ...p,
             objects: p.objects.map((o) => (shown.has(o.id) ? { ...o, hidden: !shown.get(o.id) || undefined } : o)),
@@ -5022,7 +5122,11 @@ export function CasApp() {
           return setGeo((p) => ({ ...p, texts: [...(p.texts ?? []), { x, y, text: text.join(":") }] }));
         }
         const of = rest.join(":").trim();
-        set((p) => (p.objects.some((o) => o.id === of) ? { ...p, objects: [...p.objects, { id: nextGeoId(p.objects, "coords"), kind: "coords", of }] } : p));
+        set((p) => {
+          // They hang from it as the handheld's do when it's clicked for their place too.
+          const from = coordsFrom(p.objects, of, resolveGeo(p.objects));
+          return from ? { ...p, objects: [...p.objects, { id: nextGeoId(p.objects, "coords"), kind: "coords", of, hang: { t: from.t, dx: 0, dy: 0 } }] } : p;
+        });
         return;
       }
       if (built.startsWith("geocoords:")) {
@@ -5031,7 +5135,8 @@ export function CasApp() {
         if (![x, y].every(Number.isFinite)) return setError("Error: Type two numbers");
         (page?.kind === "graphs" ? setGraphGeo : setGeo)((p) => {
           const id = nextGeoLabel(p.objects);
-          return { ...p, objects: [...p.objects, { id, kind: "point", x, y, ...(p.gsettings?.labelPoints ? { label: id } : {}) }] };
+          const objects = [...p.objects, { id, kind: "point" as const, x, y, ...(page?.kind === "graphs" && showsPlane(page) ? { plane: true as const } : {}) }];
+          return { ...p, objects: letterNewPoints(p.objects, objects, p.gsettings?.labelPoints === true) };
         });
         return;
       }
@@ -5540,6 +5645,21 @@ export function CasApp() {
     for (const w of menuWatchers.current) w(menu ? { menu: menu.items, path: menu.state.path, picked: false } : null);
   }, [menu]);
 
+  /** A key in the open dialog: its next state, and what its OK builds. */
+  const wizardKey = useCallback(
+    (w: WizardState, key: Key) => {
+      const r = wizardKeyPress(w, key);
+      // A next step (Num of Lists → the lists) gets its defaults filled in as a dialog opened from the menu does.
+      setWizard(r.state && r.state.wizard !== w.wizard && r.state !== w.back ? prepWizard(r.state) : r.state);
+      if (r.error) setError(r.error);
+      // A pack's dialog (extend.ts) answers the pack with its first button, rather than building a command.
+      if (r.button !== undefined) w.wizard.resolve?.({ button: r.button, values: w.values });
+      else if (r.done !== undefined && w.wizard.resolve) w.wizard.resolve({ button: 0, values: w.values });
+      else if (r.done !== undefined) wizardDone(r.done);
+    },
+    [prepWizard, wizardDone],
+  );
+
   const handleKey = useCallback(
     (key: Key) => {
       keyRef.current = handleKey;
@@ -5620,14 +5740,7 @@ export function CasApp() {
         return;
       }
       if (wizard) {
-        const r = wizardKeyPress(wizard, click ? { k: "click" } : key);
-        // A next step (Num of Lists → the lists) gets its defaults filled in as a dialog opened from the menu does.
-        setWizard(r.state && r.state.wizard !== wizard.wizard && r.state !== wizard.back ? prepWizard(r.state) : r.state);
-        if (r.error) setError(r.error);
-        // A pack's dialog (extend.ts) answers the pack with its first button, rather than building a command.
-        if (r.button !== undefined) wizard.wizard.resolve?.({ button: r.button, values: wizard.values });
-        else if (r.done !== undefined && wizard.wizard.resolve) wizard.wizard.resolve({ button: 0, values: wizard.values });
-        else if (r.done !== undefined) wizardDone(r.done);
+        wizardKey(wizard, click ? { k: "click" } : key);
         return;
       }
       if (finance) {
@@ -5896,7 +6009,7 @@ export function CasApp() {
     },
     [
       basicDraw,
-      prepWizard,
+      wizardKey,
       listsInfo,
       followLists,
       userVars,
@@ -6134,8 +6247,10 @@ export function CasApp() {
         return <CalculatorApp page={p} onPick={none} onCaret={none} onWarning={none} onCursor={none} onSelect={none} />;
       case "graphs":
         return (
+          <>
           <GraphsApp
-            page={{ ...withDigits(p, settings), editing: null, tool: null }}
+            page={{ ...graphShown(conditionedGraph(withDigits(p, settings))), editing: null, tool: null }}
+            frame={planeFrame(p)}
             giac={engine.current?.giacIn(graphAngleOf(p, settings.angle)) ?? null}
             tableGiac={engine.current?.giacIn(settings.angle) ?? null}
             ready={ready}
@@ -6155,6 +6270,18 @@ export function CasApp() {
             onCursor={none}
             onSelect={none}
           />
+          {p.view !== "3d" && !p.table && p.geo?.objects.length ? (
+            <GeometryApp
+              page={{ ...geoOfGraph(withDigits(p, settings)), tool: null, sel: null }}
+              angle={settings.angle}
+              env={{ ...geoEnv, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }}
+              overlay={{ ...graphSurfaces(p), idle: true, onZoom: none, onView: none }}
+              onChange={none}
+              onError={none}
+              onAsk={none}
+            />
+          ) : null}
+          </>
         );
       case "lists":
         return <ListsApp page={p} onSelect={none} />;
@@ -7157,7 +7284,7 @@ export function CasApp() {
       }
     },
     setPython: (source) => setPython((p) => ({ ...p, source })),
-    setGeometry: (fn) => setGeo(fn),
+    setGeometry: page?.kind === "graphs" ? setGraphGeo : setGeo,
     writeNotes: async (paragraphs, replace) => {
       if (page?.kind !== "notes") return "The active page isn't Notes.";
       const paras: NotesRun[][] = [];
@@ -7245,6 +7372,8 @@ export function CasApp() {
         if (!objs) return "Objects are selected on a Geometry page, or in a Graphs page's construction.";
         const missing = t.objects.find((id) => !objs.some((o) => o.id === id));
         if (missing) return `There's no object ${missing}. Objects: ${objs.map((o) => o.id).join(", ") || "none"}.`;
+        const hidden = p?.kind === "graphs" && showsPlane(p) ? t.objects.find((id) => offPlane(objs).has(id)) : undefined;
+        if (hidden) return `${hidden} is on the graph, which Plane Geometry hides. Go back with View ▸ Graphing to select it.`;
         const ids = t.objects;
         if (p?.kind === "graphs") {
           if (ids.length !== 1) return "A Graphs page selects one object at a time.";
@@ -7863,7 +7992,9 @@ export function CasApp() {
                     <WizardDialog
                       state={wizard}
                       onFocus={(i) => setWizard((w) => (w ? { ...w, focus: i, fresh: true, list: null } : w))}
-                      onOk={() => handleKey({ k: "enter" })}
+                      // From the first field, so OK isn't taken for the button the keys are on.
+                      onOk={() => wizardKey({ ...wizard, focus: 0 }, { k: "enter" })}
+                      onAside={() => setWizard((w) => (w ? openAside({ ...w, focus: w.wizard.fields.length }) : w))}
                       onCancel={() => setWizard(null)}
                       onArrow={(i) =>
                         setWizard((w) => (w ? (wizardKeyPress({ ...w, focus: i, list: null }, { k: "right" }).state ?? w) : w))
@@ -7872,8 +8003,8 @@ export function CasApp() {
                       onHighlight={(i) => setWizard((w) => (w?.list ? { ...w, list: { ...w.list, sel: i } } : w))}
                       onCloseList={() => setWizard((w) => (w ? { ...w, list: null } : w))}
                       onButton={(i) => {
-                        wizard.wizard.resolve?.({ button: i, values: wizard.values });
                         setWizard(null);
+                        wizard.wizard.resolve?.({ button: i, values: wizard.values });
                       }}
                     />
                   )}
@@ -8118,7 +8249,8 @@ export function CasApp() {
               )}
               {view === "doc" && page?.kind === "graphs" && page.view !== "3d" && (
                 <GraphsApp
-                  page={withDigits(page, settings)}
+                  page={graphShown(conditionedGraph(withDigits(page, settings)))}
+                  frame={planeFrame(page)}
                   highlights={pageHighlights}
                   tableFns={page.table ? tableFnsOf(page) : undefined}
                   onTableLine={onTableLine}
@@ -8134,7 +8266,7 @@ export function CasApp() {
                       if (!cancelled() && now.size) updatePage(page.id, (g) => (g.kind === "graphs" ? { ...g, marks: g.marks.map((m) => now.get(m) ?? m) } : g));
                     })
                   }
-                  onWindow={(window) => setGraphs((g) => ({ ...g, window }))}
+                  onWindow={(window) => setGraphs((g) => withShownWindow(g, window))}
                   onToolX={onToolX}
                   onTraceStops={onTraceStops}
                   // A click off what's drawn lets that go too.
@@ -8197,24 +8329,19 @@ export function CasApp() {
                   onSelect={(a, b) => setGraphs((g) => ({ ...g, edit: selectBetween(g.edit, a, b) }))}
                 />
               )}
-              {view === "doc" && page?.kind === "graphs" && page.view !== "3d" && !page.table && (page.geo?.objects.length || page.geo?.tool) ? (
+              {view === "doc" && page?.kind === "graphs" && page.view !== "3d" && !page.table && (page.geo?.objects.length || page.geo?.tool || planeFrame(page)) ? (
                 <GeometryApp
                   key={`graphgeo${page.id}`}
-                  page={geoOfGraph(withDigits(page, settings), settings.angle)}
+                  page={geoOfGraph(withDigits(page, settings))}
+                  angle={settings.angle}
                   env={{ ...geoEnv, ...Object.fromEntries((page.sliders ?? []).map((sl) => [sl.name, sl.value])) }}
                   overlay={{
-                    // The figure follows both axes, but for the plane with none showing: a circle there is round, a cm the same both ways.
-                    view: {
-                      x: (page.window.xmin + page.window.xmax) / 2,
-                      y: (page.window.ymin + page.window.ymax) / 2,
-                      w: page.window.xmax - page.window.xmin,
-                      ...(page.view === "plane" && page.hideAnalytic !== false ? {} : { h: page.window.ymax - page.window.ymin }),
-                    },
-                    unit: graphMeasures(page, settings.angle).unit,
+                    ...graphSurfaces(page),
                     idle: !page.tool && !page.zoomBox && !page.mathDraw,
-                    onZoom: (about, out) => setGraphs((g) => ({ ...g, window: wheelZoom(g.window, about.x, about.y, out) })),
+                    onZoom: (about, out) => setGraphs((g) => withShownWindow(g, wheelZoom(shownWindow(g), about.x, about.y, out))),
                     onView: (v) =>
                       setGraphs((g) => {
+                        if (g.view === "plane") return { ...g, plane: { ...g.plane, ...v } };
                         const dy = v.y - (g.window.ymin + g.window.ymax) / 2;
                         return { ...g, window: { ...g.window, xmin: v.x - v.w / 2, xmax: v.x + v.w / 2, ymin: g.window.ymin + dy, ymax: g.window.ymax + dy } };
                       }),
@@ -8659,11 +8786,12 @@ function pageTakesEsc(page: Page | undefined, py: { status: PyStatus; canvas: Dr
   }
 }
 
-/** A Graphs page's construction as the Geometry view and keys take it: no grid or axes of its own. Its settings are the page's; given the document's angle, its own is what the figure is in (graphMeasures). */
-const geoOfGraph = (g: GraphsPage, angle?: Settings["angle"]): GeometryPage => ({
+/** A Graphs page's construction as the Geometry view and keys take it: no grid or axes of its own. Its settings are the page's, and its view, in Plane Geometry, what's shown of the plane. */
+const geoOfGraph = (g: GraphsPage): GeometryPage => ({
   kind: "geometry",
   id: g.id,
-  gsettings: { ...g.gsettings, ...(angle ? { geoAngle: ({ rad: "Radian", deg: "Degree", grad: "Gradian" } as const)[graphMeasures(g, angle).angle] } : {}) },
+  gsettings: g.gsettings,
+  ...(g.view === "plane" ? { view: g.plane ?? PLANE_VIEW } : {}),
   objects: g.geo?.objects ?? [],
   tool: g.geo?.tool ?? null,
   sel: g.geo?.sel ?? null,
@@ -8672,6 +8800,33 @@ const geoOfGraph = (g: GraphsPage, angle?: Settings["angle"]): GeometryPage => (
   traceErased: g.geo?.traceErased,
   pinned: g.geo?.pinned,
 });
+
+/** The same, with only what the page's view shows: in Plane Geometry, its plane's. */
+const geoShown = (g: GraphsPage): GeometryPage => {
+  const p = geoOfGraph(g);
+  const off = showsPlane(g) ? offPlane(p.objects) : null;
+  return off ? { ...p, objects: p.objects.filter((o) => !off.has(o.id)) } : p;
+};
+
+/** The analytic window's frame, on a Graphs page in Plane Geometry that shows it. */
+const planeFrame = (g: GraphsPage): PlaneFrame | undefined => (g.view === "plane" && !showsPlane(g) ? (g.plane?.frame ?? PLANE_FRAME) : undefined);
+/** What of its two surfaces a Graphs page shows, for what's drawn on them (GeometryApp's overlay). */
+function graphSurfaces(g: GraphsPage) {
+  const { xmin, xmax, ymin, ymax } = g.window;
+  const plane = g.plane ?? PLANE_VIEW;
+  if (g.view !== "plane") return { view: { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, w: xmax - xmin, h: ymax - ymin }, plane: false, under: plane, pictured: Boolean(g.image) };
+  const frame = planeFrame(g);
+  return { view: { x: plane.x, y: plane.y, w: plane.w }, plane: true, pictured: Boolean(g.image), ...(frame ? { frame: { ...frame, window: g.window } } : {}) };
+}
+/** A Graphs page as its view draws the graph: the range it shows, ticked for the frame it's in, and in Plane Geometry alone without what Analyze Graph marked. */
+function graphShown(g: GraphsPage): GraphsPage {
+  const f = planeFrame(g);
+  if (f) return { ...g, window: framedWindow(g.window, { w: f.xmax - f.xmin, h: f.ymax - f.ymin }) };
+  return showsPlane(g) ? { ...g, window: shownWindow(g), marks: [] } : g;
+}
+/** A Graphs page with the range it shows (shownWindow) changed by a drag or a zoom. */
+const withShownWindow = (g: GraphsPage, window: GraphWindow): GraphsPage =>
+  showsPlane(g) ? { ...g, plane: { ...g.plane, x: (window.xmin + window.xmax) / 2, y: (window.ymin + window.ymax) / 2, w: window.xmax - window.xmin } } : { ...g, window: planeFrame(g) ? withAutoScales(window) : window };
 
 /** Whether a media query matches, kept up to date. */
 function useMedia(query: string): boolean {

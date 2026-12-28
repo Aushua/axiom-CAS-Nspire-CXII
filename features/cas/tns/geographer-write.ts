@@ -25,14 +25,15 @@
  * card and widget around them), `ggNum`, `ggColour`, `pageSurface` and
  * `toPage`.
  */
-import { resolve, type GeoObj } from "../geometry/model";
+import { planeFigures, resolve, type GeoObj } from "../geometry/model";
 import { evalNumber, freeNames } from "../geometry/numeric";
 import { autoColour } from "../graphs/colours";
-import { FAMILY_SIZE, memberFn, membersOf } from "../graphs/family";
-import { windowNumber, type GraphWindow } from "../graphs/model";
+import { conditionNames } from "../graphs/conditions";
+import { memberFn, FAMILY_SIZE, membersOf } from "../graphs/family";
+import { framedWindow, windowNumber, type GraphWindow } from "../graphs/model";
 import { bin, mapAst, num, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
-import { DE_DEFAULTS, type CustomPlot, type DESettings, type GeometryPage, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
+import { DE_DEFAULTS, PLANE_FRAME, PLANE_VIEW, showsPlane, type CustomPlot, type DESettings, type GeometryPage, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
 import type { SymVar } from "./sym";
 import { SOLUTION_LOOK } from "./geographer";
 import { geometrySym, geometryUnwritten, graphConstruction } from "./geometry-write";
@@ -82,6 +83,25 @@ export const pageSurface = { x: 34.0125786163522, y: 38.6415094339623, w: 32, h:
 /** The top-left corner of what the screen shows of the page (cm), as the handheld writes it for a new page. */
 export const pageView = { x: 34.0125786163522, y: 59.874213836478 };
 
+/** Where a Graphs page's plane is measured from: the middle of what a new page shows. */
+export const planeOrigin = { x: pageView.x + 16, y: pageView.y - 32 / 3 };
+/** Where a page's window is on the page (cm): all of what's in view, or in Plane Geometry the analytic window's frame. */
+function surfaceOf(p: GraphsPage): typeof pageSurface {
+  if (p.view === "plane") {
+    const { xmin, xmax, ymin, ymax } = p.plane?.frame ?? PLANE_FRAME;
+    return { x: planeOrigin.x + xmin, y: planeOrigin.y + ymin, w: xmax - xmin, h: ymax - ymin };
+  }
+  const v = p.plane ?? PLANE_VIEW;
+  const [k, h] = [v.w / pageSurface.w, (v.w * 2) / 3];
+  return { x: planeOrigin.x + v.x - v.w / 2, y: planeOrigin.y + v.y + h / 2 - (pageView.y - pageSurface.y) * k, w: v.w, h };
+}
+/** The range the whole of pageSurface would show with the window's own on surface s, for placing what's on the graph (toPage). */
+function rangeAround(w: GraphWindow, s: typeof pageSurface): GraphWindow {
+  const [kx, ky] = [(w.xmax - w.xmin) / s.w, (w.ymax - w.ymin) / s.h];
+  const [xmin, ymin] = [w.xmin + (pageSurface.x - s.x) * kx, w.ymin + (pageSurface.y - s.y) * ky];
+  return { ...w, xmin, xmax: xmin + pageSurface.w * kx, ymin, ymax: ymin + pageSurface.h * ky };
+}
+
 /** A point of the graph (window units) on the page (cm). */
 export function toPage(w: GraphWindow, p: { x: number; y: number }): { x: number; y: number } {
   return {
@@ -115,6 +135,8 @@ export class GgObjects {
 /** A text the handheld lays out itself: six numbers of formatting, then the words. */
 const chrs = (format: string, text: string) => `${format} ${text}\n`;
 
+/** A text's height on the page (cm), as the handheld sizes its 11-point text. */
+export const TEXT_H = 2.2138364779874;
 /**
  * A rough width (cm) for a text of the handheld's 11-point font. The handheld
  * keeps a text box's top-left corner and measures its width again as it
@@ -212,24 +234,13 @@ export const unchain = (cond: string) =>
  * A curve's expression as the handheld keeps it, in the card and in the
  * problem's variables. Its own characters (ti-text.ts): ℯ and 𝑖 are private-use
  * ones there (a box, and no graph, otherwise), as are x̄, ₙ and the derivative. A domain written after |
- * (x^2|x≤2), and a Set Conditions condition, become piecewise(expr,cond),
- * which is how the handheld stores a restricted graph: a | condition in the
+ * (x^2|x≤2) becomes piecewise(expr,cond), which is how the handheld stores a restricted graph: a | condition in the
  * card is ignored when it draws (both checked on a real CX II CAS). A | that
  * only substitutes (|k=2) is left as it is.
  */
-export function tiExpression(text: string, condition?: string): string {
-  let expr = text;
-  const conds: string[] = [];
-  const bar = topBar(expr);
-  if (bar >= 0 && /[<>≤≥≠]/.test(expr.slice(bar + 1))) {
-    conds.push(expr.slice(bar + 1));
-    expr = expr.slice(0, bar);
-  }
-  if (condition?.trim()) conds.push(condition.trim());
-  // Two conditions (a | domain and Set Conditions) both hold; one with an or in it keeps its own brackets.
-  const both = conds.map(unchain).map((c) => (conds.length > 1 && /\s(?:or|xor)\s/.test(c) ? `(${c})` : c));
-  const out = conds.length ? `piecewise(${expr},${both.join(" and ")})` : expr;
-  return toTiChars(out);
+export function tiExpression(text: string): string {
+  const bar = topBar(text);
+  return toTiChars(bar >= 0 && /[<>≤≥≠]/.test(text.slice(bar + 1)) ? `piecewise(${text.slice(0, bar)},${unchain(text.slice(bar + 1))})` : text);
 }
 
 export type AxesOptions = {
@@ -238,6 +249,8 @@ export type AxesOptions = {
   axes?: boolean;
   grid?: "none" | "dot" | "line";
   endValues?: boolean;
+  /** Where the window is on the page, when it isn't all of it. */
+  surface?: typeof pageSurface;
 };
 
 /**
@@ -248,15 +261,16 @@ export type AxesOptions = {
  */
 export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}): number {
   const shown = o.axes !== false ? 1 : 0;
+  const surface = o.surface ?? pageSurface;
   const sys = objs.add("axes_system", "axes", [], [
     ["umin", ggNum(w.xmin)],
     ["umax", ggNum(w.xmax)],
     ["vmin", ggNum(w.ymin)],
     ["vmax", ggNum(w.ymax)],
-    ["srfx", ggNum(pageSurface.x)],
-    ["srfy", ggNum(pageSurface.y)],
-    ["srfw", ggNum(pageSurface.w)],
-    ["srfh", ggNum(pageSurface.h)],
+    ["srfx", ggNum(surface.x)],
+    ["srfy", ggNum(surface.y)],
+    ["srfw", ggNum(surface.w)],
+    ["srfh", ggNum(surface.h)],
     ["fsmo", o.fsmo ?? 0],
     // A scale typed in Window Settings: timu 1 and its value; Auto is timu 0 and −1, and the handheld picks it.
     ["timu", w.fixed?.x ? 1 : 0],
@@ -338,24 +352,33 @@ export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}
  * writes them for a new page: with the mode alone, it draws the 2D page's
  * texts and labels over the 3D view (checked on a real CX II CAS).
  */
-const figureSettings = (mode: number) => {
+const figureSettings = (mode: number, zoom = 1) => {
   const n = ggNum(-1);
   const f: [string, string | number][] = [
     ["geos", 1], ["geou", "cm"], ["mode", mode], ["trst", n], ["trmd", 0], ["trpi", 0], ["trcm", 0], ["bkgp", 0], ["gcid", n], ["scle", 1],
-    ["rscl", 1], ["dpik", 0], ["qmax", 0], ["prek", 1], ["aspa", n], ["aspp", n], ["aspo", n], ["afsh", 1], ["acod", 1],
+    ["rscl", ggNum(zoom)], ["dpik", 0], ["qmax", 0], ["prek", 1], ["aspa", n], ["aspp", n], ["aspo", n], ["afsh", 1], ["acod", 1],
   ];
   return f.map(([k, v]) => `<gg:${k}>${v}</gg:${k}>`).join("");
 };
 
-/** The card around a figure: one TI.GeoGrapher widget; `widgets` follow the figure (sliders). mode: what the page shows, 3 for 3D Graphing. */
-export function geoGrapherCard(objs: GgObjects, widgets = "", mode?: number): string {
+/** The figure's tools as a new page has them; scale: the 1 cm bar at the plane's top right shows. */
+export const figureTools = (scale: boolean) =>
+  "<gg:tool><gg:ToolDiffEqGrapher><gg:vis>0</gg:vis></gg:ToolDiffEqGrapher><gg:Tool3DGrapher><gg:vis>0</gg:vis><gg:dhs></gg:dhs><gg:phs></gg:phs><gg:shs></gg:shs></gg:Tool3DGrapher>" +
+  "<gg:ToolConic><gg:vis>0</gg:vis><gg:chs></gg:chs></gg:ToolConic><gg:ToolScatterPlotGrapher><gg:vis>0</gg:vis><gg:shs></gg:shs></gg:ToolScatterPlotGrapher>" +
+  "<gg:ToolCustomGrapher><gg:vis>0</gg:vis><gg:phhs></gg:phhs></gg:ToolCustomGrapher><gg:ToolSequenceGrapher><gg:vis>0</gg:vis><gg:sqhs></gg:sqhs></gg:ToolSequenceGrapher>" +
+  "<gg:ToolGrapher><gg:vis>0</gg:vis><gg:dhs></gg:dhs><gg:phs></gg:phs><gg:pohs></gg:pohs><gg:shs></gg:shs></gg:ToolGrapher>" +
+  `<gg:ToolScale><gg:len>20</gg:len><gg:vis>${scale ? 1 : 0}</gg:vis></gg:ToolScale><gg:ToolGraphTrace></gg:ToolGraphTrace><gg:ToolGraphTraceAll></gg:ToolGraphTraceAll></gg:tool>`;
+
+/** The card around a figure: one TI.GeoGrapher widget; `widgets` follow the figure (sliders). mode: what the page shows, 3 for 3D Graphing, 1 the graph, 0 and 2 its plane, with the analytic window and without it. plane: what's in view of that, and whether its scale shows. */
+export function geoGrapherCard(objs: GgObjects, widgets = "", mode?: number, plane: { x: number; y: number; w: number; scale?: boolean } = PLANE_VIEW): string {
   // The page is 100 cm square; the screen shows the part whose top-left corner is (vpx, vpy).
   // Without it the handheld shows another part, and free points and texts land away from the axes.
-  const view = `<gg:w>100</gg:w><gg:h>100</gg:h><gg:vpx>${ggNum(pageView.x)}</gg:vpx><gg:vpy>${ggNum(pageView.y)}</gg:vpy>${mode === undefined ? "" : figureSettings(mode)}`;
+  const corner = { x: planeOrigin.x + plane.x - plane.w / 2, y: planeOrigin.y + plane.y + plane.w / 3 };
+  const view = `<gg:w>100</gg:w><gg:h>100</gg:h><gg:vpx>${ggNum(corner.x)}</gg:vpx><gg:vpy>${ggNum(corner.y)}</gg:vpy>${mode === undefined ? "" : figureSettings(mode, 32 / plane.w)}`;
   return (
     '<card clay="0" h1="10000" h2="10000" w1="10000" w2="10000"><isDummyCard>0</isDummyCard><flag>0</flag>' +
     '<wdgt xmlns:gg="urn:TI.GeoGrapher" type="TI.GeoGrapher" ver="1.0"><gg:mFlags>0</gg:mFlags><gg:value>1</gg:value>' +
-    `<gg:fig><gg:ver>10</gg:ver>${objs.xml()}${view}</gg:fig>${widgets}</wdgt></card>`
+    `<gg:fig><gg:ver>10</gg:ver>${objs.xml()}${plane.scale === undefined ? "" : figureTools(plane.scale)}${view}</gg:fig>${widgets}</wdgt></card>`
   );
 }
 
@@ -444,7 +467,8 @@ export function turnedParabolas(p: GeometryPage, uneven: (id: string) => boolean
 /** What a Graphs page holds that the card can't carry yet, one entry per object. functions: the problem's own (engine/client.ts's definedFunctions), which a 3D graph may call. */
 export function graphsUnwritten(p: GraphsPage, functions?: ReadonlyMap<string, { body: string }>): UnwrittenKind[] {
   const n = (k: UnwrittenKind, count: number): UnwrittenKind[] => Array<UnwrittenKind>(count).fill(k);
-  const uneven = () => !isSquare(p.window);
+  const plane = planeFigures(p.geo?.objects ?? []);
+  const uneven = (id: string) => !isSquare(p.window) && !plane.has(id);
   return [
     ...n("de", (p.des?.length ?? 0) - sameStart(p).length),
     ...n("deMany", sameStart(p).length - systemEquations(p).length),
@@ -453,16 +477,38 @@ export function graphsUnwritten(p: GraphsPage, functions?: ReadonlyMap<string, {
     ...n("customPlot", (p.customPlots ?? []).filter((c) => !plotted(p, c)).length),
     // What's drawn on it is written as a Geometry page's is, so it leaves out the same.
     ...geometryUnwritten(drawn(p), 1),
+    // Plane Geometry has no Coordinates and Equations in its menu (checked on a real CX II CAS), so nothing on the plane has them there.
+    ...n("coords", (p.geo?.objects ?? []).filter((o) => o.kind === "coords" && plane.has(o.id)).length),
     ...n("parabola", turnedParabolas(drawn(p), uneven).length),
     ...n("arc", brokenArcs(drawn(p), uneven).length),
     ...unwritten3d(p, functions),
     // What Analyze Graph found and left marked, where the card has no such thing (marks.ts).
     ...n("mark", marksUnwritten(p)),
+    ...n("cond", p.functions.filter((f) => f.hidden && f.condition).length + [...(p.relations ?? []), ...(p.parametrics ?? []), ...(p.sequences ?? []), ...(p.customPlots ?? [])].filter((o) => o.hidden && o.cond?.show).length + [...(p.surfaces ?? []), ...(p.psurfaces ?? [])].filter((s) => s.hidden && s.look?.when).length),
   ];
 }
 
 /** A graph's label's asho: hidden with the graph, or on its own (Hide on the label), its graph shown (checked on a real CX II CAS). */
 const labelShown = (p: GraphsPage, name: string, hidden: boolean | undefined) => (hidden || p.hiddenLabels?.includes(`label:${name}`) ? 0 : 1);
+
+/**
+ * Set Conditions, after an object's other fields: Show When, the line's and the fill's colour numbers, as typed (all
+ * checked on a real CX II CAS). One that's hidden loses its Show When, which would show it whenever it held; the
+ * handheld never has both.
+ */
+const conditionFields = (cond: { show?: string; line?: string; fill?: string } | undefined, hidden?: boolean): [string, string][] => {
+  const t = (src: string | undefined) => tiExpression(unchain(src ?? ""));
+  return cond && (cond.show || cond.line || cond.fill) ? [["lhf", hidden ? "" : t(cond.show)], ["dlc", t(cond.line)], ["dfc", t(cond.fill)], ["dbc", ""]] : [];
+};
+/** The same for a graph's label, by its graph's name. */
+const labelFields = (p: GraphsPage, name: string, hidden: boolean | undefined) => conditionFields(p.labelConds?.[`label:${name}`], labelShown(p, name, hidden) === 0);
+
+/** The variables the page's own conditions read, a function's x not being one. */
+const conditionReads = (p: GraphsPage) =>
+  [
+    ...conditionNames(p),
+    ...[...p.functions.flatMap((f) => [f.condition, f.line, f.fill]), ...[...(p.surfaces ?? []), ...(p.psurfaces ?? [])].flatMap((s) => [s.look?.when, s.look?.by?.line, s.look?.by?.fill, s.look?.by?.bottom])].flatMap((c) => (c ? freeNames(c.text) : [])),
+  ].filter((n) => n !== "x");
 
 const seqColour = (p: GraphsPage, s: GraphSequence) => colourOf(p, "seq", s.n, s.colour);
 
@@ -530,6 +576,7 @@ function sequenceObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
       ["asqm", 1],
       ["orgs", text],
       ["lbl", `${name}.initialterms`],
+      ...conditionFields(s.cond, s.hidden),
     ]);
     objs.add("label", ["lbl_gseq", "<gg:n>1</gg:n><gg:dx>0</gg:dx><gg:dy>0</gg:dy>"], [plot], [
       ["chrs", chrs("1 1 3 0 0 0", `${name}(n)=${text}`)],
@@ -538,6 +585,7 @@ function sequenceObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
       ["atco", colour],
       ["afon", 0],
       ["asho", labelShown(p, name, s.hidden)],
+      ...labelFields(p, name, s.hidden),
     ]);
     if (s.hidden) continue;
     s.initValues.forEach((y, i) => {
@@ -603,6 +651,7 @@ function customPlotObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
       ["ansy", 0],
       ["adcn", c.joined ? 1 : 0],
       ["asqm", 3],
+      ...conditionFields(c.cond, c.hidden),
     ]);
     objs.add("label", ["lbl_gphs", "<gg:n>1</gg:n><gg:dx>0</gg:dx><gg:dy>0</gg:dy>"], [plot], [
       ["chrs", chrs("1 1 3 0 0 0", `p${c.n}:(${names.map((u) => `${u}(n)`).join(",")})`)],
@@ -611,6 +660,7 @@ function customPlotObjects(objs: GgObjects, sys: number, p: GraphsPage): void {
       ["atco", colour],
       ["afon", 0],
       ["asho", labelShown(p, `p${c.n}`, c.hidden)],
+      ...labelFields(p, `p${c.n}`, c.hidden),
     ]);
   }
 }
@@ -812,12 +862,25 @@ export function deSym(p: GraphsPage): (SymVar & { name: string })[] {
  * Graph marked (marks.ts); texts; Diff Eqs
  * (deObjects); sequences (sequenceObjects) and custom plots of them
  * (customPlotObjects); 3D Graphing's surfaces and view (graph3d.ts); and sliders.
- * degree: a degree in the file's Graphing Angle.
+ * degree and geo: a degree in the file's Graphing Angle, and in its Geometry Angle, which its plane is in.
  */
-export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
-  const w = p.window;
+export function graphsCard(page: GraphsPage, degree = Math.PI / 180, geo = 1): string {
   const objs = new GgObjects();
-  const sys = axesObjects(objs, w, { axes: p.axes, grid: p.grid, endValues: !p.hideEndValues });
+  const surface = surfaceOf(page);
+  const sys = axesObjects(objs, page.view === "plane" ? framedWindow(page.window, surface) : page.window, {
+    // Its own axes stay with an analytic window that's hidden (checked on a real CX II CAS).
+    axes: page.axes || (page.view === "plane" && page.hideAnalytic !== false),
+    grid: page.grid,
+    endValues: !page.hideEndValues,
+    ...(page.view === "plane" ? { fsmo: 1 as const } : {}),
+    surface,
+  });
+  // From here on, places on the graph are worked out from the range all of the page would show.
+  const w = rangeAround(page.window, surface);
+  const p = { ...page, window: w };
+  /** How many cm a unit of the graph is where its words show: over all of the page when its analytic window is hidden. */
+  const range = showsPlane(page) ? rangeAround(page.window, surfaceOf({ ...page, view: undefined })) : w;
+  const scale = { x: pageSurface.w / (range.xmax - range.xmin), y: pageSurface.h / (range.ymax - range.ymin) };
   /** Each function's graph, for what Analyze Graph marked on it. */
   const graphs = new Map<number, number>();
   /** Each relation's, for what Analyze Conics did. */
@@ -852,12 +915,14 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["atco", colour],
       ["afon", small],
       ["asho", labelShown(p, key, hidden)],
+      ...labelFields(p, key, hidden),
     ]);
   const onFunction: [string, string] = ["lbl_g", "<gg:t>2</gg:t><gg:dx>0</gg:dx><gg:dy>−0.5</gg:dy><gg:pset>0</gg:pset><gg:eqnm>0</gg:eqnm>"];
 
   for (const f of [...p.functions].sort((a, b) => a.n - b.n)) {
     const colour = colourOf(p, "fn", f.n, f.attrs?.colour);
-    const text = tiExpression(f.text, f.condition?.text);
+    const text = tiExpression(f.text);
+    const conditions = conditionFields({ show: f.condition?.text, line: f.line?.text, fill: f.fill?.text }, f.hidden);
     const members = membersOf(p, { n: f.n, text });
     if (members) {
       // A function giving a list (a*x+{1,2,3}) is a family of graphs, one per element: the
@@ -875,6 +940,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
           ["alco", colour],
           ...look(f.attrs),
           ["asho", f.hidden ? 0 : 1],
+          ...conditions,
         ]);
         if (m) graphs.set(memberFn(f.n, i), graph);
         label(onFunction, graph, name, colour, `f${f.n}`, f.hidden, 1);
@@ -891,6 +957,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["asho", f.hidden ? 0 : 1],
       // alas 2: the label shows the whole function, f1(x)=x², not only f1.
       ["alas", 2],
+      ...conditions,
     ]);
     graphs.set(f.n, graph);
     // "f1(x)=x^2": without alas 2 on the graph it's only "f1" (checked on a real CX II CAS).
@@ -913,6 +980,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["afco", colour],
       ["asho", r.hidden ? 0 : 1],
       ["alas", 2],
+      ...conditionFields(r.cond, r.hidden),
     ]);
     relations.set(r.n, { graph, colour });
     label(["lbl_gr", "<gg:t>0</gg:t><gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:pset>0</gg:pset><gg:eqnm>1</gg:eqnm>"], graph, text, colour, `rel${r.n}`, r.hidden);
@@ -931,6 +999,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
         ["pvar", "θ"],
         ["alco", colour],
         ["asho", c.hidden ? 0 : 1],
+        ...conditionFields(c.cond, c.hidden),
       ]);
       // Halfway along, as the handheld puts it.
       label(["lbl_gpol", `<gg:thta>${ggNum((c.tmin + c.tmax) / 2)}</gg:thta><gg:dx>0</gg:dx><gg:dy>0</gg:dy>`], graph, `r${c.n}(θ)=${r}`, colour, `r${c.n}`, c.hidden);
@@ -948,6 +1017,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["pvar", "t"],
       ["alco", colour],
       ["asho", c.hidden ? 0 : 1],
+      ...conditionFields(c.cond, c.hidden),
     ]);
     label(["lbl_gp", `<gg:t>${ggNum(c.tmin)}</gg:t><gg:dx>0</gg:dx><gg:dy>0</gg:dy>`], graph, `system(x${c.n}(t)=${x},y${c.n}(t)=${y})`, colour, `x${c.n}`, c.hidden);
   }
@@ -968,25 +1038,29 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
   sequenceObjects(objs, sys, p);
   customPlotObjects(objs, sys, p);
 
-  graphConstruction(objs, sys, w, drawn(p), degree);
+  graphConstruction(objs, sys, w, drawn(p), degree, geo, scale, 32 / (page.plane ?? PLANE_VIEW).w, conditionReads(p));
   // The x axis is the first object after the axes system (axesObjects).
   markObjects(objs, { system: sys, x: sys + 1 }, graphs, relations, p, degree);
 
   for (const t of p.texts ?? []) {
-    const at = toPage(w, t);
-    objs.add("text", ["text_", "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0</gg:t>"], [], [
-      ["chrs", chrs("1 1 1 0 0 0", t.text)],
-      ["deta", 0],
+    // One on the graph hangs on its axes, and moves with them; one on the plane on nothing (checked on a real CX II CAS).
+    const at = t.plane ? { x: planeOrigin.x + t.x, y: planeOrigin.y + t.y } : toPage(w, t);
+    const off = "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0</gg:t>";
+    objs.add("text", t.plane ? ["text_", off] : ["an_text_", `${off}<gg:px>${ggNum(t.x)}</gg:px><gg:py>${ggNum(t.y)}</gg:py>`], t.plane ? [] : [sys], [
+      ["chrs", chrs("1 1 2 0 0 0", toTiChars(t.text))],
+      ["deta", 1],
       ["atta", 0],
       ["x", ggNum(at.x)],
       ["y", ggNum(at.y)],
       ["atco", 1],
-      ["afon", 1],
+      ["afon", 0],
       ["asho", 1],
+      ...conditionFields(t.cond),
     ]);
   }
 
-  return geoGrapherCard(objs, (p.sliders ?? []).map(sliderXml).join(""), p.view === "3d" ? 3 : undefined);
+  const mode = p.view === "3d" ? 3 : p.view === "plane" ? (p.hideAnalytic === false ? 0 : 2) : p.plane ? 1 : undefined;
+  return geoGrapherCard(objs, (p.sliders ?? []).map(sliderXml).join(""), mode, { ...(p.plane ?? PLANE_VIEW), ...(p.view === "plane" ? { scale: !p.hideScale } : {}) });
 }
 
 /**
@@ -994,11 +1068,11 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
  * the handheld keeps them: functions (t 6) f1(x), rel1(x,y), x1(t) and y1(t), r1(θ),
  * each slider's variable (t 3) at its value, Diff Eqs (deSym), sequences (sequenceSym) and surfaces (graph3d.ts).
  */
-export function graphsSym(p: GraphsPage, degree = Math.PI / 180): (SymVar & { name: string })[] {
+export function graphsSym(p: GraphsPage, degree = Math.PI / 180, geo = 1): (SymVar & { name: string })[] {
   const out: (SymVar & { name: string })[] = [];
   // Each curve's colour goes with it as plain 0xRRGGBB (the entry's c): the handheld draws a
   // function from its entry's colour, black for 0 (checked on a real CX II CAS: f1 is c 255, blue).
-  for (const f of p.functions) out.push({ t: 6, name: `f${f.n}`, params: "x", value: tiExpression(f.text, f.condition?.text), c: rgb(colourOf(p, "fn", f.n, f.attrs?.colour)) });
+  for (const f of p.functions) out.push({ t: 6, name: `f${f.n}`, params: "x", value: tiExpression(f.text), c: rgb(colourOf(p, "fn", f.n, f.attrs?.colour)) });
   for (const r of p.relations ?? []) out.push({ t: 6, name: `rel${r.n}`, params: "x,y", value: tiExpression(r.text), c: rgb(colourOf(p, "rel", r.n, r.colour)) });
   for (const c of p.parametrics ?? []) {
     const k = rgb(colourOf(p, c.polar ? "polar" : "par", c.n, c.colour));
@@ -1007,7 +1081,7 @@ export function graphsSym(p: GraphsPage, degree = Math.PI / 180): (SymVar & { na
   }
   for (const s of p.sliders ?? []) out.push({ t: 3, name: s.name, value: ggNum(s.value) });
   // What's measured on the graph and stored in a variable, which its conditions and functions read.
-  for (const v of geometrySym(drawn(p), degree)) if (!p.sliders?.some((s) => s.name === v.name)) out.push({ t: 3, ...v });
+  for (const v of geometrySym(drawn(p), degree, degree, geo)) if (!p.sliders?.some((s) => s.name === v.name)) out.push({ t: 3, ...v });
   out.push(...deSym(p), ...sequenceSym(p), ...sym3d(p));
   return out;
 }

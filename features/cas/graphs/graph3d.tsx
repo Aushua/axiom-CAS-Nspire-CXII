@@ -19,7 +19,7 @@ import { MathView } from "../math/render";
 import { chars } from "../math/tree";
 import type { GraphsPage } from "../state/document";
 import { SliderView } from "./sliders";
-import { basis, clipToRange, clipWhere, defaultFill, eyeAway, lit, LOOK, NEAR, num3, projector, rampColour, refused3d, resolve3d, STEP_DEG, tickStep, type Look3D } from "./view3d";
+import { basis, clipToRange, clipWhere, defaultFill, eyeAway, lit, LOOK, NEAR, num3, projector, rampColour, refused3d, resolve3d, STEP_DEG, tickStep, tinted, type Look3D } from "./view3d";
 
 /** The engine's name for a page's surface. */
 export const surfaceName = (page: number, n: number) => `g${page}z${n}_`;
@@ -93,6 +93,32 @@ export function Graph3D({
   }));
   const refusedKey = [...refused.keys()].join();
   const looks = JSON.stringify([...list.map((s) => s.look), ...plist.map((s) => s.look)]);
+
+  /** What each surface's colour expressions come to now, and its look with those colours. */
+  const [tints, setTints] = useState<Record<string, { line?: number; fill?: number; bottom?: number }>>({});
+  const lookNow = (name: string, look: Look3D | undefined): Look3D => (look?.by && tints[name] ? tinted(name, look, tints[name]) : (look ?? {}));
+  const named = new Map<string, Look3D | undefined>([...list.map((s) => [`z${s.n}`, s.look] as const), ...plist.map((s) => [`xp${s.n}`, s.look] as const)]);
+  const byKey = JSON.stringify([...named].filter(([, l]) => l?.by).map(([n, l]) => [n, l!.by])) + sliders.map((sl) => sl.value).join();
+  useEffect(() => {
+    if (!giac || !ready) return;
+    let cancelled = false;
+    void (async () => {
+      const out: typeof tints = {};
+      for (const [name, l] of named) {
+        if (!l?.by) continue;
+        out[name] = {};
+        for (const k of ["line", "fill", "bottom"] as const) {
+          const e = l.by[k];
+          if (e) out[name][k] = Number((await giac(`evalf(${e.giac})`)).trim() || NaN);
+        }
+      }
+      if (!cancelled) setTints((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- byKey stands for the surfaces' expressions
+  }, [giac, ready, byKey]);
 
   // Auto Rotation turns the view here, frame by frame, and hands the turn to the page when it stops.
   const [spin, setSpin] = useState(0);
@@ -251,7 +277,7 @@ export function Graph3D({
     };
 
     for (const s of surfaces) {
-      const l = s.look;
+      const l = lookNow(s.name, named.get(s.name) ?? s.look);
       const top = rgb(l.fill ?? defaultFill(s.name));
       const bottom = l.bottom ? rgb(l.bottom) : top;
       const alpha = 1 - (l.transparency ?? LOOK.transparency) / 100;
@@ -415,7 +441,7 @@ export function Graph3D({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- viewKey and looks stand for the view and the surfaces' looks
-  }, [size, surfaces, viewKey, looks, theta]);
+  }, [size, surfaces, viewKey, looks, tints, theta]);
 
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const pointer = {
@@ -469,7 +495,7 @@ export function Graph3D({
             {list
               .filter((s) => !s.hidden && label(`z${s.n}`, s.look))
               .map((s) => (
-                <span key={s.n} className="inline-flex items-center" style={{ color: s.look?.fill ?? defaultFill(`z${s.n}`) }}>
+                <span key={s.n} className="inline-flex items-center" style={{ color: lookNow(`z${s.n}`, s.look).fill ?? defaultFill(`z${s.n}`) }}>
                   <b>z{s.n}</b>
                   <MathView row={[...chars("(x,y)="), ...s.row]} />
                   {why(`z${s.n}`)}
@@ -478,7 +504,7 @@ export function Graph3D({
             {plist
               .filter((s) => !s.hidden && label(`xp${s.n}`, s.look))
               .map((s) => (
-                <span key={`p${s.n}`} className="inline-flex flex-col" style={{ color: s.look?.fill ?? defaultFill(`xp${s.n}`) }}>
+                <span key={`p${s.n}`} className="inline-flex flex-col" style={{ color: lookNow(`xp${s.n}`, s.look).fill ?? defaultFill(`xp${s.n}`) }}>
                   {["x", "y", "z"].map((c, i) => (
                     <span key={c} className="inline-flex items-center">
                       <b>

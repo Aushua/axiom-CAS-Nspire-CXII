@@ -100,7 +100,11 @@ export function evalNumber(src: string, vars: Record<string, number>, angle: Ang
         if (x.op === "%") return ev(x.a) / 100;
         return NaN;
       case "bin": {
+        // 0<a<3 is both of its comparisons, as in a function's domain.
+        if ("<≤>≥".includes(x.op) && x.a.k === "bin" && "<≤>≥".includes(x.a.op)) return ev({ k: "bin", op: "and", a: x.a, b: { ...x, a: x.a.b } });
         const [p, q] = [ev(x.a), ev(x.b)];
+        // Comparing what has no value isn't false: a Show When of it leaves its object showing (checked on a real CX II CAS).
+        if ("=≠<>≤≥".includes(x.op) && (Number.isNaN(p) || Number.isNaN(q))) return NaN;
         switch (x.op) {
           case "+":
             return p + q;
@@ -125,9 +129,9 @@ export function evalNumber(src: string, vars: Record<string, number>, angle: Ang
           case "≥":
             return p >= q ? 1 : 0;
           case "and":
-            return p && q ? 1 : 0;
+            return p === 0 || q === 0 ? 0 : p && q ? 1 : NaN;
           case "or":
-            return p || q ? 1 : 0;
+            return p || q ? 1 : p === 0 && q === 0 ? 0 : NaN;
           case "xor":
             return Boolean(p) !== Boolean(q) ? 1 : 0;
           default:

@@ -11,6 +11,8 @@ describe("Calculate and conditions", () => {
     expect(freeNames("2*a+b-a")).toEqual(["a", "b"]);
     expect(evalNumber("2*a+1", { a: 14.83 })).toBeCloseTo(30.66);
     expect(evalNumber("v1>0 and v1<3", { v1: 1 })).toBe(1);
+    expect([1, 5].map((a) => evalNumber("0<a<3", { a }))).toEqual([1, 0]);
+    expect(["b>1", "b>1 or 1=1", "b>1 and 1=2"].map((c) => evalNumber(c, {}))).toEqual([NaN, 1, 0]);
     expect(evalNumber("sin(30)", {})).toBeCloseTo(0.5);
     expect(evalNumber("x+1", {})).toBeNaN();
   });

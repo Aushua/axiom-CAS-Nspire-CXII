@@ -36,12 +36,13 @@
  * What the handheld has no object for (a point on a locus's image that isn't a locus there) is written as
  * it stands, without the link, and counted by `geometryUnwritten`.
  */
-import { conicOfFive, coordsFrom, dependents, inOwnUnits, mapping, pointAt, refsOf, resolve, settled, type GeoAttrs, type GeoObj, type Pt, type Shape } from "../geometry/model";
+import { conicOfFive, cornersOf, coordsFrom, dependents, driverRange, hangAt, hangBase, inOwnUnits, mapping, planeFigures, pointAt, refsOf, resolve, SAMPLES, settled, type GeoAttrs, type GeoObj, type Pt, type Shape } from "../geometry/model";
+import { LABEL_DROP, labelSpot } from "../geometry/labels";
 import { freeNames, type AngleUnit } from "../geometry/numeric";
 import type { GraphWindow } from "../graphs/model";
 import type { GeometryPage } from "../state/document";
 import { LAYOUTS, type PageGroup } from "../state/layout";
-import { brokenArcs, ggColour, ggNum, GgObjects, pageSurface, sliderXml, textWidth, toPage, turnedParabolas, type UnwrittenKind } from "./geographer-write";
+import { brokenArcs, figureTools, ggColour, ggNum, GgObjects, pageSurface, planeOrigin, sliderXml, TEXT_H, textWidth, toPage, turnedParabolas, type UnwrittenKind } from "./geographer-write";
 import { toTiChars, toTiText } from "./ti-text";
 
 /** Where Axiom's origin sits on the handheld's page (cm): its middle, near where a new page looks. */
@@ -90,6 +91,8 @@ const pen = (a?: GeoAttrs): [string, number][] => [
 
 /** A page position for a point of the plane. */
 const page = (p: Pt) => ({ x: ORIGIN.x + p.x, y: ORIGIN.y + p.y });
+/** How far from its vertex Axiom draws the middle of an angle's words when they have no place of their own, in cm. */
+const OUTSIDE_ARC = 2.765;
 /**
  * Where a point that doesn't exist right now is written: the page's corner
  * (0, 0), as the handheld writes a crossing of two circles that don't meet.
@@ -101,8 +104,6 @@ const NOWHERE: Pt = { x: -ORIGIN.x, y: -ORIGIN.y };
 const tiLabel = (s: string) => toTiChars(s);
 /** A text the handheld lays out itself: six numbers of formatting, then the words. */
 const chrs = (format: string, text: string) => `${format} ${text}\n`;
-/** A text's height on the page (cm), and a rough width for its characters, as the handheld sizes its 11-point text. */
-const TEXT_H = 2.2138364779874;
 const textW = textWidth;
 
 /**
@@ -121,7 +122,7 @@ export function geometryUnwritten(page: GeometryPage, graph = Math.PI / 180, geo
   const out: UnwrittenKind[] = [...turnedParabolas(page, uneven).map(() => "parabola" as const), ...brokenArcs(page, uneven).map(() => "arc" as const)];
   for (const o of p.objects) {
     if (noCoords.has(o.id)) out.push("coords");
-    else if (o.kind === "pointon" && !(shapes.has(o.on) ? pointOnParam(p.objects, o, shapes) !== undefined : ["line", "circle", "curve"].includes(sortOfKind(p.objects, o.on)))) out.push("pointon");
+    else if (o.kind === "pointon" && !(shapes.has(o.on) ? pointOnParam(p.objects, o, shapes, angleOf(geo)) !== undefined : ["line", "circle", "curve"].includes(sortOfKind(p.objects, o.on)))) out.push("pointon");
     else if (o.kind === "transform" && !o.hidden && original(p.objects, o.id, shapes)?.of.kind === "locus") out.push("locusImage");
     else if (o.hidden && o.cond?.show) out.push("cond");
   }
@@ -171,10 +172,10 @@ const sliderVars = (p: GeometryPage): Record<string, number> => Object.fromEntri
  * handheld keeps them: a slider at its value, a decimal (4.) even when it's whole, so what's worked out
  * from it is one too (1.3, not 13/10); a measurement or Calculate stored in a variable at its value,
  * without which the name is only written beside it and nothing that reads it moves. Checked on a real CX II CAS.
- * degree: as for envOf.
+ * degree: as for envOf; plane: in the Geometry Angle, for what's on a Graphs page's plane.
  */
-export function geometrySym(p: GeometryPage, degree = 1, graphDegree = 1): { name: string; value: string }[] {
-  const shapes = p.objects.some((o) => (o.kind === "measure" || o.kind === "calc") && o.store) ? resolve(p.objects, { ...envOf(p, degree), graphAngle: angleOf(graphDegree) }) : undefined;
+export function geometrySym(p: GeometryPage, degree = 1, graphDegree = 1, plane = degree): { name: string; value: string }[] {
+  const shapes = p.objects.some((o) => (o.kind === "measure" || o.kind === "calc") && o.store) ? resolve(p.objects, { ...envOf(p, degree), graphAngle: angleOf(graphDegree), geoAngle: angleOf(plane) }) : undefined;
   return [
     ...(p.sliders ?? []).map((s) => ({ name: s.name, value: Number.isInteger(s.value) ? `${ggNum(s.value)}.` : ggNum(s.value) })),
     ...p.objects.flatMap((o) => {
@@ -256,7 +257,7 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, graph = Mat
     graph: true,
     degree: graph,
   };
-  construction(objs, written.p, { shapes: written.shapes, noCoords, inWindow, axes, page, unit: { x: 1, y: 1 }, degree: geo, window });
+  construction(objs, written.p, { shapes: written.shapes, noCoords, inWindow, axes, zoom: zoomOf(p, region), page, unit: { x: 1, y: 1 }, degree: geo, window });
   return card(objs, p, region, shown);
 }
 
@@ -265,37 +266,51 @@ export function geometryCard(p: GeometryPage, region: Region = FULL, graph = Mat
  * out; the free points that are points of the axes system, and its id; where a
  * point of the plane is on the page (cm); how many cm one unit of it is; what
  * a degree is in the angle there (1, or π/180 in radians); and whether it's a graph.
- * window: the same for what's in an opened file's analytic window (ids).
+ * zoom: how much larger than usual the page shows (zoomOf). window: the same for what's in an opened file's analytic window (ids), or on a Graphs page's graph rather
+ * than its plane. onAxes: where a place on a Graphs page's card is on its axes, which its words hang on, and
+ * how many cm one of their units is where the words are drawn.
  */
 type Where = { page: (p: Pt) => Pt; unit: Pt; degree: number; graph?: boolean };
-type Place = Where & { shapes: Map<string, Shape>; noCoords: Set<string>; inWindow: Set<string>; axes: number; window?: Where & { ids: Map<string, Pt> } };
+type Place = Where & { shapes: Map<string, Shape>; noCoords: Set<string>; inWindow: Set<string>; axes: number; zoom: number; reads?: string[]; window?: Where & { ids: { has(id: string): boolean } }; onAxes?: { from: (page: Pt) => Pt; unit: Pt } };
 
 /**
  * What's drawn on a Graphs page with its Geometry tools, onto its axes system
  * (its id): the same objects as on a Geometry page, but in the graph's own
  * units, so every free point is a point of the axes and moves with them, and
  * a length is in u (checked on a real CX II CAS). degree: a degree in the
- * file's Graphing Angle, which is what the handheld turns by here.
+ * file's Graphing Angle, which is what the handheld turns by here. What's on the
+ * page's plane stands on free points of the page instead, as on a Geometry page
+ * (geo: a degree in the Geometry Angle, which it's measured in). graphing: how many cm a unit is where the
+ * graph's words are drawn: the Graphing view, for a page whose analytic window is hidden. zoom: the plane's. reads: variables the page's own conditions read.
  */
-export function graphConstruction(objs: GgObjects, axes: number, w: GraphWindow, p: GeometryPage, degree: number): void {
-  p = { ...p, objects: lociOfImages(settled(p.objects, envOf(p, degree))) };
+export function graphConstruction(objs: GgObjects, axes: number, w: GraphWindow, p: GeometryPage, degree: number, geo: number, graphing: Pt, zoom: number, reads: string[] = []): void {
+  p = { ...p, objects: lociOfImages(settled(p.objects, { ...envOf(p, degree), geoAngle: angleOf(geo) })) };
   const unit = { x: pageSurface.w / (w.xmax - w.xmin), y: pageSurface.h / (w.ymax - w.ymin) };
+  const plane = planeFigures(p.objects);
+  const ids = new Set(p.objects.flatMap((o) => (plane.has(o.id) ? [] : [o.id])));
+  const zero = toPage(w, { x: 0, y: 0 });
   construction(objs, p, {
     // As the page draws it, its values' words where it puts them.
-    shapes: resolve(p.objects, { ...envOf(p, degree), unit: "u", aspect: unit.y / unit.x }),
-    noCoords: new Set(),
-    inWindow: new Set(p.objects.map((o) => o.id)),
+    shapes: resolve(p.objects, { ...envOf(p, degree), geoAngle: angleOf(geo), unit: "u", aspect: graphing.y / graphing.x }),
+    noCoords: new Set(p.objects.flatMap((o) => (o.kind === "coords" && plane.has(o.id) ? [o.id] : []))),
+    inWindow: ids,
     axes,
+    zoom,
+    reads,
     // A point that isn't there right now is at the page's corner here too (NOWHERE).
-    page: (q) => (q === NOWHERE ? { x: 0, y: 0 } : toPage(w, q)),
-    unit,
-    graph: true,
-    degree,
+    page: (q) => (q === NOWHERE ? { x: 0, y: 0 } : { x: planeOrigin.x + q.x, y: planeOrigin.y + q.y }),
+    unit: { x: 1, y: 1 },
+    degree: geo,
+    window: { ids, page: (q) => (q === NOWHERE ? { x: 0, y: 0 } : toPage(w, q)), unit, graph: true, degree },
+    onAxes: { from: (q) => ({ x: (q.x - zero.x) / unit.x, y: (q.y - zero.y) / unit.y }), unit: graphing },
   });
 }
 
 /** A page's objects and texts, each built from its parents. */
-function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWindow, axes, window, ...plane }: Place): void {
+function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWindow, axes, window, onAxes, zoom, reads = [], ...plane }: Place): void {
+  // A text keeps its size on the screen, so on a page zoomed in it's that much smaller in cm (checked on a real CX II CAS).
+  const wide = (s: string) => textW(s) / zoom;
+  const high = TEXT_H / zoom;
   // Where the object being written goes: the page, or the analytic window.
   let { page, unit, graph, degree } = plane as Where;
   let angle = angleOf(degree);
@@ -334,7 +349,7 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
    * and Hide/Show leave them: the handheld works the conditions out as it opens the page (checked on a
    * real CX II CAS).
    */
-  const conditions = (o: GeoObj | null): [string, string | number][] =>
+  const conditions = (o: Pick<GeoObj, "cond" | "hidden"> | null): [string, string | number][] =>
     o?.cond
       ? [
           ["lhf", o.hidden ? "" : toTiText(o.cond.show ?? "")],
@@ -393,19 +408,30 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
     ...common(o),
   ];
   const curveFields = (o: GeoObj): [string, string | number][] => [["alco", lineColour(o.attrs)], ["afco", fillColour(o.attrs)], ...pen(o.attrs), ["asho", o.hidden ? 0 : 1], ...common(o)];
-  /** A name beside the object, as the handheld shows a label: lbl_p by a point, lbl_l by a line, lbl_c by a circle. */
-  const labelFor = (o: GeoObj, id: number, at: Pt, how: "lbl_p" | "lbl_l" | "lbl_c") => {
+  /** A name beside the object, as the handheld shows a label: lbl_p by a point, lbl_l by a line, lbl_c by a circle, lbl_pol by a polygon. */
+  const labelFor = (o: GeoObj, id: number, at: Pt, how: "lbl_p" | "lbl_l" | "lbl_c" | "lbl_pol") => {
     const name = nameOf(o);
     if (!name) return;
+    // It hangs by its box's corner, in cm: from its point (one nobody has moved is right at it), or from the nearest place of
+    // its line, circle or polygon, as a measurement's words do.
+    let [t, by] = [0, how === "lbl_p" && o.labelAt && at !== NOWHERE ? { x: o.labelAt.x - wide(name) / 2, y: o.labelAt.y + high / 2 } : { x: 0, y: 0 }];
+    const s = shapes.get(o.id);
+    if (how !== "lbl_p" && s && at !== NOWHERE) {
+      const words = { id: "", kind: "coords" as const, of: o.id };
+      const spot = labelSpot(s, unit.y / unit.x);
+      const hang = o.hang ?? hangAt(words, shapes, { x: spot.x, y: spot.y + LABEL_DROP / zoom / unit.y }, { x: 1 / unit.x, y: 1 / unit.y });
+      const from = hang && hangBase(words, hang.t, shapes);
+      if (hang && from) [at, t, by] = [from.at, tiT([o.id], hang.t), { x: hang.dx, y: hang.dy }];
+    }
     const q = page(at);
-    objs.add("label", [how, "<gg:t>0</gg:t><gg:dx>0</gg:dx><gg:dy>0</gg:dy>"], [id], [
+    objs.add("label", [how, `<gg:t>${ggNum(t)}</gg:t><gg:dx>${ggNum(by.x)}</gg:dx><gg:dy>${ggNum(by.y)}</gg:dy>`], [id], [
       ["chrs", chrs("1 1 3 0 0 0", name)],
       ["deta", 0],
       ["atta", 1],
-      ["x", ggNum(q.x)],
-      ["y", ggNum(q.y)],
-      ["w", ggNum(textW(name))],
-      ["h", ggNum(TEXT_H)],
+      ["x", ggNum(q.x + by.x)],
+      ["y", ggNum(q.y + by.y)],
+      ["w", ggNum(wide(name))],
+      ["h", ggNum(high)],
       ["atco", 65536],
       ["afon", 0],
       ["asho", o.hidden ? 0 : 1],
@@ -418,12 +444,13 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
     elements.set(o.id, element);
     const s = shapes.get(o.id);
     if (s?.t === "pt") labelFor(o, id, s.p, "lbl_p");
-    else if (s?.t === "line") labelFor(o, id, { x: (s.p.x + s.q.x) / 2, y: (s.p.y + s.q.y) / 2 }, "lbl_l");
-    else if (s?.t === "circle") labelFor(o, id, { x: s.c.x + s.r, y: s.c.y }, "lbl_c");
+    else if (s?.t === "line") labelFor(o, id, s.p, "lbl_l");
+    else if (s?.t === "circle") labelFor(o, id, s.c, "lbl_c");
+    else if (s?.t === "poly") labelFor(o, id, s.pts[0]!, "lbl_pol");
     else if (!s) {
       // Not there right now: its name still goes with it, for when it is (the handheld places it beside it then).
       const sort = sortOf(o.id);
-      if (sort === "pt" || sort === "line" || sort === "circle") labelFor(o, id, NOWHERE, sort === "pt" ? "lbl_p" : sort === "line" ? "lbl_l" : "lbl_c");
+      if (sort === "pt" || sort === "line" || sort === "circle" || sort === "poly") labelFor(o, id, NOWHERE, ({ pt: "lbl_p", line: "lbl_l", circle: "lbl_c", poly: "lbl_pol" } as const)[sort]);
     }
     return id;
   };
@@ -446,8 +473,8 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
       ["atta", 0],
       ["x", ggNum(ORIGIN.x)],
       ["y", ggNum(ORIGIN.y)],
-      ["w", ggNum(textW(typed))],
-      ["h", ggNum(TEXT_H)],
+      ["w", ggNum(wide(typed))],
+      ["h", ggNum(high)],
       ["atco", 1],
       ["afon", 0],
       ["asho", 0],
@@ -470,6 +497,12 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
     objs.add("text_ref", ["r_textref", ""], [text, n], [["tid", 1], ["stat", 0]]);
     return n;
   };
+  /** t of what words hang from (Hang) as the handheld counts it: as a Point On's on a line or a circle. */
+  const tiT = (of: string[], t: number): number => {
+    const s = of.length === 1 ? shapes.get(of[0]!) : undefined;
+    if (s?.t === "poly") return sideOf(p.objects, of[0]!, t, shapes, angle);
+    return (s?.t === "line" || s?.t === "circle" ? pointOnParam(p.objects, { id: "", kind: "pointon", on: of[0]!, t }, shapes, angle) : undefined) ?? t;
+  };
   /** A value's number (a measurement, a Calculate result) and the text showing it, beside it or where it was left. */
   const value = (o: Extract<GeoObj, { kind: "measure" | "calc" }>, how: string | [string, string], par: number[], stat = o.store ? 8208 : 16) => {
     const s = shapes.get(o.id);
@@ -491,20 +524,43 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
     record(o, id, "number");
     const words = s?.t === "value" ? s.text : "";
     const text = words && o.store ? `${o.store}=${words}` : words;
-    // The box's top-left corner: the reader takes its middle, near its foot, as where the value is.
     const where = o.at ?? (s?.t === "value" ? s.at : undefined) ?? { x: 0, y: 0 };
-    const w = textW(text);
-    const q = page({ x: where.x - w / 2 / unit.x, y: where.y + TEXT_H / unit.y });
-    objs.add("text", ["text_", "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0.5</gg:t>"], [id], [
+    const w = wide(text);
+    // Written from the Graphing view, even of a figure on the plane, they hang on the axes too, and Plane Geometry leaves them out (checked on a real CX II CAS).
+    const mid = onAxes && !o.plane ? (o.at ?? onAxes.from(page(where))) : undefined;
+    let on = mid && onAxes && { x: mid.x - w / 2 / onAxes.unit.x, y: mid.y + high / onAxes.unit.y };
+    // The box's top-left corner: the reader takes its middle, near its foot, as where a value left somewhere is.
+    let q = on && window ? window.page(on) : page({ x: where.x - w / 2 / unit.x, y: where.y + high / unit.y });
+    let off = "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0.5</gg:t>";
+    if (o.kind === "measure" && !o.at && s?.t === "value") {
+      // Beside what it measures, it hangs from it (cm: how many of its units a centimetre is, where its words are drawn).
+      const size = graph && onAxes ? onAxes.unit : unit;
+      const cm = { x: 1 / size.x, y: 1 / size.y };
+      // An angle's words with no place of their own are outside its arc, where Axiom draws them.
+      const mid = s.arc && s.arc.from + s.arc.sweep / 2;
+      const at = mid !== undefined ? { x: s.arc!.c.x + (OUTSIDE_ARC / zoom) * Math.cos(mid) * cm.x, y: s.arc!.c.y + ((OUTSIDE_ARC * Math.sin(mid) + 0.05 + LABEL_DROP) / zoom - high) * cm.y } : s.at;
+      const hang = o.hang ?? hangAt(o, shapes, { x: at.x - (w / 2) * cm.x, y: at.y + high * cm.y }, cm);
+      const from = hang && hangBase(o, hang.t, shapes);
+      if (hang && from) {
+        const base = page(from.at);
+        q = { x: base.x + from.by.x + hang.dx, y: base.y + from.by.y + hang.dy };
+        if (on && onAxes) {
+          const at = onAxes.from(base);
+          on = { x: at.x + (q.x - base.x) / onAxes.unit.x, y: at.y + (q.y - base.y) / onAxes.unit.y };
+        }
+        off = `<gg:dx>${ggNum(hang.dx)}</gg:dx><gg:dy>${ggNum(hang.dy)}</gg:dy><gg:t>${ggNum(tiT(o.of, hang.t))}</gg:t>`;
+      }
+    }
+    objs.add("text", on ? ["an_text_", `${off}<gg:px>${ggNum(on.x)}</gg:px><gg:py>${ggNum(on.y)}</gg:py>`] : ["text_", off], on ? [id, axes] : [id], [
       ["chrs", chrs("1 1 1 0 0 1", text.replace(/−/g, "-"))],
       ["deta", 1],
       // Attached (it follows what it measures) unless Detach left it somewhere.
       // (A Calculate result attached on a graph would jump beside its variable: checked on a real CX II CAS.)
-      ["atta", (o.kind === "calc" && !graph) || !o.at ? 1 : 0],
+      ["atta", (o.kind === "calc" && !graph && !onAxes) || !o.at ? 1 : 0],
       ["x", ggNum(q.x)],
       ["y", ggNum(q.y)],
       ["w", ggNum(w)],
-      ["h", ggNum(TEXT_H)],
+      ["h", ggNum(high)],
       ["atco", 1],
       ["afon", 0],
       ["asho", o.hidden ? 0 : 1],
@@ -525,12 +581,17 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
   const coordinates = (o: Extract<GeoObj, { kind: "coords" }>) => {
     const [s, of, sort] = [shapes.get(o.id), shapes.get(o.of), sortOf(o.of)];
     const words = s?.t === "value" ? s.text.replace(/−/g, "-") : "";
-    const { p: from, t } = coordsFrom(p.objects, o.of, shapes) ?? { p: NOWHERE, t: 0 };
-    // Axiom keeps the middle of the words' baseline.
-    const corner = s?.t === "value" ? { x: s.at.x - textW(words) / 2 / unit.x, y: s.at.y + (0.74 * TEXT_H) / unit.y } : from;
-    const off = `<gg:dx>${ggNum((corner.x - from.x) * unit.x)}</gg:dx><gg:dy>${ggNum((corner.y - from.y) * unit.y)}</gg:dy>`;
+    const size = graph && onAxes ? onAxes.unit : unit;
+    const fixed = coordsFrom(p.objects, o.of, shapes) ?? { p: NOWHERE, t: 0 };
+    const base = o.hang && hangBase(o, o.hang.t, shapes);
+    const { p: from, t } = o.hang && base ? { p: base.at, t: tiT([o.of], o.hang.t) } : fixed;
+    // One that doesn't hang has the middle of its words' baseline kept.
+    const by = o.hang && base ? { x: o.hang.dx, y: o.hang.dy } : s?.t === "value" ? { x: (s.at.x - from.x) * size.x - wide(words) / 2, y: (s.at.y - from.y) * size.y + 0.74 * high } : { x: 0, y: 0 };
+    const corner = { x: from.x + by.x / size.x, y: from.y + by.y / size.y };
+    const off = `<gg:dx>${ggNum(by.x)}</gg:dx><gg:dy>${ggNum(by.y)}</gg:dy>`;
     const text = (how: [string, string], par: number[], runs: string) => {
-      const at = page(corner);
+      const foot = page(from);
+      const at = { x: foot.x + by.x, y: foot.y + by.y };
       ids.set(
         o.id,
         objs.add("text", how, par, [
@@ -539,8 +600,8 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
           ["atta", 1],
           ["x", ggNum(at.x)],
           ["y", ggNum(at.y)],
-          ["w", ggNum(textW(words))],
-          ["h", ggNum(TEXT_H)],
+          ["w", ggNum(wide(words))],
+          ["h", ggNum(high)],
           ["atco", 1],
           ["afon", 0],
           ["asho", o.hidden ? 0 : 1],
@@ -788,6 +849,15 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
         break;
       }
       case "transform": {
+        // The vertex, end or centre an image came with goes with it, as the handheld makes them.
+        const image = o.corner ? p.objects.find((x) => x.id === o.corner) : undefined;
+        const [shown, i] = [elements.get(o.corner ?? ""), image?.kind === "transform" ? cornersOf(p.objects, image.of).indexOf(o.of) : -1];
+        const vertexOf = i < 0 ? undefined : shown === "circle" ? "center_c" : shown === "triangle" || shown === "polygon" ? "vx_pol" : ["segment", "vector", "ray"].includes(shown ?? "") ? "vx_subl" : undefined;
+        if (vertexOf) {
+          const fields = pointFields(o, s?.t === "pt" ? s.p : NOWHERE).filter(([f]) => f !== "stat");
+          record(o, objs.add("point", vertexOf === "center_c" ? vertexOf : [vertexOf, `<gg:i>${i}</gg:i>`], [ti(o.corner!)], [...fields, ["stat", 64]]), "point");
+          break;
+        }
         // An image of something that doesn't exist right now is still written, as what its
         // original was written as, so it appears with it.
         const element = elements.get(o.of);
@@ -814,7 +884,7 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
                   : curveFields(o);
         const id = record(o, objs.add(element, how, par, fields), element);
         // An image of a segment comes with its two ends, which move with it.
-        if (element === "segment") (s?.t === "line" ? [s.p, s.q] : [NOWHERE, NOWHERE]).forEach((q, i) => objs.add("point", ["vx_subl", `<gg:i>${i}</gg:i>`], [id], [...pointFields(null, q, !o.hidden).slice(0, -1), ["stat", 64]]));
+        if (element === "segment" && !p.objects.some((x) => x.kind === "transform" && x.corner === o.id)) (s?.t === "line" ? [s.p, s.q] : [NOWHERE, NOWHERE]).forEach((q, i) => objs.add("point", ["vx_subl", `<gg:i>${i}</gg:i>`], [id], [...pointFields(null, q, !o.hidden).slice(0, -1), ["stat", 64]]));
         break;
       }
       case "measure": {
@@ -855,9 +925,9 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
           ["deta", 1],
           ["atta", 0],
           ["x", ggNum(page(o.at).x)],
-          ["y", ggNum(page(o.at).y + 2 * TEXT_H)],
-          ["w", ggNum(textW(o.expr))],
-          ["h", ggNum(TEXT_H)],
+          ["y", ggNum(page(o.at).y + 2 * high)],
+          ["w", ggNum(wide(o.expr))],
+          ["h", ggNum(high)],
           ["atco", 1],
           ["afon", 0],
           ["asho", 0],
@@ -897,7 +967,8 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
   place(plane);
 
   // The variables the conditions read, added up in one expression: the handheld works the conditions out again as one of them changes.
-  const read = new Set(p.objects.flatMap((o) => (ids.has(o.id) && o.cond ? [o.hidden ? "" : o.cond.show, o.cond.line, o.cond.fill].flatMap((src) => (src?.trim() ? freeNames(src) : [])) : [])));
+  const conditioned = [...p.objects.filter((o) => ids.has(o.id)), ...(p.texts ?? [])];
+  const read = new Set([...reads, ...conditioned.flatMap((o) => (o.cond ? [o.hidden ? "" : o.cond.show, o.cond.line, o.cond.fill].flatMap((src) => (src?.trim() ? freeNames(src) : [])) : []))]);
   if (read.size)
     objs.add("expression", "r_dexpr", [], [
       ["expr", toTiText([...read].sort().join("+"))],
@@ -912,20 +983,21 @@ function construction(objs: GgObjects, p: GeometryPage, { shapes, noCoords, inWi
   // Free texts (Actions ▸ Text). Axiom keeps a text's baseline; the card keeps its box's top-left
   // corner, the baseline being about three quarters of the box's height down (as geographer.ts reads it).
   for (const t of p.texts ?? []) {
-    const q = page({ x: t.x, y: t.y + 0.74 * TEXT_H });
+    const q = page({ x: t.x, y: t.y + 0.74 * high });
     objs.add("text", ["text_", "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0</gg:t>"], [], [
       ["chrs", chrs("1 1 2 0 0 0", tiLabel(t.text))],
       ["deta", 1],
       ["atta", 0],
       ["x", ggNum(q.x)],
       ["y", ggNum(q.y)],
-      ["w", ggNum(textW(t.text))],
-      ["h", ggNum(TEXT_H)],
+      ["w", ggNum(wide(t.text))],
+      ["h", ggNum(high)],
       ["atco", 1],
       ["afon", 0],
       ["asho", 1],
       ["ldis", 0],
       ["stat", 0],
+      ...conditions(t),
     ]);
   }
 }
@@ -1119,6 +1191,9 @@ function writeAxes(objs: GgObjects, p: GeometryPage, frame: Frame, shown: boolea
   return sys;
 }
 
+/** Axiom shows view.w across the page's region and the handheld 32 / rscl across the screen: the rscl that shows the same. */
+const zoomOf = (p: GeometryPage, region: Region) => (32 * region.w) / (p.view && p.view.w > 0 ? p.view.w : p.view ? 32 * region.w : VIEW.w);
+
 /**
  * The card around the figure. The top-left corner of the app's region is the
  * page point (vpx, vpy) and rscl its zoom, any number: 1 shows 32 cm across
@@ -1130,21 +1205,13 @@ function writeAxes(objs: GgObjects, p: GeometryPage, frame: Frame, shown: boolea
  */
 function card(objs: GgObjects, p: GeometryPage, region: Region, analytic: boolean): string {
   const v = p.view ?? VIEW;
-  // Axiom shows v.w across the region; the handheld shows 32 / rscl across the screen, so this zoom
-  // shows exactly what Axiom does, from the same corner.
-  const zoom = (32 * region.w) / (v.w > 0 ? v.w : 32 * region.w);
+  const zoom = zoomOf(p, region);
   const w = (32 / zoom) * region.w;
   const h = ((32 * ASPECT) / zoom) * region.h;
   const vpx = ORIGIN.x + v.x - w / 2;
   const vpy = ORIGIN.y + v.y + h / 2;
-  const tool =
-    "<gg:tool><gg:ToolDiffEqGrapher><gg:vis>0</gg:vis></gg:ToolDiffEqGrapher><gg:Tool3DGrapher><gg:vis>0</gg:vis><gg:dhs></gg:dhs><gg:phs></gg:phs><gg:shs></gg:shs></gg:Tool3DGrapher>" +
-    "<gg:ToolConic><gg:vis>0</gg:vis><gg:chs></gg:chs></gg:ToolConic><gg:ToolScatterPlotGrapher><gg:vis>0</gg:vis><gg:shs></gg:shs></gg:ToolScatterPlotGrapher>" +
-    "<gg:ToolCustomGrapher><gg:vis>0</gg:vis><gg:phhs></gg:phhs></gg:ToolCustomGrapher><gg:ToolSequenceGrapher><gg:vis>0</gg:vis><gg:sqhs></gg:sqhs></gg:ToolSequenceGrapher>" +
-    "<gg:ToolGrapher><gg:vis>0</gg:vis><gg:dhs></gg:dhs><gg:phs></gg:phs><gg:pohs></gg:pohs><gg:shs></gg:shs></gg:ToolGrapher>" +
-    `<gg:ToolScale><gg:len>20</gg:len><gg:vis>${p.hideScale ? 0 : 1}</gg:vis></gg:ToolScale><gg:ToolGraphTrace></gg:ToolGraphTrace><gg:ToolGraphTraceAll></gg:ToolGraphTraceAll></gg:tool>`;
   const fig =
-    `<gg:fig><gg:ver>10</gg:ver>${objs.xml()}${tool}<gg:anim>0</gg:anim><gg:w>100</gg:w><gg:h>100</gg:h>` +
+    `<gg:fig><gg:ver>10</gg:ver>${objs.xml()}${figureTools(!p.hideScale)}<gg:anim>0</gg:anim><gg:w>100</gg:w><gg:h>100</gg:h>` +
     `<gg:vpx>${ggNum(vpx)}</gg:vpx><gg:vpy>${ggNum(vpy)}</gg:vpy><gg:geos>1</gg:geos><gg:geou>cm</gg:geou><gg:mode>${analytic ? 0 : 2}</gg:mode>` +
     `<gg:trst>${ggNum(-1)}</gg:trst><gg:trmd>0</gg:trmd><gg:trpi>0</gg:trpi><gg:trcm>0</gg:trcm><gg:bkgp>0</gg:bkgp><gg:gcid>-1</gg:gcid>` +
     `<gg:scle>1</gg:scle><gg:rscl>${ggNum(zoom)}</gg:rscl><gg:dpik>0</gg:dpik><gg:qmax>0</gg:qmax><gg:prek>1</gg:prek>` +
@@ -1198,6 +1265,12 @@ function lineUnit(all: GeoObj[], id: string, shapes: Map<string, Shape>, turns?:
   const of = original(all, id, shapes, turns)?.of;
   const s = of && !["segment", "line", "ray", "vector"].includes(of.kind) ? shapes.get(of.id) : undefined;
   return s?.t === "line" ? Math.hypot(s.q.x - s.p.x, s.q.y - s.p.y) || 1 : 1;
+}
+
+/** A side of a polygon and a fraction of it, as the handheld counts them: a regular polygon's clockwise from its first vertex (checked on a real CX II CAS), Axiom's the other way. */
+function sideOf(all: GeoObj[], id: string, t: number, shapes: Map<string, Shape>, turns?: AngleUnit): number {
+  const of = original(all, id, shapes, turns)?.of;
+  return of?.kind === "regpoly" ? of.n - t : t;
 }
 
 /**
@@ -1277,7 +1350,7 @@ export function pointOnParam(all: GeoObj[], o: Extract<GeoObj, { kind: "pointon"
     const total = sides.reduce((a, b) => a + b, 0);
     let left = total * Math.max(0, Math.min(1, o.t));
     for (let i = 0; i < sides.length; i++) {
-      if (left <= sides[i]! || i === sides.length - 1) return i + (sides[i]! > 0 ? Math.min(1, left / sides[i]!) : 0);
+      if (left <= sides[i]! || i === sides.length - 1) return sideOf(all, o.on, i + (sides[i]! > 0 ? Math.min(1, left / sides[i]!) : 0), shapes, turns);
       left -= sides[i]!;
     }
   }

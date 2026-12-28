@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { graph3dContextMenu } from "../menus/graphs-menu";
 import { newPage, type GraphsPage } from "../state/document";
 import { editPicked3d } from "./graph-keys";
-import { basis, clipToRange, defaultFill, graph3dDone, graph3dKey, graph3dView, graph3dWizard, lit, picked3d, projector, refused3d, resolve3d, tickStep, turn3d, undrawn3d } from "./view3d";
+import { basis, clipToRange, defaultFill, graph3dDone, graph3dKey, graph3dView, graph3dWizard, lit, picked3d, projector, refused3d, resolve3d, tickStep, tinted, turn3d, undrawn3d } from "./view3d";
 
 const PALETTE: [string, string][] = [
   ["Navy", "#000080"],
@@ -237,18 +237,33 @@ describe("the dialogs", () => {
     expect(p.psurfaces![0]!.hidden).toBeUndefined();
   });
 
-  it("takes Conditional Attributes' Show When for the engine, and colour numbers 1 to 15", () => {
-    const p = graph3dDone(page(), "g3dwhen:z1:x>0:15:7:", PALETTE, Number, (s) => `(${s})`) as GraphsPage;
-    expect(p.surfaces![0]!.look).toEqual({ when: { text: "x>0", giac: "(x>0)" }, line: "#000000", fill: "#ff0000" });
-    expect(graph3dDone(p, "g3dwhen:z1::::", PALETTE).valueOf()).toMatchObject({ surfaces: [{ look: { line: "#000000", fill: "#ff0000" } }] });
-    expect(graph3dDone(page(), "g3dwhen:z1:x>0:16::", PALETTE)).toEqual({ error: "Error: Invalid value(s)" });
+  it("keeps Conditional Attributes as typed, for the engine too, over the surface's own colours", () => {
+    const engine = (s: string) => `(${s})`;
+    const own = { ...page(), surfaces: page().surfaces!.map((s) => ({ ...s, hidden: true, look: { line: "#000000", vary: "height" as const } })) };
+    const p = graph3dDone(own, "g3dwhen:z1:x>0:a+4:7:", PALETTE, Number, engine) as GraphsPage;
+    const by = { line: { text: "a+4", giac: "(a+4)" }, fill: { text: "7", giac: "(7)" } };
+    // Its Show When is what hides it from now on (checked on a real CX II CAS).
+    expect(p.surfaces![0]).toMatchObject({ hidden: undefined, look: { when: { text: "x>0", giac: "(x>0)" }, line: "#000000", vary: "height", by } });
+    expect((graph3dDone(p, "g3dwhen:z1::::", PALETTE) as GraphsPage).surfaces![0]!.look).toEqual({ line: "#000000", vary: "height" });
+    // Below 1 is white and 15 or more black; one with no value leaves the surface's own (checked on a real CX II CAS).
+    const look = p.surfaces![0]!.look!;
+    expect(tinted("z1", look, { line: 16, fill: 0.5, bottom: 9.7 })).toMatchObject({ line: "#000000", fill: "#ffffff", bottom: "#ffff00", vary: undefined });
+    expect(tinted("z2", {}, { fill: 9 })).toEqual({ fill: "#ffff00", vary: undefined, bottom: "#ff0000" });
+    expect(tinted("z1", look, { line: NaN })).toMatchObject({ line: "#000000", vary: "height" });
   });
 
-  it("opens Set Conditions with the graph to pick first", () => {
-    const w = graph3dWizard(page(), "setConditions", PALETTE);
+  it("opens Set Conditions with the graph to pick first, then its own conditions", () => {
+    const p = graph3dDone(page(), "g3dwhen:z1:a>1::a+1:", PALETTE) as GraphsPage;
+    const w = graph3dWizard(p, "setConditions", PALETTE);
     if ("error" in w) throw new Error(w.error);
-    expect(w.fields.map((f) => f.label)).toEqual(["Graph:", "Show When:", "Mesh Color:", "Top Color:", "Bottom Color:"]);
-    expect(w.fields.slice(1).map((f) => f.hint)).toEqual(["<Enter condition>", "<Enter expression>", "<Enter expression>", "<Enter expression>"]);
+    expect(w.fields.map((f) => f.label)).toEqual(["Graph:"]);
+    const next = w.then!(["z1"]);
+    expect(next.fields.map((f) => [f.label, f.value, f.hint])).toEqual([
+      ["Show When:", "a>1", "<Enter condition>"],
+      ["Mesh Color:", "", "<Enter expression>"],
+      ["Top Color:", "a+1", "<Enter expression>"],
+      ["Bottom Color:", "", "<Enter expression>"],
+    ]);
   });
 
   it("asks for a graph before the surface dialogs open", () => {

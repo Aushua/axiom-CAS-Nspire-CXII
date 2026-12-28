@@ -2,10 +2,11 @@
 // The Geometry card writer, read back with the card reader: Axiom-made pages only (no TI document's content).
 import { describe, expect, it } from "vitest";
 import { refsOf, resolve, type GeoObj, type Shape } from "../geometry/model";
+import { DEGREE } from "../geometry/numeric";
 import type { GeometryPage } from "../state/document";
 import type { PageGroup } from "../state/layout";
 import { readGeoGrapher, regionView, type RawObj } from "./geographer";
-import { GgObjects } from "./geographer-write";
+import { GgObjects, TEXT_H, textWidth } from "./geographer-write";
 import { geometryCard, geometryRegion, graphConstruction, geometrySym, geometryUnwritten, ORIGIN } from "./geometry-write";
 
 type Node = { name: string; kids: Node[]; text: string };
@@ -150,14 +151,15 @@ describe("geometryCard", () => {
     expect(g.objects.filter((o) => o.kind === "circle" || o.kind === "compass" || o.kind === "arc" || o.kind === "regpoly" || o.kind === "rectangle").map((o) => o.kind)).toEqual(["circle", "circle", "compass", "arc", "regpoly", "rectangle"]);
   });
 
-  it("keeps coordinates and equations where they were moved to, beside what they're of, and leaves the rest to Axiom", () => {
+  it("keeps coordinates and equations where they were, beside what they're of", () => {
     const coords = (labelAt?: { x: number; y: number }): GeoObj[] => [
       A, B, { id: "l", kind: "line", a: "A", b: "B" }, { id: "c", kind: "circle", centre: "A", r: 2 },
       ...["A", "l", "c"].map((of): GeoObj => ({ id: `e${of}`, kind: "coords", of, ...(labelAt ? { labelAt } : {}) })),
     ];
-    const places = (objects: GeoObj[]) => read(geo(objects, { axes: true })).objects.flatMap((o) => (o.kind === "coords" ? [o.labelAt] : []));
-    expect(places(coords())).toEqual([undefined, undefined, undefined]);
-    expect(places(coords({ x: 3, y: -2.5 }))).toEqual(Array(3).fill({ x: expect.closeTo(3), y: expect.closeTo(-2.5) }));
+    // The middle of the words' baseline, which one that hangs has below its box's corner.
+    const places = (objects: GeoObj[]) =>
+      [...resolve(objects)].flatMap(([id, s]) => (objects.find((o) => o.id === id)?.kind === "coords" && s.t === "value" ? [s.hang ? { x: s.at.x + s.hang.x + textWidth(s.text) / 2, y: s.at.y + s.hang.y - 0.74 * TEXT_H } : s.at] : []));
+    for (const objects of [coords(), coords({ x: 3, y: -2.5 })]) expect(places(read(geo(objects, { axes: true })).objects)).toEqual(places(objects).map((p) => ({ x: expect.closeTo(p.x), y: expect.closeTo(p.y) })));
     // Moved with the point it's of.
     const at = (x: number) => resolve(coords({ x: 3, y: -2.5 }).map((o) => (o.id === "A" ? { ...o, x } : o)) as GeoObj[]).get("eA") as Extract<Shape, { t: "value" }>;
     expect(at(5).at.x - at(1).at.x).toBeCloseTo(4);
@@ -246,6 +248,66 @@ describe("geometryCard", () => {
     expect(last?.kind === "transform" && [last.op, last.of, last.by, last.amount]).toEqual(["rotation", "A", ["C"], -90]);
     // The typed angle and factor are hidden on the page, as Axiom shows none.
     expect(g.texts).toEqual([]);
+  });
+
+  it("keeps an image's vertices, ends and centre as its own", () => {
+    const by = { kind: "transform" as const, op: "symmetry" as const, by: ["C"] };
+    const objects: GeoObj[] = [
+      { ...A, label: "A" },
+      B,
+      C,
+      { id: "p1", kind: "polygon", pts: ["A", "B", "C"] },
+      { id: "v1", kind: "vector", a: "A", b: "B" },
+      { id: "c1", kind: "circle", centre: "A", r: 1 },
+      { id: "p2", of: "p1", ...by },
+      { id: "A'", of: "A", ...by, corner: "p2", label: "A'" },
+      { id: "B'", of: "B", ...by, corner: "p2" },
+      { id: "C'", of: "C", ...by, corner: "p2" },
+      { id: "v2", of: "v1", ...by },
+      { id: "D", of: "A", ...by, corner: "v2" },
+      { id: "E", of: "B", ...by, corner: "v2" },
+      { id: "c2", of: "c1", ...by },
+      { id: "F", of: "A", ...by, corner: "c2" },
+    ];
+    const card = geometryCard(geo(objects));
+    expect([card.split("<gg:vx_pol>").length, card.split("<gg:vx_subl>").length, card.split("<gg:center_c").length]).toEqual([4, 3, 2]);
+    const g = readGeoGrapher(rawObjects(card));
+    expect(places(g.objects)).toEqual(places(objects));
+    const corners = (all: GeoObj[]) => all.flatMap((o) => (o.kind === "transform" && o.corner ? [[o.of, all.findIndex((x) => x.id === o.corner), o.label]] : []));
+    expect(corners(g.objects)).toEqual(corners(objects));
+  });
+
+  // Checked on a real CX II CAS: they hang from the nearest place of the line, circle or side, as a measurement's words do.
+  it("keeps where the labels of lines, circles and polygons are", () => {
+    const objects: GeoObj[] = [
+      A,
+      B,
+      C,
+      { id: "s1", kind: "segment", a: "A", b: "B", label: "s", hang: { t: 0.25, dx: 0.1, dy: -0.2 } },
+      { id: "c1", kind: "circle", centre: "C", through: "A", label: "c", hang: { t: 2, dx: 0, dy: 0 } },
+      { id: "p1", kind: "polygon", pts: ["A", "B", "C"], label: "t", hang: { t: 1.5, dx: 0, dy: 0 } },
+    ];
+    const card = geometryCard(geo(objects));
+    expect(card).toContain("<gg:lbl_l><gg:t>0.25</gg:t><gg:dx>0.1</gg:dx>");
+    const hang = (all: GeoObj[]) => all.flatMap((o) => (o.hang ? [[o.label, ...[o.hang.t, o.hang.dx, o.hang.dy].map((n) => Number(n.toFixed(6)) + 0)]] : []));
+    expect(hang(readGeoGrapher(rawObjects(card)).objects)).toEqual(hang(objects));
+    // One nobody has moved is written where Axiom draws it, and comes back there: under the segment's middle.
+    const [back] = hang(read(geo([A, B, { id: "s1", kind: "segment", a: "A", b: "B", label: "s" }])).objects);
+    expect(back![1]).toBeCloseTo(0.5, 0);
+  });
+
+  it("writes an angle's words with no place of their own outside its arc", () => {
+    const right: GeoObj[] = [
+      { id: "O", kind: "point", x: 0, y: 0 },
+      { id: "X", kind: "point", x: 5, y: 0 },
+      { id: "Y", kind: "point", x: 0, y: 5 },
+      { id: "m1", kind: "measure", what: "angle", of: ["X", "O", "Y"] },
+    ];
+    const text = rawObjects(geometryCard(geo(right))).find((o) => o.type === "text" && o.fields.par && (o.fields.chrs ?? "").includes("90"))!;
+    const [x, y, w] = ["x", "y", "w"].map((f) => Number(text.fields[f]));
+    // 2.77 cm from the vertex, half way round, by their middle.
+    expect(x! + w! / 2 - ORIGIN.x).toBeCloseTo(1.955, 2);
+    expect(y! - ORIGIN.y).toBeCloseTo(1.955 + 1.69, 2);
   });
 
   it("keeps measurements, stored ones and where a detached one was left", () => {
@@ -397,7 +459,7 @@ describe("geometryCard", () => {
     expect(drawn(g.objects)).toEqual(drawn(objects));
     // On a graph as on a Geometry page.
     const on = new GgObjects();
-    graphConstruction(on, 1, { xmin: -10, xmax: 10, ymin: -6, ymax: 6, xscl: 1, yscl: 1 }, geo(objects), 1);
+    graphConstruction(on, 1, { xmin: -10, xmax: 10, ymin: -6, ymax: 6, xscl: 1, yscl: 1 }, geo(objects), 1, 1, { x: 1.6, y: 1.6 }, 1);
     expect(on.xml().match(/<gg:locus_pt>/g)).toHaveLength(3);
   });
 
@@ -798,6 +860,23 @@ describe("geometryCard", () => {
       samePlaces(page, read(page).objects, ["P", "Q"]);
     });
 
+    it("on an arc turned by a number on the page stays there, whatever the page's angles are in", () => {
+      const turned = (of: string, id: string): GeoObj => ({ id, kind: "transform", op: "rotation", of, by: ["C", "n1"] });
+      const page = geo([A, B, C, { id: "a1", kind: "arc", a: "A", b: "B", c: "C" }, { id: "n1", kind: "calc", expr: "4/5", vars: {}, at: { x: 0, y: 8 } }, turned("a1", "i1"), on("P", "i1", 0.25), turned("i1", "i2"), on("Q", "i2", 0.6)]);
+      for (const angle of ["rad", "deg", "grad"] as const) {
+        const back = readGeoGrapher(rawObjects(geometryCard(page, undefined, DEGREE[angle], DEGREE[angle])), undefined, DEGREE[angle], DEGREE[angle]).objects;
+        const at = (objects: GeoObj[]) => ["P", "Q"].map((n) => resolve(objects, { angle }).get(objects.find((o) => o.label === n)!.id)).map((s) => s?.t === "pt" && [expect.closeTo(s.p.x, 3), expect.closeTo(s.p.y, 3)]);
+        expect(["P", "Q"].map((n) => resolve(back, { angle }).get(back.find((o) => o.label === n)!.id)).map((s) => s?.t === "pt" && [s.p.x, s.p.y]), angle).toEqual(at(page.objects));
+      }
+    });
+
+    it("on a regular polygon counts its sides clockwise, and so do its measurements' words", () => {
+      const page = geo([A, B, { id: "p1", kind: "regpoly", centre: "A", vertex: "B", n: 5 }, on("P", "p1", 0.35), { id: "m1", kind: "measure", what: "area", of: ["p1"], hang: { t: 1.75, dx: 0, dy: 0 } }]);
+      expect(t(page, "pton_pol")[0]).toBeCloseTo(3.25, 9);
+      expect(rawObjects(geometryCard(page)).map((o) => o.fields["text_.t"])).toContain("3.25");
+      samePlaces(page, read(page).objects, ["P"]);
+    });
+
     it("on an arc is a fraction along it; on a locus, where its driver is, with the locus's two points as parents", () => {
       const page = geo([A, B, C, { id: "a1", kind: "arc", a: "A", b: "B", c: "C" }, on("P", "a1", 0.3), { id: "c1", kind: "circle", centre: "A", r: 2 }, on("D", "c1", 1), { id: "M", kind: "midpoint", of: ["D", "C"], label: "M" }, { id: "lo1", kind: "locus", of: "M", driver: "D" }, on("Q", "lo1", 0.25)]);
       expect(geometryUnwritten(page)).toEqual([]);
@@ -839,7 +918,7 @@ describe("geometryCard", () => {
     expect(raw.filter((o) => o.fields.dirangle_ca !== undefined)).toHaveLength(2);
     const back = readGeoGrapher(raw);
     expect(back.lost).toBe(0);
-    expect(back.objects.filter((o) => o.kind === "measure")).toEqual([
+    expect(back.objects.filter((o) => o.kind === "measure").map(({ hang: _hang, ...o }) => o)).toEqual([
       { id: "m1", kind: "measure", what: "dangle", of: ["B", "A", "C"], store: "turn" },
       { id: "m2", kind: "measure", what: "dangle", of: ["B", "A", "C"], cw: true },
     ]);

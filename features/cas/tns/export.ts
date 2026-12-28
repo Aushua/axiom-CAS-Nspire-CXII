@@ -23,7 +23,7 @@
  */
 import { definedFunctions } from "../engine/client";
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
-import { problemOf, type CasDocument, type DataStatsPage, type GeometryPage, type GraphsPage, type Page } from "../state/document";
+import { problemOf, withPlanes, type CasDocument, type GeometryPage, type GraphsPage, type Page, type DataStatsPage } from "../state/document";
 import { buildTns } from "./encode";
 import { fromBase64 } from "./decode";
 import { pageShape, pictureXml, tiBmp, unpng } from "./picture";
@@ -501,7 +501,7 @@ function symXml(pages: Page[], pending: string[], definitions: string[] = [], at
     // Its sequences are always variables of the problem, and need how they're worked out beside them.
     // A system of differential equations a kept page shows is the file's own, with what Axiom doesn't hold of it.
     if (p.kind === "graphs")
-      for (const f of p.xml ? sequenceSym(p) : graphsSym(p, degree)) {
+      for (const f of p.xml ? sequenceSym(p) : graphsSym(p, degree, geo)) {
         if (fromPages.has(f.name) || (f.name === "de1" && pages.some((q) => q.kind === "graphs" && q.xml && q.des?.length))) continue;
         fromPages.add(f.name);
         const { name, ...v } = f;
@@ -725,19 +725,6 @@ export function pythonFileNames(pages: Page[]): Map<number, string> {
 }
 
 /**
- * A Graphs page showing its Plane Geometry view with nothing graphed, as the Geometry page it looks like:
- * the same part of the plane, in cm. On the handheld what's drawn on a graph isn't in that view, and in a
- * window whose scales differ it would be stretched as well (checked on a real CX II CAS). One with graphs is written as its Graphing view.
- */
-function asPlane(p: Page): Page {
-  if (p.kind !== "graphs" || p.view !== "plane" || p.hideAnalytic === false || p.xml || p.image || p.marks.length || !p.geo?.objects.length) return p;
-  if ([p.functions, p.relations, p.parametrics, p.des, p.sequences, p.customPlots, p.scatters, p.surfaces, p.psurfaces].some((l) => l?.length)) return p;
-  const { xmin, xmax, ymin, ymax } = p.window;
-  const { id, problem, texts, sliders, gsettings, hideScale, window } = p;
-  return { kind: "geometry", id, problem, objects: p.geo.objects, texts, sliders, gsettings, hideScale, window, view: { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, w: xmax - xmin } };
-}
-
-/**
  * A problem's Graphs pages renamed where two would write the same curve name
  * with different curves, by page id (pages that need no change aren't in it).
  * The handheld's f1, rel1, x1 and y1, r1, u1, z1, xp1 (yp1, zp1) are the problem's variables, one f1 a
@@ -752,7 +739,7 @@ function asPlane(p: Page): Page {
 export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> = new Set()): Map<number, GraphsPage> {
   const graphs = pages.filter((p): p is GraphsPage => p.kind === "graphs");
   const curves = (g: GraphsPage) => [
-    ...g.functions.map((f) => ({ kind: "f", n: f.n, value: tiExpression(f.text, f.condition?.text) })),
+    ...g.functions.map((f) => ({ kind: "f", n: f.n, value: tiExpression(f.text) })),
     ...(g.relations ?? []).map((r) => ({ kind: "rel", n: r.n, value: r.text })),
     ...(g.parametrics ?? []).map((c) => ({ kind: c.polar ? "r" : "x", n: c.n, value: c.polar ? c.x : `${c.x};${c.y}` })),
     ...(g.sequences ?? []).map((s) => ({ kind: "u", n: s.n, value: `${s.rhs};${s.init};${s.nmin}` })),
@@ -784,6 +771,7 @@ export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> =
     const to = (kind: string, n: number) => moved.get(kind + n) ?? n;
     /** A sequence's terms name it, and may name others: u1(n-1) follows u1. */
     const terms = (s: string) => s.replace(/(?<![\p{L}\p{N}_.])u(\d+)(?=\()/gu, (_, n: string) => `u${to("u", Number(n))}`);
+    const label = (k: string) => k.replace(/^label:([a-z]+)(\d+)$/, (_, kind: string, n: string) => `label:${kind}${to(kind, Number(n))}`);
     out.set(g.id, {
       ...g,
       functions: g.functions.map((f) => ({ ...f, n: to("f", f.n) })),
@@ -791,7 +779,8 @@ export function problemCurveNames(pages: Page[], reserved: ReadonlySet<string> =
       ...(g.parametrics ? { parametrics: g.parametrics.map((c) => ({ ...c, n: to(c.polar ? "r" : "x", c.n) })) } : {}),
       ...(g.sequences ? { sequences: g.sequences.map((s) => ({ ...s, n: to("u", s.n), rhs: terms(s.rhs) })) } : {}),
       ...(g.customPlots ? { customPlots: g.customPlots.map((c) => ({ ...c, x: to("u", c.x), y: to("u", c.y) })) } : {}),
-      ...(g.hiddenLabels ? { hiddenLabels: g.hiddenLabels.map((k) => k.replace(/^label:([a-z]+)(\d+)$/, (_, kind: string, n: string) => `label:${kind}${to(kind, Number(n))}`)) } : {}),
+      ...(g.hiddenLabels ? { hiddenLabels: g.hiddenLabels.map(label) } : {}),
+      ...(g.labelConds ? { labelConds: Object.fromEntries(Object.entries(g.labelConds).map(([k, c]) => [label(k), c])) } : {}),
       ...(g.surfaces ? { surfaces: g.surfaces.map((s) => ({ ...s, n: to("z", s.n) })) } : {}),
       ...(g.psurfaces ? { psurfaces: g.psurfaces.map((s) => ({ ...s, n: to("xp", s.n) })) } : {}),
     });
@@ -806,6 +795,7 @@ export async function exportDocument(doc: CasDocument, settings: Settings, defin
 
 /** definitions: the engine's definitions for the problem on screen (the others' are kept in doc.problems). A picture has to be a PNG (exportDocument). */
 export function exportTns(doc: CasDocument, settings: Settings, definitions?: string[]): ExportResult {
+  doc = withPlanes(doc);
   const xml = new Map<string, string>();
   const files = new Map<string, Uint8Array>();
   const enc = new TextEncoder();
@@ -850,7 +840,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
     // The problem's other variables, which a renamed curve mustn't take (the engine's own copies of the curves among them).
     const reserved = new Set([...definedVars(defs ?? []).keys(), ...(doc.pendingSym?.[String(n)] ?? []).flatMap((s) => pendingVar(s)?.[0] ?? [])]);
     const renamed = problemCurveNames(doc.pages.filter((p) => problemOf(p) === n), reserved);
-    const curves = doc.pages.filter((p) => problemOf(p) === n).map((p) => asPlane(renamed.get(p.id) ?? p));
+    const curves = doc.pages.filter((p) => problemOf(p) === n).map((p) => renamed.get(p.id) ?? p);
     // The handheld solves one system of differential equations a problem: another page's go without.
     const others = otherSystems(curves.filter((p) => p.kind === "graphs"));
     const pages = curves.map((p) => {
@@ -907,7 +897,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
         );
       else if ((p.kind === "notes" || p.kind === "unsupported" || p.kind === "graphs" || p.kind === "datastats" || p.kind === "geometry") && p.xml) cards.push(p.xml);
       else if (p.kind === "graphs") {
-        cards.push(withPicture(graphsCard(p, degree), p));
+        cards.push(withPicture(graphsCard(p, degree, geo), p));
         count(graphsUnwritten(p, definedFunctions(defs ?? [])));
       } else if (p.kind === "geometry") {
         // In a Page Layout, the view is the region's, so the same part of the plane is in the middle.

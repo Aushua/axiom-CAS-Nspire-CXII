@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { newPage, type GraphsPage } from "../state/document";
-import { autoColour, NAMED_COLOURS, numberColour } from "./colours";
+import { autoColour, CONDITION_COLOURS, conditionColour, NAMED_COLOURS, numberColour } from "./colours";
 
 const page = (over: Partial<GraphsPage> = {}): GraphsPage => ({
   ...(newPage("graphs") as GraphsPage),
@@ -26,5 +26,15 @@ describe("A new graph's colour", () => {
     expect([1, 2, 3, 7].map((n) => autoColour(old, "fn", n))).toEqual(["Blue", "Red", "Green", "Blue"]);
     // After the two functions, then after the relation.
     expect([autoColour(old, "rel", 1), autoColour(old, "seq", 1), autoColour(old, "custom", 1)]).toEqual(["Green", "Orange", "Purple"]);
+  });
+});
+
+describe("A condition's colour number", () => {
+  // Checked on a real CX II CAS, on graphs, drawings and surfaces.
+  it("goes by its whole part, white below 1 and black from 15 up; no value is no colour", () => {
+    expect([1, 6.6, 7.9, 15].map(conditionColour)).toEqual([0, 5, 6, 14].map((i) => CONDITION_COLOURS[i]));
+    expect([0.9, 0, -3].map(conditionColour)).toEqual(["#ffffff", "#ffffff", "#ffffff"]);
+    expect([15.9, 16, 100].map(conditionColour)).toEqual(["#000000", "#000000", "#000000"]);
+    expect(conditionColour(NaN)).toBeUndefined();
   });
 });

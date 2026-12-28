@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { palette } from "@/shared/lib/tokens";
 import { mathStack } from "../math/font";
 import type { Highlight } from "../screen/highlights";
 import type { Key } from "../keys";
 import { FlagBadge, flagHex } from "../screen/flag";
 import { PagePicture } from "../screen/page-picture";
-import { conditionColour, dashPattern, NAMED_COLOURS, weightFactor } from "../graphs/colours";
+import { dashPattern, NAMED_COLOURS, weightFactor } from "../graphs/colours";
+import { lookOf, type Look } from "../graphs/conditions";
 import { SliderMenu } from "../graphs/graphs-app";
 import { recogniseShape } from "../graphs/mathdraw";
-import { autoScale, endNumber, type GraphWindow } from "../graphs/model";
+import { endNumber, framedWindow, windowTick, type GraphWindow } from "../graphs/model";
 import { SliderView } from "../graphs/sliders";
-import type { GeoMode, GeometryPage, GraphsPage } from "../state/document";
+import type { GeoMode, GeometryPage, GraphsPage, PlaneFrame } from "../state/document";
 import type { GeoUnder } from "./geometry-menu";
-import { analyticFrame, click, geoAngleOf, graphAngleOf, inFrame, inOwnUnits, windowUnits, labelNewPoints, nextId, prompt, redefinable, redefinePoint, remove, resolve, settled, TOOL_NAMES, type AnalyticFrame, type GeoObj, type GeoTool, type Pt, type Shape } from "./model";
+import { labelSpot, nameSpot, type Box } from "./labels";
+import { analyticFrame, ARC, click, geoAngleOf, graphAngleOf, hangBase, inFrame, inOwnUnits, windowUnits, letterNewPoints, moved, newHang, nextId, offPlane, planeFigures, prompt, redefinable, redefinePoint, remove, resolve, settled, TOOL_NAMES, type AnalyticFrame, type GeoObj, type GeoTool, type Pt, type Shape } from "./model";
 import { evalNumber, freeNames, type AngleUnit } from "./numeric";
 
 /** A new page's plane: 32 cm across, 1 cm to 10 of the handheld's 320 pixels (a 5 cm circle is 100 pixels across; checked on a real CX II CAS). */
@@ -23,7 +26,7 @@ const ZOOM = 1.25;
 /** The pointer picks what's within this many pixels. */
 const NEAR = 9;
 const PICK = "#1f6fd1";
-/** The tools whose new points Automatically label points leaves unnamed (all but the hyperbola, the conic by five points and the directed angle checked on a real CX II CAS). */
+/** The tools whose new points Automatically label points leaves unnamed (checked on a real CX II CAS). */
 const UNNAMED = new Set<GeoTool>(["line", "ray", "circle", "arc", "ellipse", "parabola", "hyperbola", "conic5", "midpoint", "angle", "dangle"]);
 
 /** Zoom by f (above 1: out) keeping the point `about` where it is on screen (the centre if not given). */
@@ -32,6 +35,29 @@ export function zoomed(p: GeometryPage, f: number, about?: Pt): GeometryPage {
   const w = Math.min(500, Math.max(1, v.w * f));
   const c = about ?? v;
   return { ...p, view: { x: c.x - (c.x - v.x) * (w / v.w), y: c.y - (c.y - v.y) * (w / v.w), w } };
+}
+
+/**
+ * A Geometry page's drawings and texts as a Graphs page has them: what's on the page is on the plane, and the graph's
+ * are those in an opened file's analytic window, whose frame stays where it is.
+ */
+export function ontoPlane(page: GeometryPage): Pick<GraphsPage, "geo" | "texts" | "plane"> {
+  const { objs, window } = inOwnUnits(page.objects);
+  const frame = analyticFrame({ ...page, analytic: true });
+  const view = page.view ?? VIEW;
+  // A Geometry page places a text by its baseline and a Graphs page by its box's top, 1.64 cm higher at the usual zoom.
+  const up = (1.64 * view.w) / VIEW.w;
+  return {
+    geo: {
+      objects: objs.map((o) => (!window.has(o.id) && (o.kind === "point" || o.kind === "measure" || o.kind === "calc" || o.kind === "coords") ? { ...o, plane: true as const } : o)),
+      tool: null,
+      sel: null,
+      ...(page.traced ? { traced: page.traced } : {}),
+      ...(page.pinned ? { pinned: page.pinned } : {}),
+    },
+    ...(page.texts ? { texts: page.texts.map((t) => ({ ...t, y: t.y + up, plane: true as const })) } : {}),
+    plane: { ...view, ...(frame ? { frame: { xmin: frame.xmin, xmax: frame.xmax, ymin: frame.ymin, ymax: frame.ymax } } : {}) },
+  };
 }
 
 /**
@@ -49,8 +75,7 @@ export function withAnalyticWindow(page: GeometryPage, g: GraphsPage): GraphsPag
     grid: page.gsettings?.grid ?? "none",
     ...(page.window ? { window: page.window, userWindow: page.window } : {}),
     hideAnalytic: false,
-    geo: { objects: inOwnUnits(page.objects).objs, tool: null, sel: null, ...(page.traced ? { traced: page.traced } : {}), ...(page.pinned ? { pinned: page.pinned } : {}) },
-    ...(page.texts ? { texts: page.texts } : {}),
+    ...ontoPlane(page),
     ...(page.sliders ? { sliders: page.sliders } : {}),
     ...(page.gsettings ? { gsettings: page.gsettings } : {}),
     ...(page.pathSeconds ? { pathSeconds: page.pathSeconds } : {}),
@@ -75,8 +100,7 @@ export function withWindow(p: GeometryPage, window: GraphWindow): GeometryPage {
   return {
     ...p,
     unit,
-    // Auto in its small frame is a step twice as far as across a whole page (checked on a real CX II CAS).
-    window: { ...window, xscl: autoScale(2 * window.xmin, 2 * window.xmax), yscl: autoScale(2 * window.ymin, 2 * window.ymax, "y"), fixed: undefined },
+    window: framedWindow({ ...window, fixed: undefined }, { w: (w.xmax - w.xmin) / u.x, h: (w.ymax - w.ymin) / u.y }),
     view: { ...(p.view ?? VIEW), ...from(p.view ?? VIEW) },
     ...(p.userView ? { userView: { ...p.userView, ...from(p.userView) } } : {}),
     objects: p.objects.map((o) =>
@@ -255,6 +279,13 @@ const HOVER_NAMES: Record<string, string> = {
   measure: "measurement",
   calc: "result",
 };
+/** Objects just made, `on` the plane of a Graphs page: words among them are the plane's, so its Plane Geometry view shows them, as on the handheld. */
+export function writtenOn(before: GeoObj[], objs: GeoObj[], on: boolean): GeoObj[] {
+  if (!on || objs === before) return objs;
+  const had = new Set(before.map((o) => o.id));
+  return objs.map((o) => (!had.has(o.id) && !o.plane && (o.kind === "measure" || o.kind === "calc" || o.kind === "coords") ? { ...o, plane: true as const } : o));
+}
+
 const hoverName = (o: GeoObj | undefined): string => (o ? `${HOVER_NAMES[o.kind] ?? o.kind}${o.label ? ` ${o.label}` : ""}` : "");
 
 /**
@@ -294,11 +325,22 @@ export function GeometryApp({
   onSliderTyped?: (name: string, text: string) => void;
   onSliderAction?: (name: string, action: string) => void;
   /**
-   * Drawn over a Graphs page (its Geometry tools): see-through, no grid or axes of its own, the view the graph's.
-   * h: how much of y the graph shows, so it follows both axes (without it, a unit up is as long as one across);
-   * unit: what lengths are in; idle: no tool of the graph's is in use, so what's drawn is picked from as near as on a Geometry page; onZoom: the wheel turned over it, for the graph to zoom.
+   * Drawn over a Graphs page (its Geometry tools): see-through, no grid or axes of its own. view: what of its
+   * graph shows (its window), or in the Plane Geometry view (plane) what of its plane, in cm. In Graphing the
+   * plane's figures are drawn too, where `under` has them, and in Plane Geometry the graph's, where its analytic
+   * window's frame has them; with no frame (it's hidden) they aren't. idle: no tool of the graph's is in use, so
+   * what's drawn is picked from as near as on a Geometry page; pictured: the page has a picture behind it; onZoom: the wheel turned over it, for the page to zoom.
    */
-  overlay?: { view: { x: number; y: number; w: number; h?: number }; unit: "cm" | "u"; idle?: boolean; onView: (v: { x: number; y: number; w: number }) => void; onZoom: (about: Pt, out: boolean) => void };
+  overlay?: {
+    view: { x: number; y: number; w: number; h?: number };
+    plane: boolean;
+    under?: { x: number; y: number; w: number };
+    frame?: PlaneFrame & { window: GraphWindow };
+    idle?: boolean;
+    pictured?: boolean;
+    onView: (v: { x: number; y: number; w: number }) => void;
+    onZoom: (about: Pt, out: boolean) => void;
+  };
   page: GeometryPage;
   onChange: (fn: (p: GeometryPage) => GeometryPage) => void;
   onError: (message: string) => void;
@@ -354,20 +396,51 @@ export function GeometryApp({
   const k = size.w / view.w;
   const ky = overlay?.view.h && size.h ? size.h / overlay.view.h : k;
   const aspect = k ? ky / k : 1;
-  const unit = overlay?.unit;
-  const geoEnv = useMemo(() => ({ vars, digits: settings?.digits, angle: geoAngle, graphAngle, unit, aspect }), [vars, settings?.digits, geoAngle, graphAngle, unit, aspect]);
-  const all = useMemo(() => resolve(page.objects, geoEnv), [page.objects, geoEnv]);
-  // Set Conditions: shown only while Show When holds, coloured by the colour expressions' numbers.
-  const conds = useMemo(() => {
-    const out = new Map<string, { hide?: boolean; line?: string; fill?: string }>();
-    for (const o of page.objects) {
-      if (!o.cond) continue;
-      const val = (src?: string) => (src?.trim() ? evalNumber(src, vars, geoAngle) : NaN);
-      const show = val(o.cond.show);
-      out.set(o.id, { hide: o.cond.show?.trim() ? show === 0 : false, line: conditionColour(val(o.cond.line)), fill: conditionColour(val(o.cond.fill)) });
+  /** Pixels to a centimetre of the page, which words keep their places in: a Graphs page's is its plane's. */
+  const cm = overlay && !overlay.plane ? size.w / (overlay.under?.w ?? 32) : k;
+  /** A Graphs page's plane figures (cm), and which of the two surfaces isn't the one the view is of: its shapes are drawn moved to (o, k). */
+  const planes = useMemo(() => (overlay ? planeFigures(page.objects) : null), [page.objects, Boolean(overlay)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const surfaces = JSON.stringify([overlay?.under, overlay?.frame]);
+  const other = useMemo(() => {
+    const v = overlay?.under;
+    if (v && k) {
+      const by = { x: size.w / v.w / k, y: size.w / v.w / ky };
+      return { plane: true, o: { x: view.x - v.x * by.x, y: view.y - v.y * by.y }, k: by };
+    }
+    const f = overlay?.frame;
+    if (!f) return null;
+    const by = { x: (f.xmax - f.xmin) / (f.window.xmax - f.window.xmin), y: (f.ymax - f.ymin) / (f.window.ymax - f.window.ymin) };
+    return { plane: false, o: { x: f.xmin - f.window.xmin * by.x, y: f.ymin - f.window.ymin * by.y }, k: by };
+  }, [surfaces, k, ky, size.w, view.x, view.y]); // eslint-disable-line react-hooks/exhaustive-deps
+  const moves = (id: string) => (other && planes?.has(id) === other.plane ? other : null);
+  /** A place on the screen in the other surface's own units, and in an object's. */
+  const across = (p: Pt): Pt => (other ? { x: (p.x - other.o.x) / other.k.x, y: (p.y - other.o.y) / other.k.y } : p);
+  const own = (id: string, p: Pt): Pt => (moves(id) ? across(p) : p);
+  /** The same for where words are: with the surface they were written from, whatever they measure. */
+  const ownWords = (o: GeoObj, p: Pt): Pt => (other && Boolean(o.plane) === other.plane ? across(p) : p);
+  /** Whether empty paper there is a Graphs page's plane, and for the tools, the place on both. */
+  const onPlane = (p: Pt) => Boolean(overlay?.plane) && !(overlay?.frame && inFrame(overlay.frame, p) === p);
+  const spots = (p: Pt) => ({ graph: overlay?.plane ? across(p) : p, plane: overlay ? { on: onPlane(p), at: overlay.plane ? p : across(p) } : undefined });
+  const graphAspect = other && !other.plane ? other.k.y / other.k.x : aspect;
+  const measures = { vars, digits: settings?.digits, angle: overlay ? graphAngle : geoAngle, geoAngle, graphAngle, ...(overlay ? { unit: "u" as const } : {}), aspect: overlay ? graphAspect : aspect };
+  const all = useMemo(() => {
+    const out = resolve(page.objects, measures);
+    if (other) {
+      for (const [id, s] of out) if (planes?.has(id) === other.plane) out.set(id, moved(s, other.o, other.k));
+      for (const o of page.objects) {
+        const s = o.kind === "measure" && o.at && planes?.has(o.id) !== Boolean(o.plane) ? out.get(o.id) : undefined;
+        if (o.kind === "measure" && o.at && s?.t === "value") out.set(o.id, { ...s, at: other.plane ? o.at : { x: other.o.x + o.at.x * other.k.x, y: other.o.y + o.at.y * other.k.y } });
+      }
     }
     return out;
+  }, [page.objects, vars, settings?.digits, geoAngle, graphAngle, Boolean(overlay), graphAspect, aspect, other, planes]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Set Conditions: shown only while Show When holds, coloured by the colour expressions' numbers.
+  const conds = useMemo(() => {
+    const out = new Map<string, Look>();
+    for (const o of page.objects) if (o.cond) out.set(o.id, lookOf(o.cond, vars, geoAngle));
+    return out;
   }, [page.objects, vars, geoAngle]);
+  const textLooks = useMemo(() => (page.texts ?? []).map((t) => t.cond && lookOf(t.cond, vars, geoAngle)), [page.texts, vars, geoAngle]);
   // Geometry Trace: each traced object's earlier places, kept while the page is open (not saved, as on the handheld).
   // Each object's last place is remembered, so a render that changes nothing (StrictMode's second run) adds nothing.
   const trails = useRef<{ erased: number; shapes: Shape[]; last: Record<string, string> }>({ erased: 0, shapes: [], last: {} });
@@ -380,17 +453,27 @@ export function GeometryApp({
     trails.current.shapes.push(s);
     if (trails.current.shapes.length > 400) trails.current.shapes.shift();
   }
+  const off = useMemo(() => (overlay?.plane && !overlay.frame ? offPlane(page.objects) : null), [page.objects, overlay?.plane, Boolean(overlay?.frame)]); // eslint-disable-line react-hooks/exhaustive-deps
   // Hidden objects are still worked out (others are built on them), but aren't drawn or picked.
   const shapes = useMemo(() => {
     // Hiding an opened file's analytic window hides what's in it, and a result worked out from it, as on the handheld.
     const away = new Set(page.unit && !page.analytic ? windowUnits(page.objects).keys() : []);
     if (away.size) for (const o of page.objects) if (o.kind === "calc" && Object.values(o.vars).some((v) => away.has(v))) away.add(o.id);
+    for (const id of off ?? []) away.add(id);
     const hidden = new Set(page.objects.flatMap((o) => (o.hidden || conds.get(o.id)?.hide || away.has(o.id) ? [o.id] : [])));
     return hidden.size ? new Map([...all].filter(([id]) => !hidden.has(id))) : all;
-  }, [all, page.objects, conds, page.unit, page.analytic]);
+  }, [all, page.objects, conds, page.unit, page.analytic, off]);
+  /** How many objects the view is of, and how many shapes it leaves on the other surface. */
+  const here = page.objects.length - (off?.size ?? 0);
+  const away = [...(off ?? [])].filter((id) => all.has(id)).length;
   const byId = useMemo(() => new Map(page.objects.map((o) => [o.id, o] as const)), [page.objects]);
   /** A point's name on screen: its label. Automatically label points gives the ones drawn from then on theirs, as on the handheld (checked on a real CX II CAS). */
   const nameOf = (id: string) => byId.get(id)?.label;
+  /** Where a file put a point's label, from the point. */
+  const labelOff = (id: string): Pt | undefined => {
+    const at = byId.get(id)?.label !== undefined ? byId.get(id)?.labelAt : undefined;
+    return at && { x: (at.x * cm) / k, y: (at.y * cm) / ky };
+  };
   const attrsOf = useMemo(() => new Map(page.objects.flatMap((o) => (o.attrs ? [[o.id, o.attrs] as const] : []))), [page.objects]);
   const X = (x: number) => size.w / 2 + (x - view.x) * k;
   const Y = (y: number) => size.h / 2 - (y - view.y) * ky;
@@ -398,23 +481,27 @@ export function GeometryApp({
     const r = box.current!.getBoundingClientRect();
     return { x: view.x + (e.clientX - r.left - size.w / 2) / k, y: view.y + (size.h / 2 - (e.clientY - r.top)) / ky };
   };
-  const frame = analyticFrame(page);
-  /** What's on the page rather than in an opened file's analytic window: the part of it under the window is drawn grey, as on the handheld (checked on a real CX II CAS). */
+  const frame = analyticFrame(page) ?? overlay?.frame ?? null;
+  /** What's on the page rather than in an opened file's analytic window: the part of it under the window is drawn grey, as on the handheld, unless the page has a picture behind it (checked on a real CX II CAS). */
   const inWindow = useMemo(() => windowUnits(page.objects), [page.objects]);
-  const under = (id: string) => (frame && !inWindow.has(id) ? `url(#under${page.id})` : undefined);
+  const under = (id: string) => !(page.image || overlay?.pictured) && (overlay ? (frame || overlay.under) && planes?.has(id) : frame && !inWindow.has(id)) ? `url(#under${page.id})` : undefined;
   const step = gridStep(view.w);
   const snap = (p: Pt): Pt => (page.grid ? { x: Number((Math.round(p.x / step) * step).toFixed(4)), y: Number((Math.round(p.y / step) * step).toFixed(4)) } : p);
   const fs = Math.max(10, size.w * 0.032);
-  /** An angle's arc radius, in pixels: the same at any zoom. */
-  const arcR = fs * 1.8;
+  /** An angle's arc radius, in pixels: the same at any zoom, unless its words hang from it. */
+  const arcOf = (s: Extract<Shape, { t: "value" }>) => (s.hang ? ARC * cm : fs * 1.8);
 
-  /** Where a measurement's text goes, in pixels: an angle's just outside its arc. */
-  const labelAt = (id: string, s: Extract<Shape, { t: "value" }>) => {
+  /** Where a measurement's text goes, in pixels: an angle's just outside its arc. left: where words that hang start. */
+  const labelAt = (id: string, s: Extract<Shape, { t: "value" }>): Pt & { left?: number } => {
+    if (s.hang) {
+      const left = X(s.at.x) + s.hang.x * cm;
+      return { x: left + (s.text.length * fs * 0.55) / 2, y: Y(s.at.y) - s.hang.y * cm + fs * 2, left };
+    }
     // An angle's too stays where it was dragged, or where a file has it.
     const o = byId.get(id);
     if (!s.arc || (o?.kind === "measure" && o.at)) return { x: X(s.at.x), y: Y(s.at.y) };
     const mid = s.arc.from + s.arc.sweep / 2;
-    const r = arcR + fs * 0.9;
+    const r = arcOf(s) + fs * 0.9;
     return { x: X(s.arc.c.x) + r * Math.cos(mid), y: Y(s.arc.c.y) - r * Math.sin(mid) + fs * 0.35 };
   };
 
@@ -427,6 +514,20 @@ export function GeometryApp({
     if (bound !== "line") t = Math.max(0, t);
     if (bound === "segment") t = Math.min(1, t);
     return apart({ x: p.x + t * (q.x - p.x), y: p.y + t * (q.y - p.y) }, at);
+  };
+
+  /** Each new measurement with its words where the handheld puts them, for a click at `at`. */
+  const hangNew = (before: GeoObj[], objs: GeoObj[], at: Pt): GeoObj[] => {
+    const had = new Set(before.map((o) => o.id));
+    if (objs.every((o) => had.has(o.id) || o.kind !== "measure")) return objs;
+    const shapes = resolve(objs, measures);
+    return objs.map((o) => {
+      if (had.has(o.id) || o.kind !== "measure") return o;
+      // In the units of what it measures.
+      const by = moves(o.of[0]!)?.k ?? { x: 1, y: 1 };
+      const hang = newHang(objs, o, shapes, own(o.of[0]!, at), { x: cm / k / by.x, y: cm / ky / by.y });
+      return hang ? { ...o, hang } : o;
+    });
   };
 
   /** The object under the pointer: points first, then lines and circles, then the inside of a polygon. */
@@ -478,6 +579,7 @@ export function GeometryApp({
   const textAt = (at: Pt): number | null => {
     const list = page.texts ?? [];
     for (let i = list.length - 1; i >= 0; i--) {
+      if (textLooks[i]?.hide) continue;
       const t = list[i]!;
       const [x, y] = [X(t.x), Y(t.y)];
       const w = t.text.length * fs * 0.55;
@@ -486,30 +588,60 @@ export function GeometryApp({
     return null;
   };
 
+  const lineEnds = (s: Extract<Shape, { t: "line" }>) => {
+    // Far enough past the edge of what's shown, wherever the line starts (pixels over the line's own length on the screen).
+    const far = (apart(s.p, view) + 2 * (size.w + size.h)) / apart(s.p, s.q);
+    const u = { x: (s.q.x - s.p.x) * far, y: (s.q.y - s.p.y) * far };
+    const from = s.bound === "line" ? { x: s.p.x - u.x, y: s.p.y - u.y } : s.p;
+    const to = s.bound === "segment" ? s.q : { x: s.p.x + u.x, y: s.p.y + u.y };
+    return { x1: X(from.x), y1: Y(from.y), x2: X(to.x), y2: Y(to.y) };
+  };
+  /** Where the names of points nobody has moved go, on the screen: worked out against everything drawn (nameSpot). */
+  const nameSpots = useMemo(() => {
+    const spots = new Map<string, Pt>();
+    const named = [...shapes].flatMap(([id, s]) => (s.t === "pt" && nameOf(id) !== undefined && !labelOff(id) ? [{ id, p: s.p }] : []));
+    if (!named.length || !k) return spots;
+    const on = (p: Pt): Pt => ({ x: X(p.x), y: Y(p.y) });
+    const lines: Pt[][] = [];
+    const boxes: (Box & { of: string })[] = [];
+    for (const [id, s] of shapes) {
+      if (s.t === "pt") boxes.push({ of: id, ...on(s.p), w: 7, h: 7 });
+      else if (s.t === "line") {
+        const e = lineEnds(s);
+        lines.push([{ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 }]);
+      } else if (s.t === "circle") lines.push(Array.from({ length: 49 }, (_, i) => on({ x: s.c.x + s.r * Math.cos((i * Math.PI) / 24), y: s.c.y + (s.ry ?? s.r) * Math.sin((i * Math.PI) / 24) })));
+      else if (s.t === "poly") lines.push([...s.pts, s.pts[0]!].map(on));
+      else if (s.t === "curve") lines.push(...s.pieces.map((piece) => piece.map(on)));
+      else {
+        const l = labelAt(id, s);
+        boxes.push({ of: id, x: l.x, y: l.y - fs * 0.75, w: s.text.length * fs * 0.55, h: fs * 0.7 });
+      }
+    }
+    for (const { id, p } of named) spots.set(id, nameSpot(on(p), nameOf(id)!.length * fs * 0.55, fs, size, lines, boxes.filter((b) => b.of !== id)));
+    return spots;
+  }, [shapes, page.objects, view.x, view.y, view.w, size.w, size.h, k, ky]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** The middle of a point's name, on the screen. */
+  const nameAt = (id: string, p: Pt): Pt => {
+    const placed = labelOff(id);
+    return placed ? { x: X(p.x + placed.x), y: Y(p.y + placed.y) } : (nameSpots.get(id) ?? { x: X(p.x) + fs * 0.45, y: Y(p.y) + fs * 1.05 });
+  };
+  /** Where a line's, circle's or shape's label starts, on its baseline: hanging where it was put, or its usual place. */
+  const labelStart = (id: string, s: Shape): Pt => {
+    const hang = byId.get(id)?.hang;
+    const from = hang && hangBase({ id: "", kind: "coords", of: id }, hang.t, shapes);
+    if (from) return { x: X(from.at.x) + hang.dx * cm, y: Y(from.at.y) - hang.dy * cm + fs * 1.6 };
+    const q = labelSpot(s, aspect);
+    return { x: X(q.x), y: Y(q.y) };
+  };
   /** An object's label under the pointer (a point's name, or a line's or shape's label), roughly by the box its text takes. */
   const labelAt2 = (at: Pt): string | null => {
-    const list = [...shapes];
-    for (const [id, s] of list) {
+    for (const [id, s] of shapes) {
       if (s.t === "value") continue;
       const text = s.t === "pt" ? nameOf(id) : byId.get(id)?.label;
       if (text === undefined) continue;
       const half = (text.length * fs * 0.55) / 2 + 2;
-      let cx: number;
-      let cy: number;
-      if (s.t === "pt") {
-        const placed = byId.get(id)?.label !== undefined ? byId.get(id)?.labelAt : undefined;
-        if (placed) [cx, cy] = [X(s.p.x + placed.x), Y(s.p.y + placed.y)];
-        else {
-          const n = nameSpot(s.p, list, aspect);
-          const ax = X(s.p.x) + n.dx * fs * 0.55;
-          const ay = Y(s.p.y) - n.dy * fs * 0.55;
-          cx = n.anchor === "start" ? ax + half : n.anchor === "end" ? ax - half : ax;
-          cy = n.baseline === "auto" ? ay - fs * 0.35 : n.baseline === "hanging" ? ay + fs * 0.35 : ay;
-        }
-      } else {
-        const q = labelSpot(s, aspect);
-        [cx, cy] = [X(q.x) + half, Y(q.y) - fs * 0.35];
-      }
+      const start = s.t === "pt" ? null : labelStart(id, s);
+      const { x: cx, y: cy } = start ? { x: start.x + half, y: start.y - fs * 0.35 } : nameAt(id, (s as Extract<Shape, { t: "pt" }>).p);
       if (Math.abs(X(at.x) - cx) <= half && Math.abs(Y(at.y) - cy) <= fs * 0.55) return id;
     }
     return null;
@@ -540,10 +672,34 @@ export function GeometryApp({
   /** A colour as Attributes names it (Blue …) or the context menu's Color ▸ gives it (a hex value). */
   const named = (c?: string) => (c ? (NAMED_COLOURS[c] ?? (c.startsWith("#") ? c : undefined)) : undefined);
   const ink = (id: string, base: string = palette.casInk) => (marked.has(id) ? PICK : (conds.get(id)?.line ?? named(attrsOf.get(id)?.colour) ?? base));
-  /** A shape's inside: its Fill Color condition or colour, or the usual faint tint. */
-  const fillOf = (id: string, plain: string) => (marked.has(id) ? "rgba(31,111,209,0.18)" : (conds.get(id)?.fill ?? attrsOf.get(id)?.fill ?? plain));
   const width = (id: string) => (marked.has(id) ? 2.5 : 1.3 * weightFactor(attrsOf.get(id)?.weight));
   const dash = (id: string) => dashPattern(attrsOf.get(id)?.style).join(" ") || undefined;
+
+  /** The insides of the filled shapes `which` picks, in full, later ones over earlier and all under every outline, name and line, as on the handheld (checked on a real CX II CAS). */
+  const insides = (which: (id: string) => boolean) =>
+    [...shapes].map(([id, s]) => {
+      const fill = which(id) ? (conds.get(id)?.fill ?? attrsOf.get(id)?.fill) : undefined;
+      return !fill ? null
+        : s.t === "poly" ? <polygon key={`in${id}`} points={s.pts.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")} fill={fill} />
+        : s.t === "circle" ? <ellipse key={`in${id}`} cx={X(s.c.x)} cy={Y(s.c.y)} rx={s.r * k} ry={(s.ry ?? s.r) * ky} fill={fill} />
+        : null;
+    });
+  // On a Graphs page they go under its axes and curves, in the places its canvases leave for them (graphs-app.tsx's data-figures).
+  const [layers, setLayers] = useState<{ plane: Element | null; graph: Element | null }>({ plane: null, graph: null });
+  useLayoutEffect(() => {
+    const at = (name: string) => (overlay ? (box.current?.parentElement?.querySelector(`[data-figures="${name}"]`) ?? null) : null);
+    const now = { plane: at("plane"), graph: at("graph") };
+    setLayers((was) => (was.plane === now.plane && was.graph === now.graph ? was : now));
+  });
+  /** One of those places, with what goes in it, drawn where it is on this page (a frame's graph starts at its corner). */
+  const onGraph = (layer: Element | null, inside: ReactNode) =>
+    layer &&
+    createPortal(
+      <svg className="absolute overflow-visible" width={size.w} height={size.h} style={overlay?.frame ? { left: -X(overlay.frame.xmin), top: -Y(overlay.frame.ymax) } : { left: 0, top: 0 }}>
+        {inside}
+      </svg>,
+      layer,
+    );
 
   /** Calculate's variables: the expression's names, but not the page's own sliders (their values are used as they are). */
   const calcNames = (expr: string) => freeNames(expr).filter((n) => !(page.sliders ?? []).some((sl) => sl.name === n));
@@ -584,26 +740,18 @@ export function GeometryApp({
         const on = hit ? resolve(objs).get(hit) : undefined;
         if (hit && on && on.t !== "pt" && on.t !== "value" && steps.tool !== "polygon") {
           // On a line or circle: a point on it, then that point.
-          const r = click(objs, "pointon", [], hit, snap(q), frame);
+          const r = click(objs, "pointon", [], hit, spots(snap(q)).graph, frame, spots(q).plane);
           if (r?.built) [objs, hit] = [r.objs, r.built];
         }
-        const r = click(objs, steps.tool, picked, hit, snap(q), frame);
+        const r = click(objs, steps.tool, picked, hit, spots(snap(q)).graph, frame, spots(q).plane);
         if (!r) return;
         objs = r.objs;
         picked = r.picked;
       });
-      return { ...p, objects: labelNewPoints(p.objects, objs) };
+      return { ...p, objects: letterNewPoints(p.objects, objs) };
     });
   };
 
-  const lineEnds = (s: Extract<Shape, { t: "line" }>) => {
-    // Far enough past the edge of what's shown, wherever the line starts (pixels over the line's own length on the screen).
-    const far = (apart(s.p, view) + 2 * (size.w + size.h)) / apart(s.p, s.q);
-    const u = { x: (s.q.x - s.p.x) * far, y: (s.q.y - s.p.y) * far };
-    const from = s.bound === "line" ? { x: s.p.x - u.x, y: s.p.y - u.y } : s.p;
-    const to = s.bound === "segment" ? s.q : { x: s.p.x + u.x, y: s.p.y + u.y };
-    return { x1: X(from.x), y1: Y(from.y), x2: X(to.x), y2: Y(to.y) };
-  };
 
   /** The assistant's highlights: each object's halo, and where its number goes (screen pixels). */
   const flags = highlights.flatMap((h) => {
@@ -648,7 +796,7 @@ export function GeometryApp({
 
   const arc = (s: Extract<Shape, { t: "value" }>) => {
     const a = s.arc!;
-    const [cx, cy] = [X(a.c.x), Y(a.c.y)];
+    const [cx, cy, arcR] = [X(a.c.x), Y(a.c.y), arcOf(s)];
     const u1 = { x: Math.cos(a.from), y: -Math.sin(a.from) };
     const u2 = { x: Math.cos(a.from + a.sweep), y: -Math.sin(a.from + a.sweep) };
     // A right angle has an arc too, as on the handheld (checked on a real CX II CAS). Screen y runs down, so an anticlockwise turn draws clockwise.
@@ -677,7 +825,7 @@ export function GeometryApp({
             onCtxMenu();
           }}
           role="img"
-          aria-label={`Geometry: ${page.objects.length} objects${shapes.size < all.size ? ` (${all.size - shapes.size} hidden)` : ""}${tool ? `; ${TOOL_NAMES[tool.name]} tool` : ""}`}
+          aria-label={`Geometry: ${here} objects${shapes.size < all.size - away ? ` (${all.size - away - shapes.size} hidden)` : ""}${tool ? `; ${TOOL_NAMES[tool.name]} tool` : ""}`}
           onPointerDown={(e) => {
             const raw = toWorld(e);
             const hit = hitAt(raw);
@@ -716,7 +864,7 @@ export function GeometryApp({
               }
               const id = mode.id;
               const target = hitAt(raw, id);
-              onChange((p) => ({ ...p, objects: redefinePoint(p.objects, id, target, at), mode: { kind: "redefine" } }));
+              onChange((p) => ({ ...p, objects: redefinePoint(p.objects, id, target, own(id, at)), mode: { kind: "redefine" } }));
               return;
             }
             if (mode?.kind === "calculate") {
@@ -735,22 +883,26 @@ export function GeometryApp({
               }
               onChange((p) => {
                 if (p.mode?.kind !== "calculate" || p.mode.expr === undefined) return p;
-                const calc: GeoObj = { id: nextId(p.objects, "calc"), kind: "calc", expr: p.mode.expr, vars: p.mode.vars ?? {}, at: { x: Number(raw.x.toFixed(4)), y: Number(raw.y.toFixed(4)) } };
+                const spot = spots(raw);
+                const to = spot.plane?.on ? spot.plane.at : spot.graph;
+                const calc: GeoObj = { id: nextId(p.objects, "calc"), kind: "calc", expr: p.mode.expr, vars: p.mode.vars ?? {}, at: { x: Number(to.x.toFixed(4)), y: Number(to.y.toFixed(4)) }, ...(spot.plane?.on ? { plane: true as const } : {}) };
                 return { ...p, objects: [...p.objects, calc], mode: { kind: "calculate" } };
               });
               return;
             }
             if (tool) {
               // Worked out from the latest page, so quick clicks each count (none sees a stale pick list).
+              const spot = spots(at);
               onChange((p) => {
                 if (!p.tool) return p;
-                const r = click(p.objects, p.tool.name, p.tool.picked, hit, at, analyticFrame(p));
+                const r = click(p.objects, p.tool.name, p.tool.picked, hit, spot.graph, analyticFrame(p), spot.plane);
                 if (!r) return p;
                 if (r.error) setTimeout(() => onError(`Error: ${r.error}`));
                 const name = p.tool.name;
                 if (r.ask) setTimeout(() => onAsk(name, r.ask!));
                 // New points are named on screen when the settings say to label them.
-                return { ...p, objects: p.gsettings?.labelPoints && !UNNAMED.has(name) ? labelNewPoints(p.objects, r.objs) : r.objs, tool: { name, picked: r.picked } };
+                const made = writtenOn(p.objects, r.objs, Boolean(spot.plane?.on));
+                return { ...p, objects: hangNew(p.objects, letterNewPoints(p.objects, made, p.gsettings?.labelPoints === true && !UNNAMED.has(name)), raw), tool: { name, picked: r.picked } };
               });
               return;
             }
@@ -764,8 +916,8 @@ export function GeometryApp({
               // A result or a measurement moves where it's dragged; one still beside what it measures starts from where it's drawn.
               const s = shapes.get(hit);
               const l = s?.t === "value" ? labelAt(hit, s) : undefined;
-              const from = o.at ?? (l ? { x: view.x + (l.x - size.w / 2) / k, y: view.y + (size.h / 2 - l.y) / ky } : raw);
-              drag.current = { value: hit, from: raw, at: from };
+              const from = o.at ?? ownWords(o, l ? { x: view.x + (l.x - size.w / 2) / k, y: view.y + (size.h / 2 - l.y) / ky } : raw);
+              drag.current = { value: hit, from: ownWords(o, raw), at: from };
             } else if (!hit) drag.current = { pan: { x: e.clientX, y: e.clientY }, from: view };
             if (drag.current) capture();
           }}
@@ -776,7 +928,7 @@ export function GeometryApp({
               // The point follows the pointer until it's dropped, and what's built on it with it.
               const id = mode.id;
               const at = snap(raw);
-              onChange((p) => ({ ...p, objects: redefinePoint(p.objects, id, null, at) }));
+              onChange((p) => ({ ...p, objects: redefinePoint(p.objects, id, null, own(id, at)) }));
               return;
             }
             if (mode?.kind === "calculate" && mode.expr !== undefined) setHover(raw);
@@ -803,12 +955,14 @@ export function GeometryApp({
               return;
             }
             if ("value" in d) {
-              const to = { x: Number((d.at.x + raw.x - d.from.x).toFixed(4)), y: Number((d.at.y + raw.y - d.from.y).toFixed(4)) };
+              const words = byId.get(d.value);
+              const here = words ? ownWords(words, raw) : raw;
+              const to = { x: Number((d.at.x + here.x - d.from.x).toFixed(4)), y: Number((d.at.y + here.y - d.from.y).toFixed(4)) };
               onChange((p) => ({ ...p, objects: p.objects.map((o) => (o.id === d.value && (o.kind === "calc" || o.kind === "measure") ? { ...o, at: to } : o)) }));
               return;
             }
-            const at = snap(raw);
-            onChange((p) => ({ ...p, objects: settled(p.objects, geoEnv).map((o) => {
+            const at = own(d.point, snap(raw));
+            onChange((p) => ({ ...p, objects: settled(p.objects, measures).map((o) => {
               if (o.id !== d.point || o.kind !== "point") return o;
               const to = keptIn(p, o, at);
               return { ...o, x: Number(to.x.toFixed(4)), y: Number(to.y.toFixed(4)) };
@@ -839,6 +993,8 @@ export function GeometryApp({
             }
           }}
         >
+          {overlay && onGraph(layers.plane, <g mask={[...(planes?.keys() ?? [])].map(under)[0]}>{insides((id) => planes?.has(id) === true)}</g>)}
+          {overlay && onGraph(layers.graph, insides((id) => !planes?.has(id)))}
           {page.grid && (
             <g stroke={palette.casRule} strokeWidth={0.5}>
               {xs.map((t) => (
@@ -848,6 +1004,12 @@ export function GeometryApp({
                 <line key={`y${t}`} x1={0} y1={Y(t)} x2={size.w} y2={Y(t)} />
               ))}
             </g>
+          )}
+          {!overlay && (
+            <>
+              <g mask={`url(#under${page.id})`}>{frame && insides((id) => under(id) !== undefined)}</g>
+              {insides((id) => !frame || under(id) === undefined)}
+            </>
           )}
           {page.axes && (
             <g stroke={palette.casInk} strokeWidth={1}>
@@ -861,7 +1023,12 @@ export function GeometryApp({
               ))}
             </g>
           )}
-          {frame && !overlay && <WindowFrame frame={frame} page={page} X={X} Y={Y} k={k} fs={fs} />}
+          {analyticFrame(page) && !overlay && <WindowFrame frame={analyticFrame(page)!} page={page} X={X} Y={Y} k={k} fs={fs} />}
+          {!frame && overlay?.under && (
+            <mask id={`under${page.id}`} maskUnits="userSpaceOnUse" x={0} y={0} width={size.w} height={size.h}>
+              <rect width={size.w} height={size.h} fill="#808080" />
+            </mask>
+          )}
           {frame && (
             <mask id={`under${page.id}`} maskUnits="userSpaceOnUse" x={0} y={0} width={size.w} height={size.h}>
               <rect width={size.w} height={size.h} fill="#fff" />
@@ -898,6 +1065,8 @@ export function GeometryApp({
               ))}
             </g>
           )}
+          {/* The plane outside the analytic window's frame has the pointer; the graph in it keeps its own. */}
+          {overlay?.frame && <path d={`M0 0H${size.w}V${size.h}H0ZM${X(overlay.frame.xmin)} ${Y(overlay.frame.ymax)}H${X(overlay.frame.xmax)}V${Y(overlay.frame.ymin)}H${X(overlay.frame.xmin)}Z`} fillRule="evenodd" fill="transparent" />}
           {/* The assistant's highlights, under everything, so what they mark stays readable on top. */}
           {flags.map((f) => (
             <g key={`flag${f.h.n}`} aria-hidden>
@@ -934,16 +1103,15 @@ export function GeometryApp({
                 key={id}
                 mask={under(id)}
                 points={s.pts.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")}
-                // Unfilled until the student gives it a fill, as on the handheld; transparent, not none, so a click inside still picks it.
-                fill={fillOf(id, "transparent")}
-                fillOpacity={(conds.get(id)?.fill || attrsOf.get(id)?.fill) && !marked.has(id) ? 0.55 : undefined}
+                // Transparent, not none, so a click inside still picks it (what it's filled with is under every outline, above).
+                fill={marked.has(id) ? "rgba(31,111,209,0.18)" : "transparent"}
                 stroke={ink(id)}
                 strokeWidth={width(id)}
                 strokeDasharray={dash(id)}
                 strokeLinejoin="round"
               />
             ) : s.t === "circle" ? (
-              <ellipse key={id} mask={under(id)} cx={X(s.c.x)} cy={Y(s.c.y)} rx={s.r * k} ry={(s.ry ?? s.r) * ky} fill={conds.get(id)?.fill ?? attrsOf.get(id)?.fill ?? "none"} fillOpacity={0.55} stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} />
+              <ellipse key={id} mask={under(id)} cx={X(s.c.x)} cy={Y(s.c.y)} rx={s.r * k} ry={(s.ry ?? s.r) * ky} fill="none" stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} />
             ) : s.t === "curve" ? (
               <g key={id} mask={under(id)} fill="none" stroke={ink(id)} strokeWidth={width(id)} strokeDasharray={dash(id)} strokeLinejoin="round">
                 {s.pieces.map((piece, i) => (
@@ -971,27 +1139,27 @@ export function GeometryApp({
             const l = labelAt(id, s);
             const colour = ink(id); // Black, as the handheld writes its measurements.
             return (
-              <g key={id} mask={under(id)}>
-                {s.arc && <path d={arc(s)} fill="none" stroke={colour} strokeWidth={1.2} />}
+              <g key={id}>
+                {/* The words aren't greyed by the analytic window, only what they measure (checked on a real CX II CAS). */}
+                {s.arc && <path mask={under(id)} d={arc(s)} fill="none" stroke={colour} strokeWidth={1.2} />}
                 {/* A stored measurement is bold, as on the handheld. */}
-                <text x={l.x} y={l.y - fs * 0.4} fontSize={fs} fontWeight={stored.has(id) ? 700 : undefined} textAnchor="middle" fill={colour} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
+                <text x={l.left ?? l.x} y={l.y - fs * 0.4} fontSize={fs} fontWeight={stored.has(id) ? 700 : undefined} textAnchor={l.left === undefined ? "middle" : undefined} fill={colour} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                   {s.text}
                 </text>
               </g>
             );
           })}
-          {[...shapes].map(([id, s], _, all) => {
+          {[...shapes].map(([id, s]) => {
             if (s.t !== "pt") return null;
             const free = page.objects.some((o) => o.id === id && o.kind === "point");
-            const name = nameSpot(s.p, all, aspect);
-            const placed = byId.get(id)?.label !== undefined ? byId.get(id)?.labelAt : undefined;
+            const name = nameAt(id, s.p);
             return (
-              <g key={id} mask={under(id)}>
-                <circle cx={X(s.p.x)} cy={Y(s.p.y)} r={marked.has(id) ? 5 : 3.5 * weightFactor(attrsOf.get(id)?.weight)} fill={marked.has(id) || free ? ink(id) : "#fff"} stroke={ink(id)} strokeWidth={1.3} />
+              <g key={id}>
+                <circle mask={under(id)} cx={X(s.p.x)} cy={Y(s.p.y)} r={marked.has(id) ? 5 : 3.5 * weightFactor(attrsOf.get(id)?.weight)} fill={marked.has(id) || free ? ink(id) : "#fff"} stroke={ink(id)} strokeWidth={1.3} />
                 {nameOf(id) !== undefined && !(mode?.kind === "label" && mode.id === id) && (
-                  // A label a file placed is drawn about its middle, beside the point as the handheld drew it.
+                  // Drawn about its middle, beside the point as the handheld drew it; not greyed by the analytic window, as no words are.
                   <text
-                    {...(placed ? { x: X(s.p.x + placed.x), y: Y(s.p.y + placed.y), textAnchor: "middle", dominantBaseline: "central" } : { x: X(s.p.x) + name.dx * fs * 0.55, y: Y(s.p.y) - name.dy * fs * 0.55, textAnchor: name.anchor, dominantBaseline: name.baseline })}
+                    x={name.x} y={name.y} textAnchor="middle" dominantBaseline="central"
                     fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                     {nameOf(id)!.replace(/'/g, "′")}
                   </text>
@@ -1003,9 +1171,9 @@ export function GeometryApp({
           {[...shapes].map(([id, s]) => {
             const label = byId.get(id)?.label;
             if (s.t === "pt" || s.t === "value" || label === undefined || (mode?.kind === "label" && mode.id === id)) return null;
-            const at = labelSpot(s, aspect);
+            const at = labelStart(id, s);
             return (
-              <text key={`label${id}`} mask={under(id)} x={X(at.x)} y={Y(at.y)} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
+              <text key={`label${id}`} x={at.x} y={at.y} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                 {label}
               </text>
             );
@@ -1013,7 +1181,7 @@ export function GeometryApp({
           {/* Label: what's being typed, in place, with its caret. */}
           {mode?.kind === "label" && shapes.get(mode.id) && (() => {
             const sh = shapes.get(mode.id)!;
-            const at = sh.t === "pt" ? { x: X(sh.p.x) + fs * 0.35, y: Y(sh.p.y) - fs * 0.35 } : (() => { const q = labelSpot(sh, aspect); return { x: X(q.x), y: Y(q.y) }; })();
+            const at = sh.t === "pt" ? { x: X(sh.p.x) + fs * 0.2, y: Y(sh.p.y) + fs * 1.4 } : labelStart(mode.id, sh);
             const w = Math.max(fs * 1.4, mode.text.length * fs * 0.55 + fs * 0.6);
             return (
               <g aria-label={`Label: ${mode.text}`}>
@@ -1048,8 +1216,8 @@ export function GeometryApp({
               })()}
             </text>
           )}
-          {(page.texts ?? []).map((t, i) => (
-            <text key={`text${i}`} x={X(t.x)} y={Y(t.y)} fontSize={fs} fill={mode?.kind === "calculate" && mode.text === i ? PICK : palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
+          {(page.texts ?? []).map((t, i) => textLooks[i]?.hide ? null : (
+            <text key={`text${i}`} x={X(t.x)} y={Y(t.y)} fontSize={fs} fill={mode?.kind === "calculate" && mode.text === i ? PICK : (textLooks[i]?.line ?? palette.casInk)} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
               {t.text}
             </text>
           ))}
@@ -1159,7 +1327,7 @@ function WindowFrame({ frame: f, page, X, Y, k, fs }: { frame: AnalyticFrame; pa
           </text>
           {up && !page.hideEndValues && w.xscl < w.xmax && (
             <text x={X(w.xscl / f.unit.x)} y={Y(0) + size * 1.2} textAnchor="middle">
-              {shown(w.xscl)}
+              {windowTick(w.xscl, w.xmin).replace(/-/g, "−")}
             </text>
           )}
           {!page.hideEndValues && (
@@ -1186,7 +1354,7 @@ function WindowFrame({ frame: f, page, X, Y, k, fs }: { frame: AnalyticFrame; pa
           </text>
           {across && !page.hideEndValues && w.yscl < w.ymax && (
             <text x={X(0) - a * 1.4} y={Y(w.yscl / f.unit.y) + size * 0.35} textAnchor="end">
-              {shown(w.yscl)}
+              {windowTick(w.yscl, w.ymin).replace(/-/g, "−")}
             </text>
           )}
           {!page.hideEndValues && (
@@ -1237,44 +1405,3 @@ function shapePoints(s: Shape): Pt[] {
   }
 }
 
-/** Where an object's label goes: under a line's middle, at a circle's top right, by a shape's first corner. */
-/**
- * Which side of its point a point's name goes: away from the middle of the
- * figure's points, so a vertex's name sits outside its shape and off its angle
- * marks; up and to the right for a lone point. dx and dy are a unit direction
- * (y up), with the text anchored on the side facing the point. aspect: how tall
- * a unit up is on the screen for one across, here and in labelSpot.
- */
-function nameSpot(p: Pt, all: [string, Shape][], aspect: number): { dx: number; dy: number; anchor: "start" | "middle" | "end"; baseline: "auto" | "central" | "hanging" } {
-  const pts = all.flatMap(([, s]) => (s.t === "pt" ? [s.p] : []));
-  let [dx, dy] = [Math.SQRT1_2, Math.SQRT1_2];
-  if (pts.length > 1) {
-    const vx = p.x - pts.reduce((a, q) => a + q.x, 0) / pts.length;
-    const vy = (p.y - pts.reduce((a, q) => a + q.y, 0) / pts.length) * aspect;
-    const len = Math.hypot(vx, vy);
-    if (len > 1e-9) [dx, dy] = [vx / len, vy / len];
-  }
-  return { dx, dy, anchor: dx > 0.35 ? "start" : dx < -0.35 ? "end" : "middle", baseline: dy > 0.35 ? "auto" : dy < -0.35 ? "hanging" : "central" };
-}
-
-function labelSpot(s: Shape, aspect: number): Pt {
-  switch (s.t) {
-    case "pt":
-      return s.p;
-    case "line": {
-      const d = Math.hypot(s.q.x - s.p.x, (s.q.y - s.p.y) * aspect) || 1;
-      // Under the line (a measurement goes over it), as the handheld puts s1.
-      const n = { x: ((s.q.y - s.p.y) * aspect) / d, y: -(s.q.x - s.p.x) / d };
-      const down = n.y > 0 || (Math.abs(n.y) < 1e-9 && n.x > 0) ? -1 : 1;
-      return { x: (s.p.x + s.q.x) / 2 + n.x * down * 0.5, y: (s.p.y + s.q.y) / 2 + (n.y * down * 0.9) / aspect };
-    }
-    case "circle":
-      return { x: s.c.x + s.r * 0.75, y: s.c.y + (s.ry ?? s.r) * 0.75 };
-    case "poly":
-      return { x: s.pts[0]!.x + 0.3, y: s.pts[0]!.y + 0.4 / aspect };
-    case "curve":
-      return s.pieces[0]?.[0] ?? { x: 0, y: 0 };
-    case "value":
-      return s.at;
-  }
-}

@@ -2,7 +2,7 @@
 // Tests for the Graphs model's pure helpers.
 import { describe, expect, it } from "vitest";
 import { chars } from "../math/tree";
-import { autoScale, belowOthers, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, labelRow, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, tickNumber, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
+import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, labelRow, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, tickNumber, windowTick, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed, belowOthers } from "./model";
 
 describe("placePointLabels", () => {
   type Box = { left: number; top: number; w: number };
@@ -260,10 +260,29 @@ describe("endNumber (checked on a real CX II CAS)", () => {
     const tick = (xscl: number, digits?: string, fixed = true) => tickNumber({ window: { ...STANDARD, xscl, fixed: { x: fixed } }, gsettings: { digits } }, "x");
     expect([tick(2.34567), tick(1234.567), tick(12345.67), tick(123456.7), tick(1), tick(2.34567, "Fix 1"), tick(1e7, undefined, false)]).toEqual(["2.346", "1235.", "1.235E4", "1.23E+5", "1", "2.3", "1E+7"]);
   });
+  it("rounds an analytic window's first tick as measured from its low end", () => {
+    expect([windowTick(2.345, -20.996), windowTick(2.345, -10.365), windowTick(2.355, -10.385), windowTick(1.115, -7.375), windowTick(1.255, -7.625), windowTick(1.23456e-5, -1e9)]).toEqual(["2.34", "2.35", "2.36", "1.12", "1.25", "1.23E-5"]);
+  });
   it("writes an axis end to two decimal places", () => {
     expect([endNumber(40 / 3), endNumber(4.1887902047864), endNumber(-13.0012137898067), endNumber(107.0197745302515), endNumber(42.6), endNumber(-64), endNumber(-2 * Math.PI * 2)]).toEqual([
       "13.33", "4.19", "-13", "107.02", "42.6", "-64", "-12.57",
     ]);
+  });
+  it("writes one below 0.1 to two figures, and a very large or small one as a power of ten", () => {
+    expect([-20.484, 0.123456, -0.04567, 0.00712, 0.0007123, 0.00004123, -0.00002, 54321.6, -200000, 543216, 0, -0.0001].map(endNumber)).toEqual([
+      "-20.48", "0.12", "-0.046", "0.0071", "0.00071", "4.12E-5", "-2E-5", "54321.6", "-2E+5", "5.43E+5", "0", "-0.0001",
+    ]);
+  });
+});
+
+describe("tickNumber (checked on a real CX II CAS)", () => {
+  it("writes the first tick's number in the page's Display Digits", () => {
+    const at = (digits?: string) => (v: number) => tickNumber({ window: { ...STANDARD, yscl: v, fixed: { x: true, y: true } }, gsettings: { digits } }, "y");
+    expect([1, 2.345, 123.456, 0.03125, 0.00123, 0.00012345, 0.0000123456, 0.00001, 1234.567, 12345.67, 20000, 120000].map(at())).toEqual([
+      "1", "2.345", "123.5", "0.0313", "0.0012", "0.0001", "1.2E-5", "1.E-5", "1235.", "1.235E4", "20000", "1.2E+5",
+    ]);
+    expect([1.2345678, 12345.67].map(at("Float 6"))).toEqual(["1.23457", "12345.7"]);
+    expect([2.5, 0.25, 12300].map(at("Fix 3"))).toEqual(["2.500", "0.250", "12300"]);
   });
 });
 

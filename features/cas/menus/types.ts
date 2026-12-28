@@ -74,6 +74,10 @@ export type MenuAction =
       fields: WizardField[];
       /** The buttons, the first being Enter's; OK and Cancel when unset. */
       buttons?: string[];
+      /** A button at the left, before OK, and the dialog it opens over this one (Conditional Attributes' Colors...). */
+      aside?: { label: string; open: Extract<MenuAction, { kind: "wizard" }> };
+      /** A chart of numbered colours, only to look at: its OK goes back to the dialog that opened it. */
+      chart?: string[];
       /**
        * Set by a pack's dialog (extend.ts): the shell answers here instead of
        * building, with the button pressed and the values, or null when it's

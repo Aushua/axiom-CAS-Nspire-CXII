@@ -15,13 +15,13 @@
  * Objects built in ways Axiom has no match for are counted in `lost`, so
  * the student is told; labels, tick numbers and other decoration are not.
  */
-import { coordsFrom, meet, placeOn, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
+import { coordsFrom, hangAt, hangBase, meet, placeOn, planeFigures, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { numberColour, solutionColour } from "../graphs/colours";
 import { autoScale, windowInput, type GraphWindow, type Mark } from "../graphs/model";
-import { DE_DEFAULTS, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
+import { DE_DEFAULTS, PLANE_VIEW, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type GraphsPage, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
-import { textWidth } from "./geographer-write";
-import { HELPER_COLOUR, pointOnParam } from "./geometry-write";
+import { planeOrigin, TEXT_H, textWidth } from "./geographer-write";
+import { angleOf, HELPER_COLOUR, pointOnParam } from "./geometry-write";
 import { read3d, type Read3d, unshaded } from "./graph3d";
 import { readMarks } from "./marks";
 
@@ -41,10 +41,11 @@ export type GeoGrapherPage = Read3d & {
   /** In graph coordinates on a Graphs page, cm on a Geometry page. */
   objects: GeoObj[];
   /** The graphed functions of x, in order, as typed (f1 …), with their Attributes when they differ from Axiom's own. */
-  functions: { n?: number; text: string; hidden?: boolean; attrs?: GraphFunction["attrs"] }[];
+  /** cond: Set Conditions' expressions, as typed. */
+  functions: { n?: number; text: string; hidden?: boolean; attrs?: GraphFunction["attrs"]; cond?: GeoCond }[];
   /** Graphs: relations (rel1: y>x−3), parametric and polar curves, and scatter plots of two lists. */
-  relations: { n: number; text: string; op: RelationOp; hidden?: boolean; colour?: string }[];
-  parametrics: { n: number; x: string; y: string; tmin: number; tmax: number; tstep: number; polar?: boolean; hidden?: boolean; colour?: string }[];
+  relations: { n: number; text: string; op: RelationOp; hidden?: boolean; colour?: string; cond?: GeoCond }[];
+  parametrics: { n: number; x: string; y: string; tmin: number; tmax: number; tstep: number; polar?: boolean; hidden?: boolean; colour?: string; cond?: GeoCond }[];
   scatters: { n: number; x: string; y: string; hidden?: boolean }[];
   /** Sequences (u1 …): the term, the initial terms as typed and their values, and the n range and step. */
   sequences: Omit<GraphSequence, "row" | "depth">[];
@@ -52,6 +53,8 @@ export type GeoGrapherPage = Read3d & {
   customPlots: CustomPlot[];
   /** The labels hidden or deleted on their own, their graphs shown, as the page keeps them (label:f1, label:u1, label:p1). */
   hiddenLabels: string[];
+  /** The labels' own Set Conditions, by the same names. */
+  labelConds: Record<string, GeoCond>;
   /** How many graphs each function giving a list has, by its number. */
   families: Record<number, number>;
   /** What Analyze Graph found and left marked. */
@@ -63,10 +66,13 @@ export type GeoGrapherPage = Read3d & {
   gridLines: boolean;
   /** View ▸ Hide Axes End Values (the axes system's aalh 1). */
   hideEndValues?: boolean;
-  /** Free texts on the page, where they sit. */
-  texts: { x: number; y: number; text: string }[];
+  /** Free texts on the page, where they sit; plane: on a Graphs page's plane, in cm. */
+  texts: { x: number; y: number; text: string; plane?: true; cond?: GeoCond }[];
   /** Geometry: what's in view (cm). */
   view: { x: number; y: number; w: number };
+  /** Graphs: its plane, with the analytic window's frame, when it's in its Plane Geometry view or has something on it; hideAnalytic: that view, with the window hidden or showing. */
+  plane?: GraphsPage["plane"];
+  hideAnalytic?: boolean;
   /** Objects that couldn't be brought across. */
   lost: number;
   /** Parts of the page's differential equations that came across but aren't shown (readSystem). */
@@ -113,6 +119,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   // The axes system's fsmo is 1 on a plane Geometry page (its axes, when shown, are the
   // analytic window) and 0 on Graphs; a file without it is Graphs if it graphs anything.
   const app = f.fsmo !== undefined ? (f.fsmo === "1" && !graphs.length ? "geometry" : "graphs") : graphs.length || axisShown ? "graphs" : "geometry";
+  const byId = new Map<string, RawObj>();
+  for (const o of raw) if (o.fields.id) byId.set(o.fields.id, o);
   // What's in a Geometry page's analytic window stands on points of its axes, and is in the window's
   // units, its lengths and directions too, as on a Graphs page (checked on a real CX II CAS). One of 1 cm units is Axiom's own (geometry-write.ts), read as cm.
   const inWindow = new Set<string>();
@@ -121,8 +129,30 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     for (const o of raw)
       if (o.fields.id && o.type !== "label" && o.type !== "text" && (o.fields["pton_axes.x"] !== undefined || (o.fields.par ?? "").split(/\s+/).some((x) => inWindow.has(x) && typeOf.get(x) !== "number"))) inWindow.add(o.fields.id);
   }
+  // A Graphs page has a plane as well as its graph, and what stands on free points of the page rather than points
+  // of the axes is on that, in cm, wherever the graph is moved to (checked on a real CX II CAS).
+  const onPlane = new Set<string>();
+  if (app === "graphs") {
+    for (const o of raw)
+      if (o.fields.id && o.type !== "label" && o.type !== "text" && (o.fields.point_ !== undefined || (o.fields.par ?? "").split(/\s+/).some((x) => onPlane.has(x) && byId.get(x)?.type !== "number"))) onPlane.add(o.fields.id);
+  }
+  /** The axes themselves, which a text on the graph hangs on. */
+  const axesId = axesSys?.fields.id;
+  const onAxes = (o: RawObj) => axesId !== undefined && (o.fields.par ?? "").split(/\s+/).includes(axesId);
+  /** A text's place is on the plane when it's free of the axes, unless it's a value of the graph's. */
+  const inPlane = (o: RawObj): boolean => {
+    if (app !== "graphs") return false;
+    if (o.type === "label") return onPlane.has((o.fields.par ?? "").trim().split(/\s+/)[0] ?? "");
+    if (o.type !== "text") return onPlane.has(o.fields.id ?? "");
+    const of = byId.get((o.fields.par ?? "").trim().split(/\s+/)[0] ?? "");
+    return of && of.fields.id !== axesId ? !onAxes(o) && (onPlane.has(of.fields.id!) || of.fields.calc !== undefined) : !onAxes(o);
+  };
   // A Graphs page's construction is in graph coordinates; a Geometry page's in cm about the origin.
   const at = (o: RawObj): Pt | null => {
+    if (inPlane(o)) {
+      const [x, y] = [num(o.fields.x), num(o.fields.y)];
+      return Number.isFinite(x) && Number.isFinite(y) ? { x: x - planeOrigin.x, y: y - planeOrigin.y } : null;
+    }
     const graph = app === "graphs" || inWindow.has(o.fields.id ?? "");
     // A point of the axes says where it is on them, in full.
     const on = graph ? { x: num(o.fields["pton_axes.x"]), y: num(o.fields["pton_axes.y"]) } : null;
@@ -133,8 +163,6 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     return graph ? { x: (x - x0) * kx, y: (y - y0) * ky } : { x: x - x0, y: y - y0 };
   };
 
-  const byId = new Map<string, RawObj>();
-  for (const o of raw) if (o.fields.id) byId.set(o.fields.id, o);
   /** The card's own settings (mode, vpx, vpy, scle, rscl), passed as a "fig" object after the others. */
   const fig = raw.find((o) => o.type === "fig")?.fields ?? {};
   // A name shown beside an object is a label object of its own (lbl_p for a point); a
@@ -152,7 +180,14 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     if (o.type === "text" && par0 && !textOf.has(par0)) textOf.set(par0, o);
   }
   /** A step on the page (cm) in the construction's units. A radius, a direction or a width in the file is in those units already: a circle on a graph measures its r in them, and is drawn an ellipse where they differ across and up (checked on a real CX II CAS). */
-  const vec = (dx: number, dy: number): Pt => (app === "graphs" ? { x: dx * kx, y: dy * ky } : { x: dx, y: dy });
+  const vec = (dx: number, dy: number, o: RawObj): Pt => (app === "graphs" && !inPlane(o) ? { x: dx * across.x, y: dy * across.y } : { x: dx, y: dy });
+  /** On a page whose analytic window is hidden the graph's words aren't drawn: their boxes are as wide as Graphing draws them, over all of the page. */
+  const rscl = num(fig.rscl) > 0 ? num(fig.rscl) : 1;
+  const [vpx, vpy] = [num(fig.vpx), num(fig.vpy)];
+  const hiddenWindow = f.fsmo === "1" && fig.mode === "2";
+  const across = hiddenWindow ? { x: ((umax - umin) * rscl) / 32, y: ((vmax - vmin) * rscl * 3) / 64 } : { x: kx, y: ky };
+  /** A text's width (cm): on a page zoomed in it's that much smaller, as its height h says (Axiom's own once weren't). */
+  const widthOf = (words: string, h: number) => textWidth(words) / (Math.abs(h * rscl - TEXT_H) < 0.01 ? rscl : 1);
   /**
    * Where a value's text box sits, as a measurement's `at` (its middle, near its foot).
    * The handheld anchors the box by its top-left corner and measures its width again
@@ -162,9 +197,10 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const boxAt = (t: RawObj): Pt | null => {
     const tl = at(t);
     const words = (t.fields.chrs ?? "").replace(/^(?:\S+\s+){6}/, "").trim();
-    const [w, h] = [words ? textWidth(words) : num(t.fields.w), num(t.fields.h)];
+    const h = num(t.fields.h);
+    const w = words ? widthOf(words, h) : num(t.fields.w);
     if (!tl || !Number.isFinite(w) || !Number.isFinite(h)) return null;
-    const d = vec(w / 2, -h);
+    const d = vec(w / 2, -h, t);
     return { x: tl.x + d.x, y: tl.y + d.y };
   };
 
@@ -176,7 +212,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   /** Numbers (typed values, measurements) by TI id, for a circle's radius. */
   const numbers = new Map<string, number>();
   const coordsDone = new Set<string>();
-  /** The text showing an object's coordinates or equation, by the Axiom id of those. */
+  /** The text showing a measurement or an object's coordinates or equation, by the Axiom id of those. */
   const wordsOf = new Map<string, RawObj>();
   let lost = 0;
   const lose = (o: RawObj) => {
@@ -184,7 +220,9 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     onLost?.(o);
   };
   let shapes: Map<string, Shape> | null = null;
-  const shape = (id: string) => (shapes ??= resolve(objects)).get(id);
+  /** What the page's angles are in, which a turn by a number read off it is by. */
+  const angles = app === "graphs" ? { angle: angleOf(degree), geoAngle: angleOf(geo) } : { angle: angleOf(geo), graphAngle: angleOf(degree) };
+  const shape = (id: string) => (shapes ??= resolve(objects, angles)).get(id);
   const add = (o: GeoObj, ti: string, src: RawObj) => {
     const attrs = geoAttrs(src);
     const label = labels.get(ti);
@@ -197,6 +235,10 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
       else delete obj.attrs;
       if (obj.hidden && !label && !cond) helpers.add(obj.id);
     }
+    // Words on the plane, unlike those measured from the Graphing view, don't hang on the axes.
+    const words = obj.kind === "measure" || obj.kind === "calc" || obj.kind === "coords" ? textOf.get(ti) : undefined;
+    if (words && obj.kind === "measure" && !obj.at) wordsOf.set(obj.id, words);
+    if (words ? inPlane(words) && !onAxes(words) : obj.kind === "point" && onPlane.has(ti)) obj.plane = true;
     objects.push(obj);
     if (obj.kind === "point" && inWindow.has(ti)) windowPoints.add(obj.id);
     ids.set(ti, obj.id);
@@ -210,7 +252,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const helperAt = (q: Pt, ti: string) => {
     const h = nextId(objects, "point");
     if (inWindow.has(ti)) windowPoints.add(h);
-    objects.push({ id: h, kind: "point", x: q.x, y: q.y, hidden: true });
+    objects.push({ id: h, kind: "point", x: q.x, y: q.y, hidden: true, ...(onPlane.has(ti) ? { plane: true as const } : {}) });
     shapes = null;
     return h;
   };
@@ -239,8 +281,6 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   /** Transformed images by TI id (for the vertices TI makes on them), and the vertices of shapes TI builds whole. */
   const images = new Map<string, Extract<GeoObj, { kind: "transform" }>>();
   const vertices = new Map<string, (string | undefined)[]>();
-  /** Where TI shows each value (by TI id), for values Axiom would otherwise write on top of each other. */
-  const valueAt = new Map<string, Pt>();
   // The file's own point names are kept, so an unnamed point made before A doesn't take A.
   const NAME = /^[A-Z]\d*$/;
   const reserved = new Set(raw.filter((o) => o.type === "point").map((o) => (o.fields.lbl ?? "").trim()).filter((l) => NAME.test(l)));
@@ -259,6 +299,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const sequences: GeoGrapherPage["sequences"] = [];
   const customPlots: CustomPlot[] = [];
   const hiddenLabels: string[] = [];
+  const labelConds: Record<string, GeoCond> = {};
   const families: Record<number, number> = {};
   /**
    * A shown graph whose label isn't: one hidden is kept with asho 0, one deleted isn't in the file (both checked on
@@ -268,7 +309,15 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const checkLabel = (o: RawObj, name: string | undefined, its?: string) => {
     const id = o.fields.id ?? "";
     if (its && o.fields[its] === undefined && !raw.some((l) => l.type === "label" && l.fields.par?.trim() === id)) return;
-    if (name && shown(o) && !labels.has(id)) hiddenLabels.push(`label:${name}`);
+    const cond = conditions(raw.find((l) => l.type === "label" && l.fields.par?.trim() === id));
+    if (name && cond) labelConds[`label:${name}`] = cond;
+    // One its own Show When hides is written as hidden (checked on a real CX II CAS).
+    if (name && shown(o) && !labels.has(id) && !cond?.show) hiddenLabels.push(`label:${name}`);
+  };
+  /** A graph's Set Conditions, and whether it's hidden: not by Show When, which writes it as hidden while it's false (checked on a real CX II CAS). */
+  const conditioned = (o: RawObj) => {
+    const cond = conditions(o);
+    return { ...(shown(o) || cond?.show ? {} : { hidden: true as const }), ...(cond ? { cond } : {}) };
   };
   const { marks, taken } = readMarks(raw, at);
   const texts: GeoGrapherPage["texts"] = [];
@@ -356,7 +405,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
               const d = Math.abs((driver?.kind === "pointon" ? (pointOnParam(objects, { ...driver, t: u }, shapes!) ?? NaN) : NaN) - t);
               return driver?.kind === "pointon" && shape(driver.on)?.t === "circle" ? Math.min(d, 2 * Math.PI - d) : d;
             };
-            add({ id: name, kind: "pointon", on, ...(placeOn(objects, on, pos, {}, Number.isFinite(off(0)) ? off : undefined) ?? { t: 0 }) }, ti, o);
+            add({ id: name, kind: "pointon", on, ...(placeOn(objects, on, pos, angles, Number.isFinite(off(0)) ? off : undefined) ?? { t: 0 }) }, ti, o);
             break;
           }
         }
@@ -474,7 +523,6 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const text = textOf.get(ti);
         const box = text ? boxAt(text) : null;
         const where = box && text?.fields.atta === "0" ? { at: box } : {};
-        if (box) valueAt.set(ti, box);
         const what = MEASURES[ctor];
         // Length of one segment, or between two points (length_pp).
         if (what && all && p.length === (ctor === "length_pp" ? 2 : 1)) add({ id: id("measure"), kind: "measure", what, of: p, ...store, ...where }, ti, o);
@@ -526,7 +574,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         // The handheld keeps empty places after a family's graphs, for a longer list.
         if (m) families[Number(m[1])] = members.filter((g) => g.fields.expr?.trim()).length;
         const attrs = m && member ? graphAttrs(member, Number(m[1])) : undefined;
-        if (text) functions.push({ ...(m ? { n: Number(m[1]) } : {}), text, ...(member && !shown(member) ? { hidden: true } : {}), ...(attrs ? { attrs } : {}) });
+        const cond = conditions(member);
+        if (text) functions.push({ ...(m ? { n: Number(m[1]) } : {}), text, ...(member && !shown(member) && !cond?.show ? { hidden: true } : {}), ...(attrs ? { attrs } : {}), ...(cond ? { cond } : {}) });
         else lose(o);
         if (text && member) checkLabel(member, m?.[0], "alas");
         break;
@@ -539,7 +588,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const text = minus((e?.fields.expr ?? o.fields.expr ?? "").trim());
         const m = /^f(\d+)$/.exec((e?.fields.lbl ?? "").trim());
         const attrs = m ? graphAttrs(o, Number(m[1])) : undefined;
-        if (text) functions.push({ ...(m ? { n: Number(m[1]) } : {}), text, ...(shown(o) ? {} : { hidden: true }), ...(attrs ? { attrs } : {}) });
+        const cond = conditions(o);
+        if (text) functions.push({ ...(m ? { n: Number(m[1]) } : {}), text, ...(shown(o) || cond?.show ? {} : { hidden: true }), ...(attrs ? { attrs } : {}), ...(cond ? { cond } : {}) });
         if (text) checkLabel(o, m?.[0]);
         break;
       }
@@ -549,7 +599,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const op = text.match(/[≤≥≠<>=]/)?.[0] as RelationOp | undefined;
         const m = /^rel(\d+)$/.exec((o.fields.rllb ?? "").trim());
         const colour = curveHex(o.fields.alco);
-        if (text && op) relations.push({ n: m ? Number(m[1]) : relations.length + 1, text, op, ...(shown(o) ? {} : { hidden: true }), ...(colour ? { colour } : {}) });
+        if (text && op) relations.push({ n: m ? Number(m[1]) : relations.length + 1, text, op, ...conditioned(o), ...(colour ? { colour } : {}) });
         else lose(o);
         if (text && op) checkLabel(o, m?.[0], "alas");
         break;
@@ -565,14 +615,14 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const m = /^[xr](\d+)$/.exec(((polar ? o.fields.pre : o.fields.preu) ?? "").trim());
         const colour = curveHex(o.fields.alco);
         if (x && (polar || y) && [tmin, tmax, tstep].every(Number.isFinite) && tstep > 0)
-          parametrics.push({ n: m ? Number(m[1]) : parametrics.length + 1, x, y, tmin, tmax, tstep, ...(polar ? { polar } : {}), ...(shown(o) ? {} : { hidden: true }), ...(colour ? { colour } : {}) });
+          parametrics.push({ n: m ? Number(m[1]) : parametrics.length + 1, x, y, tmin, tmax, tstep, ...(polar ? { polar } : {}), ...conditioned(o), ...(colour ? { colour } : {}) });
         else lose(o);
         if (x && (polar || y)) checkLabel(o, m?.[0], "adsp");
         break;
       }
       case "graphseq": {
         const s = readSequence(o, byId.get(par[1] ?? ""), sequences.length + 1);
-        if (s) sequences.push({ ...s, ...(shown(o) ? {} : { hidden: true }) });
+        if (s) sequences.push({ ...s, ...conditioned(o) });
         else lose(o);
         if (s) checkLabel(o, `u${s.n}`);
         break;
@@ -582,7 +632,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         // read: the handheld itself starts at 1 to 99 again when it opens the file.
         const [n, x, y] = ["pnam", "pre1", "pre2"].map((k) => Number(/^[pu](\d+)$/.exec((o.fields[k] ?? "").trim())?.[1]));
         const colour = curveHex(o.fields.alco);
-        if (x && y) customPlots.push({ n: n || customPlots.length + 1, x, y, ...(shown(o) ? {} : { hidden: true }), ...(colour ? { colour } : {}), ...(o.fields.adcn === "1" ? { joined: true } : {}) });
+        if (x && y) customPlots.push({ n: n || customPlots.length + 1, x, y, ...conditioned(o), ...(colour ? { colour } : {}), ...(o.fields.adcn === "1" ? { joined: true } : {}) });
         else lose(o);
         if (x && y && n) checkLabel(o, `p${n}`);
         break;
@@ -597,14 +647,15 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         break;
       }
       case "text":
-        if (ctor === "text_" && !par.length && shown(o)) {
+        // A text on a graph hangs on its axes (an_text_), one on the plane on nothing.
+        if (((ctor === "text_" && !par.length) || (app === "graphs" && ctor === "an_text_" && par.length === 1 && onAxes(o))) && (shown(o) || conditions(o)?.show)) {
           const top = at(o);
           const t = chrsText(o.fields.chrs ?? "").trim();
           // TI keeps a text's top-left corner and Axiom its baseline, about three quarters of the
           // box's height down on a Geometry page (checked on a real CX II CAS).
           const h = num(o.fields.h);
           const pos = top && app === "geometry" && Number.isFinite(h) ? { x: top.x, y: top.y - 0.74 * h } : top;
-          if (pos && t) texts.push({ ...pos, text: t });
+          if (pos && t) texts.push({ ...pos, text: t, ...(inPlane(o) ? { plane: true as const } : {}), ...(conditions(o) ? { cond: conditions(o) } : {}) });
         } else if ((ctor === "equa_l" || ctor === "equa_c") && p[0]) {
           // Coordinates and Equations on a line or a circle: its equation, a text with the line or circle its parent.
           add({ id: id("coords"), kind: "coords", of: p[0] }, ti, o);
@@ -693,7 +744,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
       else if (Number.isFinite(numbers.get(par[1] ?? "") ?? NaN)) {
         by = [p[2]];
         amount = numbers.get(par[1]!)!;
-        const turn = app === "graphs" || inWindow.has(o.fields.id ?? "") ? degree : geo;
+        const turn = (app === "graphs" && !onPlane.has(o.fields.id ?? "")) || inWindow.has(o.fields.id ?? "") ? degree : geo;
         if (op === "rotation" && turn !== 1) amount = Number((amount / turn).toFixed(9));
       }
     }
@@ -736,7 +787,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     const img = images.get(parent);
     if (img) {
       const from = cornerOf(img.of, i);
-      return from ? { ...img, id: name, of: from } : null;
+      return from ? { ...img, id: name, of: from, corner: img.id } : null;
     }
     const sid = ids.get(parent) ?? "";
     const s = objects.find((x) => x.id === sid);
@@ -797,52 +848,69 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     }
   shapes = null;
 
-  // A value stays beside what it measures, as on the handheld; but two that Axiom would write in
-  // the same place (a circle's area and circumference both go at its centre) go where TI had them.
-  if (valueAt.size) {
-    const placed = new Map([...valueAt].flatMap(([ti, q]) => (ids.has(ti) ? [[ids.get(ti)!, q] as const] : [])));
-    const sh = resolve(objects);
-    const spots = objects.flatMap((ob) => {
-      const s = sh.get(ob.id);
-      return ob.kind === "measure" && !ob.at && placed.has(ob.id) && s?.t === "value" && !s.arc ? [{ id: ob.id, at: s.at }] : [];
-    });
-    const crowded = new Set(spots.filter((a) => spots.some((b) => b !== a && Math.hypot(a.at.x - b.at.x, a.at.y - b.at.y) < 1)).map((a) => a.id));
-    for (let k = 0; k < objects.length; k++) if (crowded.has(objects[k]!.id)) objects[k] = { ...objects[k]!, at: placed.get(objects[k]!.id)! } as GeoObj;
-  }
-
   // A point's label where the card put it (dragged there), kept beside the
   // point as it moves, as on the handheld: drawn in the usual place, a point at the screen's
   // edge can have its name off the screen where the handheld shows it.
-  if (app === "geometry") {
-    const shapesNow = resolve(objects);
+  if (labelPlace.size || wordsOf.size) {
+    const shapesNow = resolve(objects, { ...angles, aspect: across.x / across.y });
+    const flat = app === "graphs" ? planeFigures(objects) : null;
+    // How many of an object's units a centimetre of the page is, as the file has it and as its words are drawn.
+    const [paper, page] = [{ x: 1, y: 1 }, { x: kx, y: ky }];
+    const cmOf = (id: string) => (flat && !flat.has(id) ? [page, across] : [paper, paper]) as [Pt, Pt];
+    // What's measured, coordinates, equations and the labels of lines, circles and polygons hang from what they're about by their box's top-left corner.
+    const hangingFrom = (k: number, o: Extract<GeoObj, { kind: "measure" | "coords" }>, id: string, text: RawObj) => {
+      const name = ctorOf(text);
+      const [dx, dy, t, px, py] = ["dx", "dy", "t", "px", "py"].map((f) => num(text.fields[`${name}.${f}`]));
+      const held = text.fields.atta !== "0" && [dx, dy, t].every(Number.isFinite);
+      const by = held ? { x: dx!, y: dy! } : { x: 0, y: 0 };
+      const [cm, drawn] = cmOf(id);
+      // A figure on the plane measured from Graphing says where its words are on the graph.
+      const onGraph = flat?.has(id) && !inPlane(text) && Number.isFinite(px) && Number.isFinite(py);
+      const tl = onGraph ? { x: vpx + ((px! - umin) / (umax - umin)) * (32 / rscl) - planeOrigin.x, y: vpy - ((vmax - py!) / (vmax - vmin)) * (64 / 3 / rscl) - planeOrigin.y } : at(text);
+      const from = hangBase(o, held ? t! : 0.5, shapesNow);
+      if (!tl || !from) return;
+      // Where it hangs from, by the file; an older file of Axiom's own had its words' place without what they hang by.
+      const foot = { x: tl.x - (by.x + from.by.x) * cm.x + from.by.x * drawn.x, y: tl.y - (by.y + from.by.y) * cm.y + from.by.y * drawn.y };
+      const hang = hangAt(o, shapesNow, foot, drawn, held ? t! : 0.5);
+      if (hang) objects[k] = { ...objects[k]!, hang: Math.hypot(hang.dx, hang.dy) < 0.02 ? { t: hang.t, dx: by.x, dy: by.y } : { t: hang.t, dx: hang.dx + by.x, dy: hang.dy + by.y } };
+    };
     for (const [ti, lo] of labelPlace) {
       const id = ids.get(ti);
       const k = id ? objects.findIndex((ob) => ob.id === id) : -1;
       const sh = id ? shapesNow.get(id) : undefined;
       const tl = at(lo);
+      if (k < 0 || sh?.t !== "pt" || !tl || !objects[k]!.label) {
+        if (k >= 0 && sh && sh.t !== "pt" && sh.t !== "value" && objects[k]!.label) hangingFrom(k, { id: "", kind: "coords", of: id! }, id!, lo);
+        continue;
+      }
       // A label never moved is written at its point itself, and drawn in the usual place; a moved
       // one is drawn in the middle of its box (x, y its top-left, w, h its size), as the handheld does.
-      const moved = sh?.t === "pt" && tl && Math.hypot(tl.x - sh.p.x, tl.y - sh.p.y) > 1e-6;
+      const [cm] = cmOf(id!);
+      const by = { x: (tl.x - sh.p.x) / cm.x, y: (tl.y - sh.p.y) / cm.y };
       const [w, h] = [num(lo.fields.w), num(lo.fields.h)];
-      const mid = tl && Number.isFinite(w) && Number.isFinite(h) ? { x: tl.x + w / 2, y: tl.y - h / 2 } : tl;
-      if (k >= 0 && moved && mid && sh?.t === "pt" && objects[k]!.label) objects[k] = { ...objects[k]!, labelAt: { x: mid.x - sh.p.x, y: mid.y - sh.p.y } };
+      const half = Number.isFinite(w) && Number.isFinite(h) ? { x: w / 2, y: h / 2 } : { x: 0, y: 0 };
+      if (Math.hypot(by.x, by.y) > 1e-6) objects[k] = { ...objects[k]!, labelAt: { x: by.x + half.x, y: by.y - half.y } };
     }
-    // Coordinates and equations too, unless they're where Axiom puts them itself (geometry-write.ts's coordinates).
     for (const [id, text] of wordsOf) {
       const k = objects.findIndex((ob) => ob.id === id);
-      const [o, s, tl, h] = [objects[k], shapesNow.get(id), at(text), num(text.fields.h)];
-      const from = o?.kind === "coords" && coordsFrom(objects, o.of, shapesNow);
-      if (!o || !from || s?.t !== "value" || !tl || !Number.isFinite(h)) continue;
-      const q = { x: tl.x + textWidth(s.text) / 2, y: tl.y - 0.74 * h };
-      if (Math.hypot(q.x - s.at.x, q.y - s.at.y) > 0.01) objects[k] = { ...o, labelAt: { x: q.x - from.p.x, y: q.y - from.p.y } };
+      const o = objects[k];
+      if (o?.kind === "measure" || o?.kind === "coords") hangingFrom(k, o, id, text);
     }
   }
 
   let view = { x: 0, y: 0, w: 20 };
+  const mode = app === "graphs" && f.fsmo === "1" && (fig.mode === "0" || fig.mode === "2") ? { hideAnalytic: fig.mode === "2" } : undefined;
+  let plane: GeoGrapherPage["plane"];
+  if (mode || objects.some((o) => o.plane) || texts.some((t) => t.plane)) {
+    const w = 32 / rscl;
+    plane = Number.isFinite(vpx) && Number.isFinite(vpy) ? { x: vpx + w / 2 - planeOrigin.x, y: vpy - w / 3 - planeOrigin.y, w } : { ...PLANE_VIEW };
+    const [l, b] = [srfx - planeOrigin.x, srfy - planeOrigin.y];
+    if (mode && ok) plane.frame = { xmin: l, xmax: l + srfw, ymin: b, ymax: b + srfh };
+  }
   if (app === "geometry") {
     // What's in view on a Geometry page whose card has no view of its own: everything shown, with a margin.
     const pts: Pt[] = [];
-    const shapesNow = resolve(objects);
+    const shapesNow = resolve(objects, angles);
     for (const ob of objects) {
       const sh = shapesNow.get(ob.id);
       if (ob.hidden || !sh) continue;
@@ -861,7 +929,6 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
     // The card's own view when it has one: vpx, vpy is the screen's top-left corner, and the
     // screen shows 32 cm by 21⅓ over the zoom, rscl, any number. That's with scle 1 (1.5 counts as 1);
     // any other scle shows the page at zoom 2 whatever rscl says (each checked on a real CX II CAS).
-    const [vpx, vpy] = [num(fig.vpx), num(fig.vpy)];
     const scle = fig.scle === undefined ? 1 : num(fig.scle);
     const rscl = fig.rscl === undefined ? 1 : num(fig.rscl);
     const zoom = !Number.isFinite(scle) || Math.trunc(scle) === 1 ? rscl : 2;
@@ -920,7 +987,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   }
   // An analytic window of 1 cm units with no end values is how Axiom's own axes, right across the page, are written (geometry-write.ts).
   const pageAxes = app === "geometry" && axes && hideEndValues && Math.abs(kx - 1) < 1e-9 && Math.abs(ky - 1) < 1e-9;
-  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, hiddenLabels, families, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, lost, unshown: system?.unshown ?? 0 };
+  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, hiddenLabels, labelConds, families, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, ...(plane ? { plane } : {}), ...mode, lost, unshown: system?.unshown ?? 0 };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */
@@ -1236,7 +1303,7 @@ function withoutHelpers(objects: GeoObj[], helpers: Set<string>): GeoObj[] {
  * of its text where `typed` has one (x^2/4 where the card writes
  * ((x^(2))/(4))), else the card's.
  */
-export function pageFunctions(fns: GeoGrapherPage["functions"], typed: (name: string) => string | undefined): { n: number; text: string; hidden?: boolean; attrs?: GraphFunction["attrs"] }[] {
+export function pageFunctions(fns: GeoGrapherPage["functions"], typed: (name: string) => string | undefined): (GeoGrapherPage["functions"][number] & { n: number })[] {
   const used = new Set(fns.map((f) => f.n).filter((n): n is number => n !== undefined));
   let next = 1;
   const out = fns.map((f) => {

@@ -339,7 +339,7 @@ export function graphsContextMenu(s: GraphsContextState, recent: { label: string
         na("Fill Color", "a graph has no inside to fill"),
         na("Text Color", "a graph has no text"),
       ]),
-      app("Conditions...", "setConditions"),
+      app("Conditions...", "graphCondPick"),
     ];
   }
   const grid = (label: string, kind: GraphsMenuState["grid"], id: string) => (s.grid === kind ? na(label, "it's the grid shown now") : app(label, id));

@@ -24,10 +24,21 @@ export type GeoCond = { show?: string; line?: string; fill?: string };
  * the handheld), and its conditions.
  */
 /** labelAt: where a point's label sits as a file placed it, its middle from the point (cm), or where coordinates or an equation do, from coordsFrom; unset, it's beside the point, above. */
-export type GeoCommon = { hidden?: boolean; attrs?: GeoAttrs; label?: string; labelAt?: Pt; cond?: GeoCond };
+/** plane: on a Graphs page, words (a measurement, a result, coordinates) written on its plane rather than its graph: its Plane Geometry view shows only those. */
+/** hang: where the words of a measurement, coordinates or an equation hang (newHang), or a line's, circle's or shape's label; unset, they're beside what they're about. */
+export type GeoCommon = { hidden?: boolean; attrs?: GeoAttrs; label?: string; labelAt?: Pt; cond?: GeoCond; plane?: true; hang?: Hang };
+/**
+ * Words hang from what they're about by the top-left corner of their box, as the handheld keeps them (checked on a
+ * real CX II CAS): t along it (a fraction of a line or of the way between two points, a side of a polygon and a
+ * fraction of that, an angle round a circle, a fraction of an angle's arc), then dx, dy in cm of the page.
+ */
+export type Hang = { t: number; dx: number; dy: number };
+/** How far from its vertex an angle's arc is, in cm (checked on a real CX II CAS). */
+export const ARC = 0.9;
 
 export type GeoObj = GeoCommon & (
-  /** unit: on a Geometry page, a point of the analytic window, and the window's units in a centimetre, across and up (windowUnits). x and y are cm all the same. */
+  /** unit: on a Geometry page, a point of the analytic window, and the window's units in a centimetre, across and up (windowUnits). x and y are cm all the same.
+   * plane: on a Graphs page, a point of its plane, x and y in cm from its middle, rather than of its graph (planeFigures). */
   | { id: string; kind: "point"; x: number; y: number; unit?: Pt }
   | { id: string; kind: "midpoint"; of: [string, string] }
   | { id: string; kind: "intersection"; of: [string, string]; n: number }
@@ -51,8 +62,9 @@ export type GeoObj = GeoCommon & (
    * An image of another object. by: symmetry [centre], reflection [line],
    * translation [from, to], rotation and dilation [centre] with amount (degrees
    * anticlockwise, or the scale factor), or [centre, a measurement] to use its value.
+   * corner: the image whose vertex, end or centre this point is (cornersOf), made with it and gone with it.
    */
-  | { id: string; kind: "transform"; op: TransformOp; of: string; by: string[]; amount?: number }
+  | { id: string; kind: "transform"; op: TransformOp; of: string; by: string[]; amount?: number; corner?: string }
   /** A point that stays on a line, circle, polygon or curve: t along it (a fraction, or an angle on a circle). */
   /**
    * t: where on the object it is (paramAt). driven: on a locus, or an image of one, t is where the locus's driver
@@ -92,8 +104,9 @@ export type Shape =
   /** ry: how far up it goes, when that isn't r: a circle in an analytic window whose units aren't the same size across and up. */
   | { t: "circle"; c: Pt; r: number; ry?: number }
   | { t: "poly"; pts: Pt[] }
-  /** arc: an angle's, at its vertex, from one side (radians) turning sweep to the other, as the screen shows them (GeoEnv's aspect). */
-  | { t: "value"; value: number; text: string; at: Pt; arc?: { c: Pt; from: number; sweep: number } };
+  /** arc: an angle's, at its vertex, from one side (radians) turning sweep to the other, as the screen shows them (GeoEnv's aspect).
+   * hang: how far from `at` the top-left corner of its words' box is, in cm of the page, for words that hang (GeoCommon). */
+  | { t: "value"; value: number; text: string; at: Pt; arc?: { c: Pt; from: number; sweep: number }; hang?: Pt };
 
 const EPS = 1e-9;
 const dist = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.y - q.y);
@@ -169,6 +182,10 @@ export type GeoEnv = {
   graphAngle?: AngleUnit;
   /** What's in the analytic window, once it's in the window's units (inOwnUnits). */
   window?: Map<string, Pt>;
+  /** On a graph: what angles on its plane are in, the page's Geometry Angle (unset: as the graph's). */
+  geoAngle?: AngleUnit;
+  /** What's on a Graphs page's plane, in cm (planeFigures; resolve works it out). */
+  onPlane?: Set<string>;
 };
 
 const ANGLES: Record<string, AngleUnit> = { Radian: "rad", Degree: "deg", Gradian: "grad" };
@@ -178,9 +195,18 @@ export const graphAngleOf = (p: { gsettings?: { graphAngle?: string } }, angle: 
 /** A Geometry page's Geometry Angle: Degree unless changed, or with Auto the document's (angle). */
 export const geoAngleOf = (p: { gsettings?: { geoAngle?: string } }, angle: AngleUnit = "deg"): AngleUnit => ANGLES[p.gsettings?.geoAngle ?? "Degree"] ?? angle;
 
+/** The env with what the figure says of its surfaces: what's in the analytic window, and what's on a graph's plane. */
+function fullEnv(objs: GeoObj[], window: Map<string, Pt>, env: GeoEnv): GeoEnv {
+  const onPlane = planeFigures(objs);
+  return window.size || onPlane.size ? { ...env, window, onPlane } : env;
+}
+/** What an object is turned in: its own surface's angle. */
+const turnAngle = (env: GeoEnv, id: string): AngleUnit | undefined =>
+  env.onPlane?.has(id) ? (env.geoAngle ?? env.angle) : env.window?.has(id) ? (env.graphAngle ?? env.angle) : env.angle;
+
 export function resolve(objs: GeoObj[], env: GeoEnv = {}): Map<string, Shape> {
   const own = inOwnUnits(objs);
-  const out = workOut(own.objs, own.objs, own.window.size ? { ...env, window: own.window } : env, new Map(), newWork(own.objs));
+  const out = workOut(own.objs, own.objs, fullEnv(objs, own.window, env), new Map(), newWork(own.objs));
   for (const [id, unit] of own.window) {
     const s = out.get(id);
     if (s) out.set(id, inCm(s, unit));
@@ -197,9 +223,32 @@ export function resolve(objs: GeoObj[], env: GeoEnv = {}): Map<string, Shape> {
  * real CX II CAS), so one that does have a point of the page stays in cm.
  * A number read off the page (a measurement, a result) joins nothing.
  */
-export function windowUnits(objs: GeoObj[]): Map<string, Pt> {
-  const out = new Map<string, Pt>();
-  if (!objs.some((o) => o.kind === "point" && o.unit)) return out;
+export const windowUnits = (objs: GeoObj[]): Map<string, Pt> => figures(objs, (o) => o.unit);
+
+/**
+ * What's on a Graphs page's plane rather than its graph, each object worked out in cm, as resolve gives it back.
+ * The two are separate surfaces: a zoom or a pan of the graph leaves the plane's figures where they are, their
+ * lengths are in cm and their angles in the Geometry Angle, its Plane Geometry view shows only them, and nothing
+ * joins one to a figure on the graph, though Calculate reads the numbers of both (all checked on a real CX II CAS).
+ */
+export function planeFigures(objs: GeoObj[]): Set<string> {
+  const out = new Set(figures(objs, (o) => o.plane).keys());
+  for (const o of objs) if (o.kind === "calc" && o.plane) out.add(o.id);
+  return out;
+}
+
+/** What Plane Geometry leaves out of a Graphs page's drawings with its analytic window hidden: what's on the graph, and what was measured or worked out from Graphing, of the plane's figures and values too (checked on a real CX II CAS). */
+export function offPlane(objs: GeoObj[]): Set<string> {
+  const on = planeFigures(objs);
+  const off = new Set<string>();
+  for (const o of objs) if (!on.has(o.id) || (!o.plane && (o.kind === "measure" || o.kind === "calc" || o.kind === "coords")) || (o.kind === "calc" && Object.values(o.vars).some((v) => off.has(v)))) off.add(o.id);
+  return off;
+}
+
+/** The objects of each figure whose points all have the mark (of the first one), by id. */
+function figures<T extends object | true>(objs: GeoObj[], mark: (o: Extract<GeoObj, { kind: "point" }>) => T | undefined): Map<string, T> {
+  const out = new Map<string, T>();
+  if (!objs.some((o) => o.kind === "point" && mark(o))) return out;
   const kinds = new Map(objs.map((o) => [o.id, o.kind]));
   // Each object under the first of its figure's.
   const under = new Map<string, string>();
@@ -209,8 +258,8 @@ export function windowUnits(objs: GeoObj[]): Map<string, Pt> {
       const [a, b] = [first(o.id), first(r)];
       if (a !== b && kinds.has(r) && kinds.get(r) !== "measure" && kinds.get(r) !== "calc") under.set(a, b);
     }
-  const units = new Map<string, Pt | null>();
-  for (const o of objs) if (o.kind === "point" && units.get(first(o.id)) !== null) units.set(first(o.id), o.unit ?? null);
+  const units = new Map<string, T | null>();
+  for (const o of objs) if (o.kind === "point" && units.get(first(o.id)) !== null) units.set(first(o.id), mark(o) ?? null);
   for (const o of objs) {
     const unit = units.get(first(o.id));
     if (unit) out.set(o.id, unit);
@@ -240,7 +289,7 @@ export function inOwnUnits(objs: GeoObj[]): { objs: GeoObj[]; window: Map<string
  */
 export function placeOn(objs: GeoObj[], id: string, at: Pt, env: GeoEnv = {}, as?: (t: number) => number): { t: number; driven?: true } | undefined {
   const own = inOwnUnits(objs);
-  if (own.window.size) env = { ...env, window: own.window };
+  env = fullEnv(objs, own.window, env);
   const work = newWork(own.objs);
   const out = workOut(own.objs, own.objs, env, new Map(), work);
   const s = out.get(id);
@@ -280,20 +329,24 @@ export function analyticFrame(p: { analytic?: boolean; unit?: Pt; window?: { xmi
   const { unit, window: w } = p;
   return { unit, xmin: w.xmin / unit.x, xmax: w.xmax / unit.x, ymin: w.ymin / unit.y, ymax: w.ymax / unit.y };
 }
-const within = (f: AnalyticFrame, p: Pt) => p.x >= f.xmin && p.x <= f.xmax && p.y >= f.ymin && p.y <= f.ymax;
+type Box = Omit<AnalyticFrame, "unit">;
+const within = (f: Box, p: Pt) => p.x >= f.xmin && p.x <= f.xmax && p.y >= f.ymin && p.y <= f.ymax;
 /** The nearest place in the frame to p: p itself when it's inside. */
-export const inFrame = (f: AnalyticFrame, p: Pt): Pt => (within(f, p) ? p : { x: Math.min(f.xmax, Math.max(f.xmin, p.x)), y: Math.min(f.ymax, Math.max(f.ymin, p.y)) });
+export const inFrame = (f: Box, p: Pt): Pt => (within(f, p) ? p : { x: Math.min(f.xmax, Math.max(f.xmin, p.x)), y: Math.min(f.ymax, Math.max(f.ymin, p.y)) });
 
 /** A shape in the analytic window's units, in cm. */
-function inCm(s: Shape, k: Pt): Shape {
-  const cm = (p: Pt): Pt => ({ x: p.x / k.x, y: p.y / k.y });
+const inCm = (s: Shape, k: Pt): Shape => moved(s, { x: 0, y: 0 }, { x: 1 / k.x, y: 1 / k.y });
+
+/** A shape drawn on another surface: `o` is where its (0, 0) is there, `k` how much of each axis there one of its units is. */
+export function moved(s: Shape, o: Pt, k: Pt): Shape {
+  const cm = (p: Pt): Pt => ({ x: o.x + p.x * k.x, y: o.y + p.y * k.y });
   switch (s.t) {
     case "pt":
       return { ...s, p: cm(s.p) };
     case "line":
       return { ...s, p: cm(s.p), q: cm(s.q) };
     case "circle":
-      return { ...s, c: cm(s.c), r: s.r / k.x, ...(Math.abs(k.x - k.y) > EPS * k.x ? { ry: s.r / k.y } : {}) };
+      return { ...s, c: cm(s.c), r: s.r * k.x, ...(Math.abs(k.x - k.y) > EPS * k.x || s.ry !== undefined ? { ry: (s.ry ?? s.r) * k.y } : {}) };
     case "poly":
       return { ...s, pts: s.pts.map(cm) };
     case "curve":
@@ -313,7 +366,10 @@ function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, S
     const s = out.get(id);
     return s?.t === "line" ? s : undefined;
   };
+  const graph = env;
+  const plane: GeoEnv = env.onPlane?.size ? { ...env, unit: "cm", aspect: 1, angle: env.geoAngle ?? env.angle } : env;
   for (const o of list) {
+    env = graph.onPlane?.has(o.id) ? plane : graph;
     let s: Shape | undefined;
     switch (o.kind) {
       case "point":
@@ -383,12 +439,14 @@ function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, S
         s = measure(o, out, env);
         // Detached (the context menu's Detach), it stays where it was left.
         if (s?.t === "value" && o.at) s = { ...s, at: o.at, arc: s.arc };
+        else if (s?.t === "value" && o.hang) s = hung(o, s, o.hang, out);
         break;
       case "coords": {
         const k = env.window?.get(o.id) ?? { x: 1, y: 1 / (env.aspect ?? 1) };
         s = coordsOf(out.get(o.of), env.digits, k);
         const from = o.labelAt && coordsFrom(objs, o.of, out);
-        if (s?.t === "value" && o.labelAt && from) s = { ...s, at: { x: from.p.x + o.labelAt.x * k.x, y: from.p.y + o.labelAt.y * k.y } };
+        if (s?.t === "value" && o.hang) s = hung(o, s, o.hang, out);
+        else if (s?.t === "value" && o.labelAt && from) s = { ...s, at: { x: from.p.x + o.labelAt.x * k.x, y: from.p.y + o.labelAt.y * k.y } };
         break;
       }
       case "calc": {
@@ -408,7 +466,7 @@ function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, S
         break;
       }
       case "transform": {
-        const f = mapping(o, out, env.window?.has(o.id) ? (env.graphAngle ?? env.angle) : env.angle);
+        const f = mapping(o, out, turnAngle(env, o.id));
         const src = out.get(o.of);
         if (f && src) s = image(src, f.map, f.scale);
         // A locus's image is joined up through the same places of its driver.
@@ -417,7 +475,7 @@ function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, S
         break;
       }
       default:
-        s = resolveMore(o, out, objs, env, work);
+        s = resolveMore(o, out, objs, graph, work);
     }
     if (s) out.set(o.id, s);
   }
@@ -441,6 +499,79 @@ export function coordsFrom(objs: GeoObj[], id: string, shapes: Map<string, Shape
   if (s?.t !== "line") return undefined;
   const t = ["segment", "line", "ray", "vector"].includes(objs.find((o) => o.id === id)?.kind ?? "") ? 0.5 : 0;
   return { p: { x: s.p.x + t * (s.q.x - s.p.x), y: s.p.y + t * (s.q.y - s.p.y) }, t };
+}
+
+/** Where t is along what words are about, as Hang counts it. */
+function alongFigure([s, u]: (Shape | undefined)[], t: number): Pt | undefined {
+  const between = (p: Pt, q: Pt, f: number): Pt => ({ x: p.x + f * (q.x - p.x), y: p.y + f * (q.y - p.y) });
+  if (s?.t === "pt") return u?.t === "pt" ? between(s.p, u.p, t) : s.p;
+  if (s?.t === "line") return between(s.p, s.q, t);
+  if (s?.t === "circle") return { x: s.c.x + s.r * Math.cos(t), y: s.c.y + (s.ry ?? s.r) * Math.sin(t) };
+  if (s?.t !== "poly") return undefined;
+  const i = Math.min(s.pts.length - 1, Math.max(0, Math.floor(t)));
+  return between(s.pts[i]!, s.pts[(i + 1) % s.pts.length]!, t - i);
+}
+
+/** From an angle's vertex to t along its arc, in cm. */
+const alongArc = (arc: { from: number; sweep: number }, t: number): Pt => ({ x: ARC * Math.cos(arc.from + t * arc.sweep), y: ARC * Math.sin(arc.from + t * arc.sweep) });
+
+/** What words hang from at t: a place of the shapes, and how far from it on the page (cm), for an angle's arc. */
+export function hangBase(o: Extract<GeoObj, { kind: "measure" | "coords" }>, t: number, shapes: Map<string, Shape>, s = shapes.get(o.id)): { at: Pt; by: Pt } | undefined {
+  if (s?.t === "value" && s.arc) return { at: s.arc.c, by: alongArc(s.arc, t) };
+  const at = alongFigure((o.kind === "coords" ? [o.of] : o.of).map((id) => shapes.get(id)), t);
+  return at && { at, by: { x: 0, y: 0 } };
+}
+
+/** A value with its words where they hang. */
+function hung(o: Extract<GeoObj, { kind: "measure" | "coords" }>, s: Extract<Shape, { t: "value" }>, { t, dx, dy }: Hang, out: Map<string, Shape>): Shape {
+  const from = hangBase(o, t, out, s);
+  return from ? { ...s, at: from.at, hang: { x: from.by.x + dx, y: from.by.y + dy } } : s;
+}
+
+/**
+ * How words hang whose box has its top-left corner at `at`: from the nearest place of what they're about, as the
+ * handheld works it out (checked on a real CX II CAS), or an angle's from t of its arc. In the units of the shapes,
+ * of which cm is how many a centimetre of the page is.
+ */
+export function hangAt(o: Extract<GeoObj, { kind: "measure" | "coords" }>, shapes: Map<string, Shape>, at: Pt, cm: Pt, t = 0.5): Hang | undefined {
+  const s = shapes.get(o.id);
+  if (s?.t === "value" && s.arc) {
+    const p = alongArc(s.arc, t);
+    return { t, dx: (at.x - s.arc.c.x) / cm.x - p.x, dy: (at.y - s.arc.c.y) / cm.y - p.y };
+  }
+  const of = (o.kind === "coords" ? [o.of] : o.of).map((id) => shapes.get(id));
+  const from = (f: number) => {
+    const p = alongFigure(of, f);
+    return p && { t: f, dx: (at.x - p.x) / cm.x, dy: (at.y - p.y) / cm.y };
+  };
+  const nearest = (p: Pt, q: Pt, lo: number, hi: number) => {
+    const [dx, dy] = [(q.x - p.x) / cm.x, (q.y - p.y) / cm.y];
+    return Math.min(hi, Math.max(lo, (((at.x - p.x) / cm.x) * dx + ((at.y - p.y) / cm.y) * dy) / (dx * dx + dy * dy || 1)));
+  };
+  const [a, b] = of;
+  if (a?.t === "pt") return from(b?.t === "pt" ? nearest(a.p, b.p, 0, 1) : 0);
+  if (a?.t === "line") return from(nearest(a.p, a.q, a.bound === "line" ? -Infinity : 0, a.bound === "segment" ? 1 : Infinity));
+  if (a?.t === "circle") return from(Math.atan2((at.y - a.c.y) / (a.ry ?? a.r), (at.x - a.c.x) / a.r));
+  if (a?.t !== "poly") return undefined;
+  const sides = a.pts.flatMap((p, i) => from(i + nearest(p, a.pts[(i + 1) % a.pts.length]!, 0, 1)) ?? []);
+  return sides.reduce((best, h) => (Math.hypot(h.dx, h.dy) < Math.hypot(best.dx, best.dy) - EPS ? h : best));
+}
+
+/**
+ * How a new measurement's words hang, chosen with the pointer at `at`: half a centimetre to the right of it, and below. An angle's
+ * place themselves, at the middle of its arc, or beside its vertex when that has a name (checked on a real CX II CAS).
+ * A length between two points goes halfway: the handheld has another click for its place.
+ */
+export function newHang(objs: GeoObj[], o: Extract<GeoObj, { kind: "measure" }>, shapes: Map<string, Shape>, at: Pt, cm: Pt): Hang | undefined {
+  const s = shapes.get(o.id);
+  if (s?.t === "value" && s.arc) {
+    if (!objs.find((x) => x.id === o.of[1])?.label) return { t: 0.5, dx: 0, dy: 0 };
+    const ends = [0, 1].map((t) => hangAt(o, shapes, { x: s.arc!.c.x + 0.5 * cm.x, y: s.arc!.c.y }, cm, t)!);
+    return Math.hypot(ends[0]!.dx, ends[0]!.dy) <= Math.hypot(ends[1]!.dx, ends[1]!.dy) ? ends[0] : ends[1];
+  }
+  const [p, q] = o.of.map((id) => shapes.get(id));
+  const from = p?.t === "pt" && q?.t === "pt" ? { x: (p.p.x + q.p.x) / 2, y: (p.p.y + q.p.y) / 2 } : at;
+  return hangAt(o, shapes, { x: from.x + 0.5 * cm.x, y: from.y }, cm);
 }
 
 /** Coordinates and Equations: the text, just beside the object it describes (k: how much of each axis's units is as long as one across a page or a graph). */
@@ -601,6 +732,30 @@ export function nextId(objs: GeoObj[], kind: GeoObj["kind"]): string {
   return `${prefix}${n}`;
 }
 
+/** The points an image of an object comes with, as on the handheld (checked on a real CX II CAS): a polygon's vertices, a segment's, ray's or vector's ends, a circle's centre. */
+export function cornersOf(objs: GeoObj[], id: string): string[] {
+  const o = objs.find((x) => x.id === id);
+  switch (o?.kind) {
+    case "polygon":
+      return o.pts;
+    case "segment":
+    case "vector":
+      return [o.a, o.b];
+    case "ray":
+    case "rectangle":
+      return o.kind === "ray" ? [o.a] : [o.a, o.b];
+    case "circle":
+    case "compass":
+      return [o.centre];
+    case "regpoly":
+      return [o.vertex];
+    case "transform":
+      return objs.flatMap((x) => (x.kind === "transform" && x.corner === id ? [x.id] : []));
+    default:
+      return [];
+  }
+}
+
 /** An object kind with the same id letter as a shape (for naming a transformed image). */
 const kindOf = (s: Shape): GeoObj["kind"] => (s.t === "circle" ? "circle" : s.t === "poly" ? "polygon" : s.t === "line" ? (s.bound === "segment" ? "segment" : s.bound === "ray" ? "ray" : "line") : "point");
 
@@ -640,7 +795,7 @@ export function refsOf(o: GeoObj): string[] {
       case "polygon":
         return o.pts;
       case "transform":
-        return [o.of, ...o.by];
+        return [o.of, ...o.by, ...(o.corner ? [o.corner] : [])];
       case "pointon":
         return [o.on];
       case "tangent":
@@ -697,19 +852,55 @@ const TRANSFORMS = new Set<string>(["symmetry", "reflection", "translation", "ro
 /**
  * Add what a spec describes (or move a point that's already there) and return
  * the new objects, the id given to the spec's object, or an error saying
- * what's missing. Lines are referred to by id or by two point names ("AB").
+ * what's missing. Lines are referred to by id or by two point names ("AB"). On a Graphs
+ * page, plane puts new points and words on its plane; a figure can't join the two.
  */
-export function addSpec(objs: GeoObj[], spec: GeoSpec): { objs: GeoObj[]; id: string } | { error: string } {
+export function addSpec(objs: GeoObj[], spec: GeoSpec, plane = false): { objs: GeoObj[]; id: string } | { error: string } {
   const r = addSpecRaw(objs, spec);
+  if ("error" in r) return r;
+  const had = new Set(objs.map((o) => o.id));
+  const next = plane ? r.objs.map((o) => (!had.has(o.id) && (o.kind === "point" || o.kind === "measure" || o.kind === "calc" || o.kind === "coords") ? { ...o, plane: true as const } : o)) : r.objs;
+  const on = planeFigures(objs);
+  const uses = spec.type === "redefine" ? [spec.name ?? "", spec.to ?? spec.name ?? ""] : next.flatMap((o) => (had.has(o.id) || o.kind === "calc" ? [] : refsOf(o).filter((id) => had.has(id) && !["measure", "calc"].includes(objs.find((b) => b.id === id)!.kind))));
+  const [across, other] = [uses.find((id) => on.has(id)), uses.find((id) => !on.has(id))];
+  if (across && other) return { error: `${across} is on the plane and ${other} on the graph, and nothing joins the two` };
   // The assistant's points are named in its replies, so they're labelled on screen too.
-  return "error" in r ? r : { ...r, objs: labelNewPoints(objs, r.objs) };
+  return { ...r, objs: labelNewPoints(objs, next) };
 }
 
-/** Points in `objs` that weren't in `before`, labelled with their names (Automatically label points, MathDraw, the assistant). */
+/** Points in `objs` that weren't in `before`, labelled with their names (the assistant). */
 export function labelNewPoints(before: GeoObj[], objs: GeoObj[]): GeoObj[] {
+  return newPoints(before, objs, (o) => o.id);
+}
+
+/**
+ * The same as the handheld labels them (Automatically label points, auto, and MathDraw): each with the first letter
+ * no label has, A to Z, then A₁, whichever of a Graphs page's surfaces it's on. The image of a labelled point is
+ * labelled after it, A′, whatever the setting (all checked on a real CX II CAS).
+ */
+export function letterNewPoints(before: GeoObj[], objs: GeoObj[], auto = true): GeoObj[] {
+  const labels = new Map(objs.map((o) => [o.id, o.label]));
+  const used = new Set(labels.values());
+  return newPoints(before, objs, (o) => {
+    if (o.kind === "transform") return labels.get(o.of) && `${labels.get(o.of)}'`;
+    if (!auto) return undefined;
+    for (let n = 0; ; n++)
+      for (let i = 65; i < 91; i++) {
+        const name = String.fromCharCode(i) + (n ? [...String(n)].map((d) => String.fromCharCode(0x2080 + Number(d))).join("") : "");
+        if (used.has(name)) continue;
+        used.add(name);
+        return name;
+      }
+  });
+}
+
+function newPoints(before: GeoObj[], objs: GeoObj[], name: (o: GeoObj) => string | undefined): GeoObj[] {
   const had = new Set(before.map((o) => o.id));
   const shapes = resolve(objs);
-  return objs.map((o) => (!had.has(o.id) && !o.label && shapes.get(o.id)?.t === "pt" ? { ...o, label: o.id } : o));
+  return objs.map((o) => {
+    const label = !had.has(o.id) && !o.label && shapes.get(o.id)?.t === "pt" ? name(o) : undefined;
+    return label ? { ...o, label } : o;
+  });
 }
 
 function addSpecRaw(objs: GeoObj[], spec: GeoSpec): { objs: GeoObj[]; id: string } | { error: string } {
@@ -896,14 +1087,25 @@ function addSpecRaw(objs: GeoObj[], spec: GeoSpec): { objs: GeoObj[]; id: string
         return { error: op === "rotation" ? "rotation needs angle: degrees anticlockwise (or to: an angle measurement)" : "dilation needs factor: the scale factor (or to: a measurement)" };
     }
     let first = "";
+    const same = (src: string) => objs.find((o) => o.kind === "transform" && o.op === op && o.of === src && o.amount === amount && o.by.join() === by.join())?.id;
     for (const src of of) {
       const from = objs.find((o) => o.id === src);
       const shape = resolve(objs).get(src);
       if (!from || !shape) return { error: `there's no object ${src}` };
       if (shape.t === "value") return { error: `${src} is a measurement, which can't be transformed` };
       // A point's image is named with a prime, as on paper: A → A′ (written A').
-      const id = of.length === 1 && spec.name ? spec.name : shape.t === "pt" ? (has(`${src}'`) ? nextLabel(objs) : `${src}'`) : nextId(objs, from.kind === "transform" ? kindOf(shape) : from.kind);
-      objs = [...objs, { id, kind: "transform", op, of: src, by, ...(amount !== undefined ? { amount } : {}) }];
+      const prime = (p: string) => (has(`${p}'`) ? nextLabel(objs) : `${p}'`);
+      // The assistant asks for a shape's image and its points' too: they're there already.
+      const there = same(src);
+      if (there && shape.t === "pt" && (of.length > 1 || !spec.name || spec.name === there)) {
+        first ||= there;
+        continue;
+      }
+      const id = of.length === 1 && spec.name ? spec.name : shape.t === "pt" ? prime(src) : nextId(objs, from.kind === "transform" ? kindOf(shape) : from.kind);
+      const how = { kind: "transform" as const, op, by, ...(amount !== undefined ? { amount } : {}) };
+      const corners = cornersOf(objs, src).filter((p) => !same(p));
+      objs = [...objs, { id, of: src, ...how }];
+      for (const p of corners) objs = [...objs, { id: prime(p), of: p, ...how, corner: id }];
       first ||= id;
     }
     return { objs, id: first };
@@ -914,18 +1116,19 @@ function addSpecRaw(objs: GeoObj[], spec: GeoSpec): { objs: GeoObj[]; id: string
 /** A construction as an agent reads it: each object, where it is now, and the measurements' values (in the analytic window's units for what's in it). */
 export function describe(objs: GeoObj[], env: GeoEnv = {}): Record<string, unknown>[] {
   const own = inOwnUnits(objs);
-  const shapes = workOut(own.objs, own.objs, { ...env, window: own.window }, new Map(), newWork(own.objs));
+  const onPlane = planeFigures(objs);
+  const shapes = workOut(own.objs, own.objs, { ...env, window: own.window, onPlane }, new Map(), newWork(own.objs));
   const n = (v: number) => Number(v.toFixed(4));
   return objs.map((o) => {
     const s = shapes.get(o.id);
-    const { id, kind, hidden, attrs, label, cond, ...def } = o;
+    const { id, kind, hidden, attrs, label, cond, plane: _plane, ...def } = o;
     const now =
       !s ? { undefined: true }
       : s.t === "pt" ? { x: n(s.p.x), y: n(s.p.y) }
       : s.t === "circle" ? { centre: [n(s.c.x), n(s.c.y)], radius: n(s.r) }
       : s.t === "value" ? { value: Number.isFinite(s.value) ? n(s.value) : "undefined", shown: s.text }
       : {};
-    return { id, kind, ...(kind === "point" ? {} : def), ...now, ...(own.window.has(id) ? { inAnalyticWindow: true } : {}), ...(hidden ? { hidden: true } : {}), ...(attrs ? { attrs } : {}), ...(label ? { label } : {}), ...(cond ? { conditions: cond } : {}) };
+    return { id, kind, ...(kind === "point" ? {} : def), ...now, ...(own.window.has(id) ? { inAnalyticWindow: true } : {}), ...(onPlane.has(id) ? { onPlane: true } : {}), ...(hidden ? { hidden: true } : {}), ...(attrs ? { attrs } : {}), ...(label ? { label } : {}), ...(cond ? { conditions: cond } : {}) };
   });
 }
 
@@ -1052,8 +1255,13 @@ export function wants(tool: GeoTool, picked: string[], shapes: Map<string, Shape
     case "translation":
     case "rotation":
     case "dilation":
-      // First the object, then what it moves by.
-      return n === 0 ? ["point", "line", "curve", "region"] : tool === "reflection" ? ["line"] : ["point"];
+    {
+      const any: Want[] = ["point", "line", "curve", "region"];
+      // The object can come first or last: once it can only be the object, what's left is what moves it (transformOrder).
+      const moves = tool === "reflection" ? "line" : "pt";
+      const last = tool === "translation" ? 2 : 1;
+      return n === 0 || (n <= last && picked.every((p) => shapes.get(p)?.t === moves)) ? any : moves === "line" ? ["line"] : ["point"];
+    }
     default:
       return ["point"];
   }
@@ -1077,6 +1285,18 @@ const COUNT: Partial<Record<GeoTool, number>> = {
   transfer: 3,
 };
 
+/**
+ * What a transformation's clicks are, the object first: the one that can only be the object, or else the last, as the
+ * handheld takes them (two points: the centre, then the point; two lines: the mirror, then the line; three points: the
+ * vector's, then the point; all checked on a real CX II CAS).
+ */
+function transformOrder(tool: GeoTool, picked: string[], shapes: Map<string, Shape>): string[] {
+  const moves = tool === "reflection" ? "line" : "pt";
+  const k = picked.findIndex((p) => shapes.get(p) && shapes.get(p)!.t !== moves);
+  const object = picked[k < 0 ? picked.length - 1 : k]!;
+  return [object, ...picked.filter((p) => p !== object)];
+}
+
 /** Tools that end by asking for a number: the angle, or the scale factor. */
 export const ASKS: Partial<Record<GeoTool, string>> = { rotation: "Angle (°):", dilation: "Scale Factor:", regpoly: "Number of Sides:" };
 
@@ -1085,10 +1305,12 @@ export function prompt(tool: GeoTool, picked: string[], shapes: Map<string, Shap
   if (tool === "polygon") return picked.length < 3 ? "Select points" : "Select points; select the first again to finish";
   if (tool === "circle") return picked.length ? "Select a point on the circle" : "Select the centre";
   if (TRANSFORMS.has(tool)) {
-    if (!picked.length) return "Select the object to transform";
-    if (tool === "reflection") return "Select the line to reflect in";
-    if (tool === "translation") return picked.length === 1 ? "Select the start of the vector" : "Select the end of the vector";
-    return "Select the centre";
+    const by = tool === "reflection" ? "the line to reflect in" : tool === "translation" ? "the vector's two points" : "the centre";
+    const next = wants(tool, picked, shapes);
+    // Either may come first, but of two that could be both, the object is the last.
+    if (!picked.length) return `Select ${by}, then the object`;
+    if (next.length > 1) return tool === "translation" && picked.length === 1 ? "Select the end of the vector, or the object" : "Select the object to transform";
+    return tool === "translation" ? `Select the ${picked.length === 1 ? "start" : "end"} of the vector` : `Select ${by}`;
   }
   if (tool === "pointon") return "Select a line, circle, polygon or curve to put the point on";
   if (tool === "tangent") return picked.length ? "Select the point of tangency" : "Select a circle";
@@ -1111,6 +1333,8 @@ export function prompt(tool: GeoTool, picked: string[], shapes: Map<string, Shap
  * One click with a tool: the object under the pointer (if any) and where it
  * is. Picks what the tool takes, or puts a new point there when it takes a
  * point; once it has all it needs, builds the object. Null: the click is ignored.
+ * frame: the analytic window showing on an opened file's Geometry page. plane: on a Graphs page, where the
+ * click is on its plane (cm), and whether it's the plane that's there (on), or the graph.
  */
 export function click(
   objs: GeoObj[],
@@ -1119,27 +1343,34 @@ export function click(
   hit: string | null,
   at: Pt,
   frame: AnalyticFrame | null = null,
+  plane?: { on: boolean; at: Pt },
 ): { objs: GeoObj[]; picked: string[]; built?: string; error?: string; ask?: string[] } | null {
   const shapes = resolve(objs);
   const w = wants(tool, picked, shapes);
+  // The page's second surface: a graph's plane, or a Geometry page's analytic window.
+  const second = plane ? planeFigures(objs) : windowUnits(objs);
+  const spot = (id: string) => (plane && second.has(id) ? plane.at : at);
   if (tool === "pointon") {
     const on = hit ? shapes.get(hit) : undefined;
     if (!hit || !on || on.t === "pt" || on.t === "value") return null;
     const id = nextLabel(objs);
-    return { objs: [...objs, { id, kind: "pointon", on: hit, ...(placeOn(objs, hit, at) ?? { t: 0 }) }], picked: [], built: id };
+    return { objs: [...objs, { id, kind: "pointon", on: hit, ...(placeOn(objs, hit, spot(hit)) ?? { t: 0 }) }], picked: [], built: id };
   }
   if (tool === "polygon" && hit === picked[0] && picked.length >= 3) return finish(objs, tool, picked);
   if (tool === "point" && hit && shapes.get(hit)?.t === "pt") return null;
   let id = hit && kinds(shapes.get(hit)).some((k) => w.includes(k)) ? hit : null;
-  // In the analytic window, a figure is all there or all on the page: the handheld takes nothing from the other (checked on a real CX II CAS).
-  const inWindow = windowUnits(objs);
+  // A figure is all on the one surface or all on the other: the handheld takes nothing from the other, nor a new point
+  // there. Only where it makes no point, the second click of a line, a ray or a circle, does the figure go on over it
+  // (both checked on a real CX II CAS).
   const figure = picked.find((x) => shapes.get(x)?.t !== "value");
-  const there = id ? inWindow.has(id) : frame !== null && within(frame, at);
-  if (figure !== undefined && shapes.get(id ?? "")?.t !== "value" && inWindow.has(figure) !== there) return null;
+  let there = id ? second.has(id) : plane ? plane.on : frame !== null && within(frame, at);
+  if (figure !== undefined && !id && (tool === "line" || tool === "ray" || tool === "circle")) there = second.has(figure);
+  if (figure !== undefined && shapes.get(id ?? "")?.t !== "value" && second.has(figure) !== there) return null;
   if (!id) {
     if (!w.includes("point") && !w.includes("measurable")) return null;
     id = nextLabel(objs);
-    objs = [...objs, { id, kind: "point", x: at.x, y: at.y, ...(there && frame ? { unit: frame.unit } : {}) }];
+    const p = plane && there ? { ...plane.at, plane: true as const } : { x: at.x, y: at.y, ...(there && frame ? { unit: frame.unit } : {}) };
+    objs = [...objs, { id, kind: "point", ...p }];
   }
   if (picked.includes(id) && tool !== "polygon") return null;
   const next = [...picked, id];
@@ -1148,7 +1379,8 @@ export function click(
   if (tool === "point") return { objs, picked: [], built: id };
   if (next.length < count) return { objs, picked: next };
   // Rotation and Dilation have their object and centre: the number is asked for next (see transformWith).
-  return ASKS[tool] ? { objs, picked: [], ask: next } : finish(objs, tool, next);
+  const ordered = TRANSFORMS.has(tool) ? transformOrder(tool, next, id === hit ? shapes : resolve(objs)) : next;
+  return ASKS[tool] ? { objs, picked: [], ask: ordered } : finish(objs, tool, ordered);
 }
 
 /** Finish a Rotation or Dilation once its number is typed (or a Regular Polygon once its sides are). */
@@ -1158,7 +1390,8 @@ export function transformWith(objs: GeoObj[], tool: GeoTool, picked: string[], a
     const id = nextId(objs, "regpoly");
     return { objs: [...objs, { id, kind: "regpoly" as const, centre: picked[0]!, vertex: picked[1]!, n: amount }], built: id };
   }
-  const r = addSpec(objs, { type: tool, of: [picked[0]!], through: picked[1], ...(tool === "rotation" ? { angle: amount } : { factor: amount }) });
+  // Its points are left unnamed, for the page's own labelling (letterNewPoints).
+  const r = addSpecRaw(objs, { type: tool, of: [picked[0]!], through: picked[1], ...(tool === "rotation" ? { angle: amount } : { factor: amount }) });
   return "error" in r ? { error: r.error } : { objs: r.objs, built: r.id };
 }
 
@@ -1177,7 +1410,7 @@ function finish(objs: GeoObj[], tool: GeoTool, picked: string[]) {
     : tool === "reflection" ? { type: tool, of: [picked[0]!], to: picked[1] }
     : tool === "translation" ? { type: tool, of: [picked[0]!], points: picked.slice(1) }
     : { type: tool, points: picked };
-  const r = addSpec(objs, spec);
+  const r = addSpecRaw(objs, spec);
   return "error" in r ? { objs, picked: [], error: r.error } : { objs: r.objs, picked: [], built: r.id };
 }
 
@@ -1394,7 +1627,7 @@ function along(objs: GeoObj[], id: string, t: number, env: GeoEnv, out: Map<stri
   if (o?.kind === "locus") return traced(objs, o, t, env, out, work);
   if (o?.kind !== "transform") return undefined;
   const p = along(objs, o.of, t, env, out, work);
-  return p && mapping(o, out, env.window?.has(o.id) ? (env.graphAngle ?? env.angle) : env.angle)?.map(p);
+  return p && mapping(o, out, turnAngle(env, o.id))?.map(p);
 }
 
 /** How far a locus runs its driver along what it's on; along another locus, as far as that one's driver runs. */
@@ -1416,7 +1649,7 @@ export function settled(objs: GeoObj[], env: GeoEnv = {}): GeoObj[] {
   const own = inOwnUnits(objs);
   const work = newWork(own.objs);
   if (!objs.some((o) => o.kind === "pointon" && !o.driven && locusOf(work.byId, o.on))) return objs;
-  workOut(own.objs, own.objs, own.window.size ? { ...env, window: own.window } : env, new Map(), work);
+  workOut(own.objs, own.objs, fullEnv(objs, own.window, env), new Map(), work);
   return objs.map((o) => (o.kind === "pointon" && work.held.has(o.id) ? { ...o, t: work.held.get(o.id)!, driven: true } : o));
 }
 
@@ -1636,16 +1869,17 @@ export const redefinable = (o: GeoObj | undefined): boolean => o?.kind === "poin
  * a line, circle, polygon or curve, it's a point on that object; anywhere
  * else, a free point there. What's built on it follows. An object built on
  * the point itself can't take it (that would go round in a circle), so the
- * point is left free there instead.
+ * point is left free there instead. at is in the units of what the point is part of (cm on a graph's plane).
  */
 export function redefinePoint(objs: GeoObj[], id: string, hit: string | null, at: Pt): GeoObj[] {
   const o = objs.find((x) => x.id === id);
   if (!redefinable(o)) return objs;
   const below = dependents(objs, id);
-  // A point of the analytic window stays one, so it only goes on what's in the window too.
+  // A point of the analytic window stays one, so it only goes on what's in the window too; so with a graph's plane.
   const inWindow = windowUnits(objs);
   const unit = inWindow.get(id);
-  const target = hit && hit !== id && !below.has(hit) && inWindow.has(hit) === Boolean(unit) ? hit : null;
+  const plane = planeFigures(objs);
+  const target = hit && hit !== id && !below.has(hit) && inWindow.has(hit) === Boolean(unit) && plane.has(hit) === plane.has(id) ? hit : null;
   const shapes = resolve(objs);
   const s = target ? shapes.get(target) : undefined;
   const keep = { ...(o!.hidden ? { hidden: true } : {}), ...(o!.attrs ? { attrs: o!.attrs } : {}), ...(o!.label ? { label: o!.label } : {}), ...(o!.cond ? { cond: o!.cond } : {}) };
@@ -1656,7 +1890,7 @@ export function redefinePoint(objs: GeoObj[], id: string, hit: string | null, at
   const next: GeoObj =
     target && s && (s.t === "line" || s.t === "circle" || s.t === "poly" || s.t === "curve")
       ? { id, kind: "pointon", on: target, ...(placeOn(objs, target, at) ?? { t: 0 }), ...keep }
-      : { id, kind: "point", x: Number(at.x.toFixed(4)), y: Number(at.y.toFixed(4)), ...(unit ? { unit } : {}), ...keep };
+      : { id, kind: "point", x: Number(at.x.toFixed(4)), y: Number(at.y.toFixed(4)), ...(unit ? { unit } : {}), ...(plane.has(id) ? { plane: true as const } : {}), ...keep };
   // The point and what's built on it go after what it now sits on, so each is worked out from what's before it.
   const moved = objs.filter((x) => x.id === id || below.has(x.id)).map((x) => (x.id === id ? next : x));
   return [...objs.filter((x) => x.id !== id && !below.has(x.id)), ...moved];

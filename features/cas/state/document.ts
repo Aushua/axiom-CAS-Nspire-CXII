@@ -3,7 +3,7 @@
 import { emptyEdit, type EditState } from "../math/editor";
 import type { Row } from "../math/tree";
 import { STANDARD, type GraphWindow, type Mark, type Tool } from "../graphs/model";
-import { geoAngleOf, graphAngleOf, type GeoObj, type GeoTool } from "../geometry/model";
+import { geoAngleOf, graphAngleOf, type GeoCond, type GeoObj, type GeoTool } from "../geometry/model";
 import type { AngleUnit } from "../geometry/numeric";
 import type { Look3D, View3D } from "../graphs/view3d";
 import type { PageGroup } from "./layout";
@@ -76,17 +76,19 @@ export type GraphFunction = {
   hidden?: boolean;
   /** Attributes: line weight, style and colour (a palette name); unset is the handheld's default. */
   attrs?: { weight?: "Thin" | "Medium" | "Thick"; style?: "Continuous" | "Dotted" | "Dashed"; colour?: string };
-  /** Set Conditions: shown only while this holds (as typed, and as Giac tests it). */
+  /** Set Conditions' Show When, Line Color and Fill Color (as typed, and for the engine): drawn unless the first is false, in the colour the second's number picks. */
   condition?: { text: string; giac: string };
+  line?: { text: string; giac: string };
+  fill?: { text: string; giac: string };
 };
 
-/** A Text on a Graphs page, at a point of the graph. */
-export type GraphText = { x: number; y: number; text: string };
+/** A Text on a Graphs page, at a point of the graph; plane: of its plane (cm), where it was put in the Plane Geometry view. hidden and colour: only as its conditions have it drawn (graphs/conditions.ts). */
+export type GraphText = { x: number; y: number; text: string; plane?: true; cond?: GeoCond; hidden?: boolean; colour?: string };
 
 /** A relation in x and y: x²+y²=4 draws a curve, y<x+1 shades a region. */
 export type RelationOp = "=" | "<" | ">" | "≤" | "≥" | "≠";
-/** colour: its own (a palette name or hex), as a file from the handheld gives each curve; unset follows its place after the functions. */
-export type GraphRelation = { n: number; text: string; row: Row; op: RelationOp; hidden?: boolean; colour?: string };
+/** colour: its own (a palette name or hex), as a file from the handheld gives each curve; unset follows its place after the functions. cond: its Set Conditions, as typed; inside: the region's colour, only as they have it drawn (graphs/conditions.ts). */
+export type GraphRelation = { n: number; text: string; row: Row; op: RelationOp; hidden?: boolean; colour?: string; cond?: GeoCond; inside?: string };
 
 /** A parametric curve: x(t) and y(t) for t from tmin to tmax in steps of tstep. */
 export type GraphParametric = {
@@ -103,6 +105,8 @@ export type GraphParametric = {
   polar?: boolean;
   /** Its own colour (a palette name or hex), as a file from the handheld gives it; unset follows its place after the relations. */
   colour?: string;
+  /** Its Set Conditions, as typed. */
+  cond?: GeoCond;
 };
 
 /**
@@ -149,10 +153,12 @@ export type GraphSequence = {
   colour?: string;
   joined?: boolean;
   dots?: number;
+  /** Its Set Conditions, as typed. */
+  cond?: GeoCond;
 };
 
 /** A Custom sequence plot: one sequence's terms (x) against another's (y). colour and joined come from a .tns file, as a sequence's do. */
-export type CustomPlot = { n: number; x: number; y: number; hidden?: boolean; colour?: string; joined?: boolean };
+export type CustomPlot = { n: number; x: number; y: number; hidden?: boolean; colour?: string; joined?: boolean; cond?: GeoCond };
 
 /** The Differential Equation dialog's settings, one set per page; defaults as on the handheld. */
 export type DESettings = {
@@ -262,12 +268,21 @@ export type GraphsPage = {
   picked?: string[];
   /** Graphs' labels hidden or deleted on their own (label:f1 …): the graph stays. */
   hiddenLabels?: string[];
+  /** Graphs' labels' own Set Conditions (label:f1 …), apart from their graphs'. */
+  labelConds?: Record<string, GeoCond>;
   /** The pointer the arrows move over the graph (fractions of its width and height, from the top left), once they have. */
   ptr?: { x: number; y: number };
   /** MathDraw: a stroke drawn on the graph becomes the line or circle it looks like. */
   mathDraw?: boolean;
   /** View: Graphing (unset), Plane Geometry (no axes) or 3D Graphing. */
   view?: "plane" | "3d";
+  /**
+   * The page's plane, which Plane Geometry shows and the graph is laid over: what of it is in view, as a Geometry
+   * page's, and where on it the analytic window's frame is (cm; PLANE_FRAME unless a file says), which only that
+   * view has. What's on it are the objects of geo that planeFigures gives, and the texts marked plane. Set once the
+   * page has shown Plane Geometry; unset on a page saved in that view before the two were apart (withPlanes).
+   */
+  plane?: { x: number; y: number; w: number; frame?: PlaneFrame };
   /** 3D Graphing's surfaces z1(x, y) …, and how the view is turned. */
   surfaces?: { n: number; text: string; row: Row; hidden?: boolean; look?: Look3D }[];
   /** 3D Graphing's parametric surfaces xp1(t, u), yp1, zp1 …, drawn over range: tmin, tmax, umin, umax (3D Plot Parameters). */
@@ -691,13 +706,54 @@ export const problemOf = (p: Page | undefined): number => p?.problem ?? 1;
 
 /**
  * What a figure on a graph is measured in: angles in the page's Graphing Angle, lengths in u, the axes'
- * units; in its Plane Geometry view the Geometry Angle (Degree unless changed), and cm. Auto, and a Graphing
- * Angle not set, is the document's angle (`angle`). All checked on a real CX II CAS.
+ * units; one on its plane in the Geometry Angle (geoAngle: Degree unless changed), and cm, whichever view
+ * shows. Auto, and a Graphing Angle not set, is the document's angle (`angle`). All checked on a real CX II CAS.
  */
-export const graphMeasures = (p: GraphsPage, angle: AngleUnit): { angle: AngleUnit; unit: "cm" | "u" } => ({
-  angle: p.view === "plane" ? geoAngleOf(p, angle) : graphAngleOf(p, angle),
-  unit: p.view === "plane" ? "cm" : "u",
+export const graphMeasures = (p: GraphsPage, angle: AngleUnit): { angle: AngleUnit; geoAngle: AngleUnit; unit: "u" } => ({
+  angle: graphAngleOf(p, angle),
+  geoAngle: geoAngleOf(p, angle),
+  unit: "u",
 });
+
+/** The analytic window's frame on a page's plane, in cm. */
+export type PlaneFrame = { xmin: number; xmax: number; ymin: number; ymax: number };
+/** Where the handheld puts it: 9.6 by 7.1 cm, left of the middle (checked on a real CX II CAS). */
+export const PLANE_FRAME: PlaneFrame = { xmin: -12, xmax: -2.4, ymin: -5.24, ymax: 1.86 };
+/** What a page's plane shows until it's moved: as a new Geometry page (geometry-app.tsx's VIEW). */
+export const PLANE_VIEW = { x: 0, y: 0, w: 32 };
+
+/** Whether a Graphs page shows only its plane: Plane Geometry with the analytic window hidden. */
+export const showsPlane = (p: GraphsPage): boolean => p.view === "plane" && p.hideAnalytic !== false;
+
+/** The range a Graphs page is drawn over: its window, or where only its plane shows, what's in view of that, in cm. */
+export function shownWindow(p: GraphsPage): GraphWindow {
+  if (!showsPlane(p)) return p.window;
+  const { x, y, w } = p.plane ?? PLANE_VIEW;
+  // The screen is two thirds as high as it's wide.
+  return { ...p.window, xmin: x - w / 2, xmax: x + w / 2, ymin: y - w / 3, ymax: y + w / 3 };
+}
+
+/**
+ * A document from before a page's plane and its graph were apart, as it is now: Plane Geometry drew the graph's
+ * drawings then, one unit a centimetre, so on a page saved in that view they're the plane's, where they were.
+ */
+export function withPlanes(doc: CasDocument): CasDocument {
+  const older = (p: Page): p is GraphsPage => p.kind === "graphs" && showsPlane(p) && !p.plane;
+  if (!doc.pages.some(older)) return doc;
+  return {
+    ...doc,
+    pages: doc.pages.map((p) => {
+      if (!older(p)) return p;
+      const { xmin, xmax, ymin, ymax } = p.window;
+      return {
+        ...p,
+        plane: { x: (xmin + xmax) / 2, y: (ymin + ymax) / 2, w: xmax - xmin },
+        ...(p.geo ? { geo: { ...p.geo, objects: p.geo.objects.map((o) => (o.kind === "point" || o.kind === "measure" || o.kind === "calc" || o.kind === "coords" ? { ...o, plane: true as const } : o)) } } : {}),
+        ...(p.texts ? { texts: p.texts.map((t) => ({ ...t, plane: true as const })) } : {}),
+      };
+    }),
+  };
+}
 
 /**
  * What a page shows while it's being worked on, rather than what it holds:

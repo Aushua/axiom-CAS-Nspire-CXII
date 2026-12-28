@@ -12,8 +12,8 @@ import type { Key } from "../../keys";
 import { rowToLinear } from "../../math/tree";
 import type { Menu, MenuAction, MenuItem } from "../../menus/types";
 import { letter } from "../../lists/sheet";
-import { graphMeasures, pageLabel, type AppKind, type CasDocument, type GeometryPage, type GraphsPage, type Page } from "../../state/document";
-import { addSpec, describe as describeGeometry, geoAngleOf, graphAngleOf, remove as removeGeometry, type GeoSpec } from "../../geometry/model";
+import { graphMeasures, pageLabel, PLANE_VIEW, showsPlane, type AppKind, type CasDocument, type GeometryPage, type GraphsPage, type Page } from "../../state/document";
+import { addSpec, describe as describeGeometry, geoAngleOf, graphAngleOf, offPlane, planeFigures, remove as removeGeometry, type GeoSpec } from "../../geometry/model";
 import { graphName, graphsOf, memberFn, membersOf, ownerFn } from "../../graphs/family";
 import { sameMark, type AnalyzeKind, type Mark } from "../../graphs/model";
 import { runText } from "../../notes/model";
@@ -217,7 +217,7 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         relations: (p.relations ?? []).map((r) => ({ name: `rel${r.n}`, expr: r.text })),
         parametrics: (p.parametrics ?? []).map((c) => (c.polar ? { [`r${c.n}(θ)`]: c.x, θ: [c.tmin, c.tmax, c.tstep] } : { n: c.n, x: c.x, y: c.y, t: [c.tmin, c.tmax, c.tstep] })),
         differentialEquations: (p.des ?? []).map((d) => ({ n: d.n, [`y${d.y}'`]: d.rhs, ...(d.x0 !== undefined ? { x0: d.x0, y0: d.y0 } : {}) })),
-        ...(p.view === "3d" ? { view: "3D Graphing" } : {}),
+        ...(p.view === "3d" ? { view: "3D Graphing" } : p.view === "plane" ? { view: planeSaid(p) } : {}),
         ...(p.surfaces?.length ? { surfaces: p.surfaces.map((z) => ({ name: `z${z.n}(x,y)`, expr: z.text, ...(z.hidden ? { hidden: true } : {}) })) } : {}),
         ...(p.psurfaces?.length ? { parametricSurfaces: p.psurfaces.map((s) => ({ n: s.n, [`xp${s.n}(t,u)`]: s.texts[0], [`yp${s.n}(t,u)`]: s.texts[1], [`zp${s.n}(t,u)`]: s.texts[2], range: { tmin: s.range[0], tmax: s.range[1], umin: s.range[2], umax: s.range[3] } })) } : {}),
         scatterPlots: p.scatters ?? [],
@@ -229,7 +229,7 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         // Geometry tools used on the graph: the construction over it, in the graph's coordinates.
         ...(p.geo?.objects.length
           ? {
-              constructionUnits: `lengths in ${graphMeasures(p, angle).unit}, angles in ${ANGLE_WORDS[graphMeasures(p, angle).angle]}`,
+              constructionUnits: `lengths in ${graphMeasures(p, angle).unit}, angles in ${ANGLE_WORDS[graphMeasures(p, angle).angle]}${planeFigures(p.geo.objects).size ? `; an object with onPlane is on the page's plane, not its graph: from the middle of the plane in cm, angles in ${ANGLE_WORDS[graphMeasures(p, angle).geoAngle]}` : ""}`,
               construction: describeGeometry(p.geo.objects, graphEnvOf(p, values, settings)),
             }
           : {}),
@@ -281,6 +281,12 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
       return { ...base, app: p.app, note: "This app isn't built in Axiom; the page is kept so the document stays whole." };
   }
 }
+
+/** Plane Geometry on a Graphs page, in words. */
+const planeSaid = (p: GraphsPage) => {
+  const { x, y, w } = p.plane ?? PLANE_VIEW;
+  return `Plane Geometry, the analytic window ${showsPlane(p) ? "hidden (the graph and what's on it don't show)" : "shown"}: the plane from x = ${num(x - w / 2)} to ${num(x + w / 2)} cm, centred on y = ${num(y)}`;
+};
 
 /** What a Geometry page's values are worked out with: the problem's variables, its own sliders over them, and its settings. */
 const geoEnvOf = (p: GeometryPage, values: Record<string, number>, settings: Settings) => ({ vars: { ...values, ...Object.fromEntries((p.sliders ?? []).map((sl) => [sl.name, sl.value])) }, digits: digitsOf(p, settings), angle: geoAngleOf(p, settings.angle), graphAngle: graphAngleOf(p, settings.angle) });
@@ -346,19 +352,23 @@ export function describeScreen(s: AgentSnapshot): string {
       }
       case "graphs": {
         const w = p.window;
-        out.push(`Window: x from ${said(w.xmin)} to ${said(w.xmax)}, y from ${said(w.ymin)} to ${said(w.ymax)}.`);
-        const shown = p.functions.filter((f) => !f.hidden);
-        out.push(shown.length ? `Graphed: ${shown.map((f) => `f${f.n}(x)=${f.text}${familyOf(p, f) ? ` (graphs ${familyOf(p, f)!.join(", ")})` : ""}`).join("; ")}.` : "No functions graphed.");
-        const hidden = p.functions.filter((f) => f.hidden);
+        // Plane Geometry with its analytic window hidden leaves out the graph and what's on it.
+        const g = showsPlane(p) ? { ...p, functions: [], relations: [], marks: [] } : p;
+        if (p.view === "plane") out.push(`View: ${planeSaid(p)}.`);
+        if (g === p) out.push(`Window: x from ${said(w.xmin)} to ${said(w.xmax)}, y from ${said(w.ymin)} to ${said(w.ymax)}.`);
+        const shown = g.functions.filter((f) => !f.hidden);
+        if (g === p) out.push(shown.length ? `Graphed: ${shown.map((f) => `f${f.n}(x)=${f.text}${familyOf(p, f) ? ` (graphs ${familyOf(p, f)!.join(", ")})` : ""}`).join("; ")}.` : "No functions graphed.");
+        const hidden = g.functions.filter((f) => f.hidden);
         if (hidden.length) out.push(`Hidden: ${hidden.map((f) => `f${f.n}`).join(", ")}.`);
-        if (p.relations?.length) out.push(`Relations: ${p.relations.map((r) => r.text).join("; ")}.`);
-        const marks = p.marks.filter((m) => !m.gone);
+        if (g.relations?.length) out.push(`Relations: ${g.relations.map((r) => r.text).join("; ")}.`);
+        const marks = g.marks.filter((m) => !m.gone);
         if (marks.length)
           out.push(`Marked: ${marks.map((m) => (m.kind === "area" ? `area ${said(m.value)} under ${graphName(m.fn)} on [${said(m.a)}, ${said(m.b)}]` : m.kind === "slope" ? `dy/dx ${said(m.value)} of ${graphName(m.fn)} at x=${said(m.x)}` : m.kind === "line" ? `${m.title} ${m.text ?? `${said(m.a)}x+${said(m.b)}y=${said(m.c)}`}` : m.kind === "chord" ? `${m.title} ${m.text}` : m.kind === "value" ? `${m.title} ${m.text ?? said(m.value)}` : `${m.title ?? "point"} (${m.text ? m.text.join(", ") : `${said(m.x)}, ${said(m.y)}`})`)).join("; ")}.`);
         if (p.sliders?.length) out.push(`Sliders: ${p.sliders.map((x) => `${x.name} = ${x.value}`).join(", ")}.`);
         if (p.geo?.objects.length && p.view !== "3d" && !p.table) {
-          const objs = describeGeometry(p.geo.objects, graphEnvOf(p, s.geoValues, s.settings));
-          out.push(`Drawn on the graph: ${objs.slice(0, 20).map((o) => JSON.stringify(o)).join("; ")}${objs.length > 20 ? "; …" : ""}`);
+          const off = g !== p ? offPlane(p.geo.objects) : null;
+          const objs = describeGeometry(p.geo.objects, graphEnvOf(p, s.geoValues, s.settings)).filter((o) => !off?.has(String(o.id)));
+          if (objs.length) out.push(`Drawn on the ${off ? "plane" : "graph"}: ${objs.slice(0, 20).map((o) => JSON.stringify(o)).join("; ")}${objs.length > 20 ? "; …" : ""}`);
         }
         break;
       }
@@ -966,7 +976,7 @@ export const TOOLS: AgentTool[] = [
     name: "construct_geometry",
     title: "Construct geometry",
     description:
-      "On the active Geometry page: add objects in order (each may use the ones before it), move free points (a point with an existing name moves, and everything built on it follows), remove objects (with what's built on them), or clear the page. Lengths are cm, angles degrees; unless the student has panned or zoomed (read_page says), the page shows x from -10 to 10 and y about -7 to 7, so keep figures inside that. Points are named with a capital letter (A, B, C1); a transformed point's image is named with a prime (A'). Refer to a line by its id (returned) or by two point names (\"AB\"). Measurements (length, area, perimeter, angle, slope) appear on the page and their values come back; store: a variable name keeps the value in that variable for the problem's Calculator pages, updated as the figure changes. Transformations (symmetry, reflection, translation, rotation, dilation) make a live image of each object in of. calculate (Actions ▸ Calculate) puts expr's value at x, y, kept up to date as the figure moves. redefine (Actions ▸ Redefine) gives point name a new definition: on the object to (a line, circle, polygon), merged into the point to, or free at x, y; what's built on it follows. All or nothing: if one object fails, nothing is added and the error says which.",
+      "On the active Geometry page, or over the graph on a Graphs page (in the graph's units, or in cm on its plane while it's in Plane Geometry view; a figure can't join the two): add objects in order (each may use the ones before it), move free points (a point with an existing name moves, and everything built on it follows), remove objects (with what's built on them), or clear the page. Lengths are cm, angles degrees; unless the student has panned or zoomed (read_page says), the page shows x from -10 to 10 and y about -7 to 7, so keep figures inside that. Points are named with a capital letter (A, B, C1); a transformed point's image is named with a prime (A'). Refer to a line by its id (returned) or by two point names (\"AB\"). Measurements (length, area, perimeter, angle, slope) appear on the page and their values come back; store: a variable name keeps the value in that variable for the problem's Calculator pages, updated as the figure changes. Transformations (symmetry, reflection, translation, rotation, dilation) make a live image of each object in of. calculate (Actions ▸ Calculate) puts expr's value at x, y, kept up to date as the figure moves. redefine (Actions ▸ Redefine) gives point name a new definition: on the object to (a line, circle, polygon), merged into the point to, or free at x, y; what's built on it follows. All or nothing: if one object fails, nothing is added and the error says which.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1003,11 +1013,14 @@ export const TOOLS: AgentTool[] = [
       },
     },
     run: async (a, h) => {
-      const p = await need(h, "geometry");
-      let objects = a.clear ? [] : p.objects;
+      const g = active(h);
+      const graph = g?.kind === "graphs" && g.view !== "3d" && !g.table ? await need(h, "graphs") : null;
+      if (graph && (a.axes !== undefined || a.grid !== undefined)) throw new Error("axes and grid are a Geometry page's; on a Graphs page use run_menu. Nothing was changed.");
+      const had = graph ? (graph.geo?.objects ?? []) : (await need(h, "geometry")).objects;
+      let objects = a.clear ? [] : had;
       if (Array.isArray(a.remove)) objects = removeGeometry(objects, (a.remove as unknown[]).map(String));
       for (const [i, spec] of ((a.objects as GeoSpec[]) ?? []).entries()) {
-        const r = addSpec(objects, spec);
+        const r = addSpec(objects, spec, graph?.view === "plane");
         if ("error" in r) throw new Error(`objects[${i}] (${spec.type}${spec.name ? ` ${spec.name}` : ""}): ${r.error}. Nothing was changed.`);
         objects = r.objs;
       }

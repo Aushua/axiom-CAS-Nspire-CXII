@@ -9,7 +9,7 @@ import { selection } from "../math/editor";
 import { MathView } from "../math/render";
 import { parse } from "../math/ast";
 import { astToRow, chars } from "../math/tree";
-import { DE_DEFAULTS, type GraphRelation, type GraphsPage } from "../state/document";
+import { DE_DEFAULTS, PLANE_VIEW, showsPlane, type GraphRelation, type GraphsPage, type GraphText, type PlaneFrame } from "../state/document";
 import {
   nearestAlong,
   parseNumbers,
@@ -32,8 +32,8 @@ import { formatFloat } from "../engine/format";
 import { placingValue } from "./graph-keys";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
-import { autoColour, dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { acrossWindow, autoScale, belowOthers, deName, endNumber, fnName, isPar, isStandardWindow, labelRow, pageNumber, parNames, placePointLabels, relName, stopAt, tickNumber, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
+import { autoColour, conditionColour, dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
+import { acrossWindow, autoScale, deName, endNumber, fnName, isPar, isStandardWindow, labelRow, pageNumber, parNames, placePointLabels, relName, stopAt, tickNumber, wheelZoom, type GraphWindow, type Samples, type TraceStop, belowOthers } from "./model";
 import { graphSaid } from "../a11y";
 import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphTarget, type Labelled } from "./targets";
 import { seqTerms, type SeqTerms } from "./sequence";
@@ -105,11 +105,14 @@ export function GraphsApp({
   highlights = [],
   tableFns,
   onTableLine,
+  frame,
 }: {
   /** The problem's functions for the split-screen table's picker (the page's own when unset). */
   tableFns?: TableFn[];
   /** The table's cursor cell as its line shows it, for Copy. */
   onTableLine?: (text: string) => void;
+  /** The analytic window's frame on the page's plane (cm), in Plane Geometry with it showing: the graph is drawn in it. */
+  frame?: PlaneFrame;
   page: GraphsPage;
   /** The engine in the page's Graphing Angle, and for its split-screen table in the document's (checked on a real CX II CAS). */
   giac: Giac | null;
@@ -180,7 +183,9 @@ export function GraphsApp({
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0, sw: 0 });
+  /** What's under the insides of the figures drawn on the graph: inequalities' regions, the grid and shading. */
+  const paper = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0, sw: 0, sh: 0 });
   const [samples, setSamples] = useState<Samples[]>([]);
   const [toolY, setToolY] = useState<number>(NaN);
   /** Trace All: each visible function's value at the trace's x. */
@@ -199,7 +204,7 @@ export function GraphsApp({
     const el = box.current;
     const r = root.current;
     if (!el || !r) return;
-    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight, sw: r.clientWidth }));
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight, sw: r.clientWidth, sh: r.clientHeight }));
     ro.observe(el);
     ro.observe(r);
     return () => ro.disconnect();
@@ -208,7 +213,7 @@ export function GraphsApp({
   // Resample whenever the functions or the window change.
   // Slider values are part of every curve's key: moving one redraws them.
   const sliderKey = (page.sliders ?? []).map((sl) => `${sl.name}=${sl.value}`).join("|");
-  const fnKey = page.functions.map((f) => `${f.n}:${f.text}:${f.hidden ? 1 : 0}:${f.condition?.giac ?? ""}`).join("|") + sliderKey;
+  const fnKey = page.functions.map((f) => `${f.n}:${f.text}:${f.hidden ? 1 : 0}:${f.condition?.giac ?? ""}:${f.line?.giac ?? ""}`).join("|") + sliderKey;
   /**
    * Curves whose sampling stopped the engine (a Giac exception restarts it): skipped until they change.
    * Without this, the restart made the page ready again, which sampled the same curve again, forever,
@@ -242,13 +247,15 @@ export function GraphsApp({
         if (f.hidden) continue;
         const key = `${fnName(page.id, f.n)}:${f.text}:${sliderKey}:${w.xmin},${w.xmax}`;
         if (crashed.current.has(key)) continue;
-        // Set Conditions: drawn only while its condition holds.
-        if (f.condition && !/^(true|1)$/.test((await giac(`evalb(${f.condition.giac})`)).trim())) continue;
+        // Set Conditions: drawn whole unless Show When is false, even when it's in x or has no value (checked on a real CX II CAS).
+        if (f.condition && /^(false|0)$/.test((await giac(`evalb(${f.condition.giac})`)).trim())) continue;
         let raw = "";
         const s = await sample(async (c) => (raw = await giac(c)), fnName(page.id, f.n), f.n, w);
         // Interrupted is another command's restart, not this curve's: it's sampled again once the engine is back.
         if (/^Error:/.test(raw.trim()) && !/Interrupted/.test(raw)) crashed.current.add(key);
-        out.push(...s);
+        // Its Line Color colours the curve and its label; Fill Color shows nothing on a function there either.
+        const colour = f.line && conditionColour(parseNumbers(await giac(`evalf(${f.line.giac})`))[0] ?? NaN);
+        out.push(...s.map((g) => ({ ...g, colour })));
       }
       if (!cancelled) {
         setSamples(out);
@@ -463,7 +470,7 @@ export function GraphsApp({
     [page.functions, degrees],
   );
   const placeAt = (name: string, e: { clientX: number; clientY: number }) => {
-    const r = box.current!.getBoundingClientRect();
+    const r = (frame ? root : box).current!.getBoundingClientRect();
     onSliderPlace(name, {
       x: Math.min(0.9, Math.max(0, (e.clientX - r.left) / r.width)),
       y: Math.min(0.9, Math.max(0, (e.clientY - r.top) / r.height)),
@@ -816,18 +823,22 @@ export function GraphsApp({
   }, [page.pathPlot, page.pathSeconds]);
 
   useEffect(() => {
-    const c = canvas.current;
-    if (!c || !size.w) return;
+    if (!size.w) return;
     const dpr = window.devicePixelRatio || 1;
-    c.width = size.w * dpr;
-    c.height = size.h * dpr;
-    const g = c.getContext("2d");
-    if (!g) return;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const [under, g] = [paper.current, canvas.current].map((c) => {
+      if (!c) return null;
+      c.width = size.w * dpr;
+      c.height = size.h * dpr;
+      const to = c.getContext("2d");
+      to?.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return to;
+    });
+    if (!under || !g) return;
     const halos: { n: number; colour: string; solid?: boolean }[] = highlights.flatMap((h) => (h.target.kind === "fn" ? [{ n: h.target.n, colour: flagHex(h.tone) }] : []));
-    if (hoverFn && !tool) halos.push({ n: hoverFn.n, colour: fnColour(page, hoverFn.n), solid: true });
+    if (hoverFn && !tool) halos.push({ n: hoverFn.n, colour: samples.find((s) => s.n === hoverFn.n)?.colour ?? fnColour(page, hoverFn.n), solid: true });
     // A graph being dragged is drawn from its new shape until the engine has it.
     const shown = shaped ? samples.map((sm) => (sm.n === shaped.n ? { ...sm, ys: sm.xs.map((x) => shapeAt(shaped.shape, x)) } : sm)) : samples;
+    drawPaper(under, size.w, size.h, page, shown, grids);
     draw(g, size.w, size.h, size.sw, page, shown, toolY, grids, pars, field, solutions, halos);
     const toX = (x: number) => ((x - page.window.xmin) / (page.window.xmax - page.window.xmin)) * size.w;
     const toY = (y: number) => ((page.window.ymax - y) / (page.window.ymax - page.window.ymin)) * size.h;
@@ -954,6 +965,18 @@ export function GraphsApp({
     return null;
   };
 
+  // The page's plane: all of the page, under the graph or, in Plane Geometry, round the analytic window's frame.
+  const plane = page.plane ?? PLANE_VIEW;
+  const cm = (frame ? size.sw : size.w) / plane.w;
+  const framed = frame && { left: size.sw / 2 + (frame.xmin - plane.x) * cm, top: size.sh / 2 - (frame.ymax - plane.y) * cm, width: (frame.xmax - frame.xmin) * cm, height: (frame.ymax - frame.ymin) * cm };
+  /** Where a text's (0, 0) is in the box, and its units' sizes: the plane's cm, or the graph's. */
+  const textUnits = (t: GraphText) =>
+    t.plane
+      ? { left: (frame ? size.sw : size.w) / 2 - plane.x * cm - (framed?.left ?? 0), top: (frame ? size.sh : size.h) / 2 + plane.y * cm - (framed?.top ?? 0), x: cm, y: cm }
+      : { left: px(0), top: py(0), x: size.w / (w.xmax - w.xmin), y: size.h / (w.ymax - w.ymin) };
+  /** On the whole page rather than in the frame, over what's drawn on the plane. */
+  const wholePage = framed && { left: -framed.left, top: -framed.top, width: size.sw, height: size.sh };
+
   const fs = Math.max(10, size.sw * 0.04);
   // The labels' sizes as drawn, read after each render and before it's painted, so they're placed by what they really
   // take up; an estimate from the text stands in until a label has been drawn once.
@@ -988,9 +1011,11 @@ export function GraphsApp({
         }
       })
     : page.functions;
+  // The colour its Set Conditions give a function, or its own; one they hide has no label either.
+  const colourNow = (n: number) => samples.find((s) => s.n === n)?.colour ?? fnColour(page, n);
   // Each graph of a family has a label of its own, its name alone (f1_1, f1_2 …), as on the handheld.
   const named = fnsShown
-    .filter((f) => !f.hidden)
+    .filter((f) => !f.hidden && (!f.condition || samples.some((s) => ownerFn(s.n) === f.n)))
     .flatMap((f) => {
       const members = samples.filter((s) => ownerFn(s.n) === f.n && memberIndex(s.n) >= 0);
       return members.length ? members.map((s) => ({ ...f, n: s.n, text: "" })) : [f];
@@ -1008,7 +1033,8 @@ export function GraphsApp({
   const showLabels = !page.hideAnalytic && !page.gsettings?.hideLabels;
   // A selected label or text, or the one under the pointer, is lit, as the handheld shades it.
   const lit = (key: string) => (page.picked ?? []).includes(key) || (hoverT && isObj(hoverT.t) && objKey(hoverT.t) === key);
-  const labelLit = (g: Labelled) => (lit(objKey({ kind: "label", of: g })) ? "bg-casSelectSoft" : undefined);
+  // What's under a graph's label shows half through, so it reads over a region or a curve, as on the handheld (checked on a real CX II CAS).
+  const labelLit = (g: Labelled) => (lit(objKey({ kind: "label", of: g })) ? "bg-casSelectSoft" : "bg-casScreen/50");
   const textLit = (i: number) => (lit(objKey({ kind: "text", i })) ? "bg-casSelectSoft" : undefined);
   const fnBoxes = showLabels ? fnLabels.map((l) => ({ left: l.left, top: l.top, ...(labelSize[`f${l.f.n}`] ?? { w: fs * 0.6 * (6 + l.f.text.length), h: fs * 1.6 }) })) : [];
   // Analyze Conics' equations and lengths are placed with them; a value is where it was put, which they keep off.
@@ -1071,18 +1097,27 @@ export function GraphsApp({
   const passThrough = tool ? "pointer-events-none" : undefined;
   return (
     <div ref={root} className="absolute inset-0 flex border-t-[0.6cqw] border-casStrip">
+      {framed && page.image && <PagePicture image={page.image} />}
       <div
         ref={box}
         {...pointer}
         className={cn(
-          "relative min-w-0 flex-1 touch-none overflow-hidden",
+          "touch-none",
+          // In a frame the graph's labels and drawings aren't cut at its edge (checked on a real CX II CAS).
+          framed ? "absolute outline-[0.3cqw] outline-casInk" : "relative min-w-0 flex-1 overflow-hidden",
+          // A page with a picture behind it is clear: the picture is drawn under it (PagePicture).
+          !page.image && "bg-casScreen",
           tool ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
         )}
         // ✥ over a graph a drag would slide, ⤡ where it would stretch or turn it, as the handheld's pointer shows.
         // A pinned object shows the hand: it can be clicked, not dragged.
-        style={!tool && hoverFn?.mode ? { cursor: hoverFn.mode === "move" ? "move" : "nwse-resize" } : !tool && hoverT && isObj(hoverT.t) && isPinned(page, hoverT.t) ? { cursor: "pointer" } : undefined}
+        style={!tool && hoverFn?.mode ? { cursor: hoverFn.mode === "move" ? "move" : "nwse-resize", ...framed } : !tool && hoverT && isObj(hoverT.t) && isPinned(page, hoverT.t) ? { cursor: "pointer", ...framed } : framed}
       >
-        {page.image && <PagePicture image={page.image} />}
+        {page.image && !framed && <PagePicture image={page.image} />}
+        {/* The insides of the figures drawn on the page go between what's drawn here, as on the handheld: the plane's under the regions, the graph's over them and under its axes and curves (GeometryApp fills these; checked on a real CX II CAS). */}
+        <div aria-hidden data-figures="plane" className="pointer-events-none absolute inset-0" />
+        <canvas ref={paper} aria-hidden className="absolute inset-0 h-full w-full" />
+        <div aria-hidden data-figures="graph" className="pointer-events-none absolute inset-0" />
         <canvas ref={canvas} role="img" aria-label={graphSaid(page)} className="absolute inset-0 h-full w-full" />
         {kbdPtr && page.ptr && !tool && (
           <svg aria-hidden viewBox="0 0 12 18" className="pointer-events-none absolute z-10 text-casInk" style={{ left: page.ptr.x * size.w, top: page.ptr.y * size.h, width: fs * 0.8, height: fs * 1.2 }}>
@@ -1119,7 +1154,7 @@ export function GraphsApp({
             // w-max: its own width, not what's left before the edge, so it's measured (and placed) whole.
             className={cn("absolute w-max cursor-pointer", labelLit({ kind: "fn", n: ownerFn(f.n) }), passThrough)}
             // A family's names are small and light, as on the handheld.
-            style={{ left, top, color: fnColour(page, f.n), fontSize: memberIndex(f.n) < 0 ? fs : fs * 0.8 }}
+            style={{ left, top, color: colourNow(f.n), fontSize: memberIndex(f.n) < 0 ? fs : fs * 0.8 }}
           >
             <span className={cn("inline-flex items-center", memberIndex(f.n) < 0 && "font-bold")}>
               <span className="font-casmath">{graphName(f.n)}</span>
@@ -1238,18 +1273,19 @@ export function GraphsApp({
           })}
         {/* Plane Geometry's scale at the top right, as the Geometry app shows it: a bar one unit (1 cm) long at this zoom. */}
         {page.view === "plane" && !page.hideScale && size.w > 0 && (
-          <div aria-hidden className="pointer-events-none absolute top-[1.4cqw] right-[2cqw] flex flex-col items-center text-[2.8cqw] text-casInk">
-            <span className="h-[0.8cqw] border-x border-b border-casInk" style={{ width: `${size.w / (page.window.xmax - page.window.xmin)}px` }} />
+          <div aria-hidden className="pointer-events-none absolute top-[1.4cqw] right-[2cqw] flex flex-col items-center text-[2.8cqw] text-casInk" style={framed && { right: `calc(2cqw - ${size.sw - framed.left - framed.width}px)`, top: `calc(1.4cqw - ${framed.top}px)` }}>
+            <span className="h-[0.8cqw] border-x border-b border-casInk" style={{ width: `${cm}px` }} />
             <span className="italic">1 cm</span>
           </div>
         )}
+        <div className={wholePage ? "pointer-events-none absolute [&>*]:pointer-events-auto" : "contents"} style={wholePage && { ...wholePage, zIndex: 1 }}>
         {sliders.map((sl, k) => (
           <SliderView
             key={sl.name}
             slider={sl}
             index={k}
             fs={fs}
-            size={size}
+            size={wholePage ? { w: size.sw, h: size.sh } : size}
             active={sl.name === activeSlider}
             onValue={(v, final) => {
               setUsedSlider(sl.name);
@@ -1266,6 +1302,9 @@ export function GraphsApp({
             }}
           />
         ))}
+        {/* Move takes the pointer wherever it is on the page. */}
+        {wholePage && moving && <div className="absolute inset-0" />}
+        </div>
         {sliderMenu && (
           <SliderMenu
             slider={sliders.find((sl) => sl.name === sliderMenu.name)}
@@ -1280,7 +1319,11 @@ export function GraphsApp({
           />
         )}
         <ConicMarks page={page} px={px} py={py} fs={fs} at={new Map([...pointAt, ...values.map((v) => [v.i, v] as const)])} measured={measured} shown={shown} />
-        {(page.texts ?? []).map((t, i) => (
+        {(page.texts ?? []).map((t, i) => {
+          // Plane Geometry alone shows only the texts put there (checked on a real CX II CAS).
+          if (t.hidden || (showsPlane(page) && !t.plane)) return null;
+          const u = textUnits(t);
+          return (
           <div
             key={`text${i}`}
             data-gobj={objKey({ kind: "text", i })}
@@ -1288,14 +1331,14 @@ export function GraphsApp({
             onPointerDown={(e) => {
               if (e.button !== 0 || tool) return;
               e.stopPropagation();
-              textDrag.current = { i, dx: xAt(e.clientX) - t.x, dy: yAt(e.clientY) - t.y, moved: false, x0: e.clientX, y0: e.clientY };
+              textDrag.current = { i, dx: t.x - e.clientX / u.x, dy: t.y + e.clientY / u.y, moved: false, x0: e.clientX, y0: e.clientY };
               (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
             }}
             onPointerMove={(e) => {
               const d = textDrag.current;
               if (!d || d.i !== i) return;
               if (Math.abs(e.clientX - d.x0) + Math.abs(e.clientY - d.y0) > 3) d.moved = true;
-              if (d.moved && !isPinned(page, { kind: "text", i })) onTextMove?.(i, xAt(e.clientX) - d.dx, yAt(e.clientY) - d.dy);
+              if (d.moved && !isPinned(page, { kind: "text", i })) onTextMove?.(i, d.dx + e.clientX / u.x, d.dy - e.clientY / u.y);
             }}
             onPointerUp={() => {
               const d = textDrag.current;
@@ -1308,11 +1351,12 @@ export function GraphsApp({
               page.selected?.texts.includes(i) && "outline-dashed outline-1 outline-casSelect",
               textLit(i),
             )}
-            style={{ left: px(t.x), top: py(t.y), fontSize: fs }}
+            style={{ left: u.left + t.x * u.x, top: u.top - t.y * u.y, color: t.colour, fontSize: fs }}
           >
             {t.text}
           </div>
-        ))}
+          );
+        })}
         {page.selected?.marks.map((i) => {
           const m = page.marks[i];
           return (m?.kind === "point" || m?.kind === "slope") && !m.gone ? <div key={`sel${i}`} className="pointer-events-none absolute rounded-full border-2 border-casSelect" style={{ left: px(m.x) - fs * 0.6, top: py(m.y) - fs * 0.6, width: fs * 1.2, height: fs * 1.2 }} /> : null;
@@ -1384,6 +1428,7 @@ export function GraphsApp({
           <div
             onPointerDown={(e) => e.stopPropagation()}
             className="absolute inset-x-0 top-0 flex min-h-[9cqw] cursor-text items-center gap-[0.4em] border-b-[0.3cqw] border-casStrip bg-casScreen py-[1cqw] pl-[4.4cqw] pr-[2cqw] text-[4.4cqw]"
+            style={wholePage && { left: wholePage.left, top: wholePage.top, width: wholePage.width, zIndex: 1 }}
           >
             <span aria-hidden className="mr-[2cqw] h-[4cqw] w-[4cqw] shrink-0 border-[0.25cqw] border-casRule" />
             {page.entryKind === "par" && page.parDraft ? (
@@ -2149,11 +2194,10 @@ function holds(op: GraphRelation["op"], v: number): boolean {
 }
 
 /**
- * A relation on the canvas: an inequality's region shaded in its colour,
- * then the edge where left = right, traced cell by cell (marching squares).
+ * A relation's edge, where left = right, traced cell by cell (marching squares).
  * The edge is solid for =, ≤ and ≥, dashed for <, > and ≠, as on the handheld.
  */
-function drawRelation(
+function drawEdge(
   g: CanvasRenderingContext2D,
   W: number,
   H: number,
@@ -2166,33 +2210,6 @@ function drawRelation(
   const py = (y: number) => ((w.ymax - y) / (w.ymax - w.ymin)) * H;
   const X = (i: number) => w.xmin + (i / nx) * (w.xmax - w.xmin);
   const Y = (j: number) => w.ymin + (j / ny) * (w.ymax - w.ymin);
-  if (rel.op !== "=") {
-    // One pixel per grid cell, scaled up with smoothing: a soft edge rather
-    // than a staircase.
-    const off = document.createElement("canvas");
-    off.width = nx;
-    off.height = ny;
-    const o = off.getContext("2d");
-    if (o) {
-      const img = o.createImageData(nx, ny);
-      const [r, gr, b] = rgb(colour);
-      for (let j = 0; j < ny; j++)
-        for (let i = 0; i < nx; i++) {
-          const c = [vals[j]?.[i], vals[j]?.[i + 1], vals[j + 1]?.[i], vals[j + 1]?.[i + 1]].filter(
-            (v): v is number => v !== undefined && Number.isFinite(v),
-          );
-          if (!c.length || !holds(rel.op, c.reduce((s, v) => s + v, 0) / c.length)) continue;
-          const k = ((ny - 1 - j) * nx + i) * 4;
-          img.data[k] = r;
-          img.data[k + 1] = gr;
-          img.data[k + 2] = b;
-          img.data[k + 3] = 46;
-        }
-      o.putImageData(img, 0, 0);
-      g.imageSmoothingEnabled = true;
-      g.drawImage(off, 0, 0, W, H);
-    }
-  }
   g.strokeStyle = colour;
   g.lineWidth = Math.max(1.2, W * 0.004);
   // The edge is drawn in small pieces, one per cell, so a dash pattern would
@@ -2236,35 +2253,47 @@ function drawRelation(
   g.stroke();
 }
 
-function draw(
-  g: CanvasRenderingContext2D,
-  W: number,
-  H: number,
-  SW: number,
-  page: GraphsPage,
-  samples: Samples[],
-  toolY: number,
-  grids: RelGrid[],
-  pars: ParSamples[],
-  field: SlopeField | null,
-  solutions: { n: number; pts: [number, number][] }[],
-  /**
-   * The assistant highlighted these functions: a wide, faint stroke of its
-   * colour under each one's curve. A solid one is the graph under the
-   * pointer, drawn heavier in its own colour.
-   */
-  halos: { n: number; colour: string; solid?: boolean }[] = [],
-) {
+/** An inequality's region, half its colour: what's under it shows through, as on the handheld (checked on a real CX II CAS). */
+function drawRegion(g: CanvasRenderingContext2D, W: number, H: number, { nx, ny, vals }: RelGrid, rel: GraphRelation, colour: string) {
+  if (rel.op === "=") return;
+  // One pixel per grid cell, scaled up with smoothing: a soft edge rather
+  // than a staircase.
+  const off = document.createElement("canvas");
+  off.width = nx;
+  off.height = ny;
+  const o = off.getContext("2d");
+  if (o) {
+    const img = o.createImageData(nx, ny);
+    const [r, gr, b] = rgb(rel.inside ?? colour);
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const c = [vals[j]?.[i], vals[j]?.[i + 1], vals[j + 1]?.[i], vals[j + 1]?.[i + 1]].filter(
+          (v): v is number => v !== undefined && Number.isFinite(v),
+        );
+        if (!c.length || !holds(rel.op, c.reduce((s, v) => s + v, 0) / c.length)) continue;
+        const k = ((ny - 1 - j) * nx + i) * 4;
+        img.data[k] = r;
+        img.data[k + 1] = gr;
+        img.data[k + 2] = b;
+        img.data[k + 3] = 128;
+      }
+    o.putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(off, 0, 0, W, H);
+  }
+}
+
+/** What a graph's figures are drawn over: its inequalities' regions, the grid over them, and the shading under its curves. */
+function drawPaper(g: CanvasRenderingContext2D, W: number, H: number, page: GraphsPage, samples: Samples[], grids: RelGrid[]) {
   const w: GraphWindow = page.window;
   const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
   const py = (y: number) => ((w.ymax - y) / (w.ymax - w.ymin)) * H;
-  g.fillStyle = palette.casScreen;
-  // A page with a picture behind it leaves the canvas clear: the picture is drawn under it (PagePicture).
-  if (page.image) g.clearRect(0, 0, W, H);
-  else g.fillRect(0, 0, W, H);
-  // Hide Analytic Window: no axes, grid or graphs; marks and texts stay.
+  g.clearRect(0, 0, W, H);
   if (page.hideAnalytic) return;
-  const fs = Math.max(8, SW * 0.025);
+  for (const grid of grids) {
+    const rel = (page.relations ?? []).find((r) => r.n === grid.n);
+    if (rel) drawRegion(g, W, H, grid, rel, relColour(page, rel.n));
+  }
 
   // Grid.
   if (page.grid !== "none") {
@@ -2316,6 +2345,34 @@ function draw(
     g.closePath();
     g.fill();
   }
+}
+
+function draw(
+  g: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  SW: number,
+  page: GraphsPage,
+  samples: Samples[],
+  toolY: number,
+  grids: RelGrid[],
+  pars: ParSamples[],
+  field: SlopeField | null,
+  solutions: { n: number; pts: [number, number][] }[],
+  /**
+   * The assistant highlighted these functions: a wide, faint stroke of its
+   * colour under each one's curve. A solid one is the graph under the
+   * pointer, drawn heavier in its own colour.
+   */
+  halos: { n: number; colour: string; solid?: boolean }[] = [],
+) {
+  const w: GraphWindow = page.window;
+  const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
+  const py = (y: number) => ((w.ymax - y) / (w.ymax - w.ymin)) * H;
+  g.clearRect(0, 0, W, H);
+  // Hide Analytic Window: no axes, grid or graphs; marks and texts stay.
+  if (page.hideAnalytic) return;
+  const fs = Math.max(8, SW * 0.025);
 
   // A slope field: a short grey segment at the centre of each cell, at the
   // slope's angle on screen, all the same length.
@@ -2340,10 +2397,10 @@ function draw(
     g.stroke();
   }
 
-  // Relations go under the axes, as shading does on the handheld.
+  // Relations' edges go under the axes.
   for (const grid of grids) {
     const rel = (page.relations ?? []).find((r) => r.n === grid.n);
-    if (rel) drawRelation(g, W, H, grid, rel, relColour(page, rel.n));
+    if (rel) drawEdge(g, W, H, grid, rel, relColour(page, rel.n));
   }
 
   // Axes, a tick per scale unit, the window's end values and the axis names.
@@ -2404,7 +2461,7 @@ function draw(
   const searched = page.tool?.kind === "bounds" && samples.length > 1 ? page.tool.fn : page.pick;
   for (const s of samples) {
     const attrs = page.functions.find((f) => f.n === ownerFn(s.n))?.attrs;
-    g.strokeStyle = fnColour(page, s.n);
+    g.strokeStyle = s.colour ?? fnColour(page, s.n);
     g.lineWidth = Math.max(1.2, W * 0.004) * weightFactor(attrs?.weight) * (s.n === searched || ownerFn(s.n) === searched ? 2 : 1);
     g.setLineDash(dashPattern(attrs?.style));
     const path = new Path2D();

@@ -533,6 +533,61 @@ describe("differential equations", () => {
   });
 });
 
+describe("a function's Set Conditions", () => {
+  const when = (text: string) => ({ text, giac: text });
+  it("goes on its graph as typed, and comes back", () => {
+    const p = graphs({ functions: [fn(1, "x^2", { condition: when("0<a<3"), line: when("a+6"), fill: when("4") }), fn(2, "x+1")] });
+    const card = graphsCard(p);
+    expect(rawObjects(card).filter((o) => o.type === "graph").map((o) => [o.fields.lhf, o.fields.dlc, o.fields.dfc])).toEqual([["0<a and a<3", "a+6", "4"], [undefined, undefined, undefined]]);
+    expect(readGeoGrapher(rawObjects(card)).functions.map((f) => [f.text, f.cond])).toEqual([["x^2", { show: "0<a and a<3", line: "a+6", fill: "4" }], ["x+1", undefined]]);
+    // The function itself keeps its whole domain.
+    expect(graphsSym(p)[0]).toMatchObject({ name: "f1", value: "x^2" });
+  });
+
+  it("leaves a hidden graph its colours, and names the Show When that would bring it back", () => {
+    const p = graphs({ functions: [fn(1, "x^2", { hidden: true, condition: when("a>0"), line: when("7") })] });
+    expect(graphsUnwritten(p)).toEqual(["cond"]);
+    expect(readGeoGrapher(rawObjects(graphsCard(p))).functions).toMatchObject([{ hidden: true, cond: { line: "7" } }]);
+  });
+});
+
+describe("Set Conditions on everything else on a graph", () => {
+  const line = { show: "a<3", line: "4", fill: "8" };
+  const page = graphs({
+    functions: [fn(1, "x+1")],
+    relations: [{ n: 1, text: "x^2+y^2=9", op: "=", row: [], cond: line }],
+    parametrics: [
+      { n: 1, x: "t", y: "5", xRow: [], yRow: [], tmin: 0, tmax: 1, tstep: 0.1, cond: { line: "a+3" } },
+      { n: 1, x: "6", y: "", xRow: [], yRow: [], tmin: 0, tmax: 1, tstep: 0.1, polar: true, cond: { show: "a=2" } },
+    ],
+    sequences: [
+      { n: 1, rhs: "n", row: [], init: "", initValues: [], depth: 0, nmin: 1, nmax: 9, nstep: 1, cond: { line: "7" } },
+      { n: 2, rhs: "2*n", row: [], init: "", initValues: [], depth: 0, nmin: 1, nmax: 9, nstep: 1 },
+    ],
+    customPlots: [{ n: 1, x: 1, y: 2, cond: { show: "a>1" } }],
+    texts: [{ x: 1, y: 2, text: "hello", cond: { show: "a=2", line: "8" } }],
+    labelConds: { "label:f1": { show: "a=2", line: "6" }, "label:u2": { show: "a>2" } },
+  });
+  const conds = (g: ReturnType<typeof readGeoGrapher>) => [...g.relations, ...g.parametrics, ...g.sequences, ...g.customPlots, ...g.texts].map((o) => o.cond);
+
+  it("goes into the card as typed, and comes back", () => {
+    const g = readGeoGrapher(rawObjects(graphsCard(page)));
+    expect(conds(g)).toEqual([line, { line: "a+3" }, { show: "a=2" }, { line: "7" }, undefined, { show: "a>1" }, { show: "a=2", line: "8" }]);
+    expect(g.labelConds).toEqual(page.labelConds);
+    expect(graphsUnwritten(page)).toEqual([]);
+    // The variable they read, which the handheld works them out again for as it changes.
+    expect(rawObjects(graphsCard(page)).find((o) => o.fields.r_dexpr !== undefined)?.fields.expr).toBe("a");
+  });
+
+  it("a graph, a text or a label the handheld saved while its Show When was false isn't hidden for good", () => {
+    const saved = rawObjects(graphsCard(page)).map((o) => (o.fields.lhf ? { ...o, fields: { ...o.fields, asho: "0" } } : o));
+    const g = readGeoGrapher(saved);
+    expect(conds(g)).toHaveLength(7);
+    expect([...g.relations, ...g.parametrics, ...g.customPlots].map((o) => o.hidden)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(g.hiddenLabels).toEqual([]);
+  });
+});
+
 describe("tiExpression", () => {
   it("writes ℯ and 𝑖 as the handheld's own characters", () => {
     expect(tiExpression("ℯ^(x)-5")).toBe("^(x)-5");
@@ -544,15 +599,12 @@ describe("tiExpression", () => {
     expect(tiExpression("x^2|-1≤x≤2")).toBe("piecewise(x^2,-1≤x and x≤2)");
     expect(tiExpression("a*x|a=2")).toBe("a*x|a=2");
     expect(tiExpression("abs(x|1)")).toBe("abs(x|1)");
-    expect(tiExpression("x^2", "x>0")).toBe("piecewise(x^2,x>0)");
   });
 
   it("keeps a condition with or as it is, and splits only a real chain", () => {
     expect(tiExpression("x+3|x<-4 or x>4")).toBe("piecewise(x+3,x<-4 or x>4)");
     expect(tiExpression("x|x<-1 or 1<x<3")).toBe("piecewise(x,x<-1 or 1<x and x<3)");
     expect(tiExpression("x|x>-2 xor x>1")).toBe("piecewise(x,x>-2 xor x>1)");
-    expect(tiExpression("1", "x<-3 or x>3")).toBe("piecewise(1,x<-3 or x>3)");
-    expect(tiExpression("x|x>0", "x<-3 or x>3")).toBe("piecewise(x,x>0 and (x<-3 or x>3))");
     expect(unchain("4>x>-1")).toBe("4>x and x>-1");
     expect(unchain("1<x>0")).toBe("1<x>0");
   });
@@ -617,7 +669,7 @@ describe("drawings on a graph", () => {
     { id: "s2", kind: "transform", op: "rotation", of: "s1", by: ["C"], amount: -50 },
     { id: "m1", kind: "measure", what: "area", of: ["c1"], at: { x: 5, y: -14 } },
     { id: "k1", kind: "calc", expr: "2*a", vars: { a: "m1" }, at: { x: 9, y: -9 } },
-    { id: "e1", kind: "coords", of: "B" },
+    { id: "e1", kind: "coords", of: "B", hang: { t: 0, dx: 0.5, dy: -1 } },
   ];
   const raw = (degree?: number) => rawObjects(graphsCard(graphs({ window, geo: { objects } }), degree));
 
@@ -632,13 +684,78 @@ describe("drawings on a graph", () => {
     expect(raw().find((o) => o.type === "circle")!.fields["circle_p.r"]).toBe("3");
   });
 
+  it("keep where their words are, in cm from what they're about, and a label moved from its point", () => {
+    const words: GeoObj[] = [
+      { ...objects[0]!, labelAt: { x: -2, y: 1.5 } },
+      ...objects.slice(1, 6),
+      { id: "l1", kind: "line", a: "C", b: "D" },
+      { id: "c2", kind: "circle", centre: "D", through: "C" },
+      { id: "t1", kind: "polygon", pts: ["A", "C", "D"] },
+      { id: "m1", kind: "measure", what: "length", of: ["s1"], hang: { t: 0.25, dx: 0.5, dy: -0.25 } },
+      { id: "m2", kind: "measure", what: "area", of: ["c2"], hang: { t: 1, dx: 0, dy: 0 } },
+      { id: "m3", kind: "measure", what: "area", of: ["t1"], hang: { t: 1.5, dx: 0, dy: 0 } },
+      { id: "m4", kind: "measure", what: "angle", of: ["A", "C", "D"], hang: { t: 1, dx: 0.2, dy: -0.3 } },
+      { id: "e1", kind: "coords", of: "B", hang: { t: 0, dx: 0.5, dy: -1 } },
+      { id: "e2", kind: "coords", of: "l1", hang: { t: 2, dx: 0, dy: 0 } },
+      { id: "e3", kind: "coords", of: "c1", hang: { t: -0.5, dx: 0, dy: 0 } },
+    ];
+    const near = (h: object) => Object.fromEntries(Object.entries(h).map(([k, v]) => [k, expect.closeTo(v as number, 6)]));
+    const views: Partial<GraphsPage>[] = [{}, { view: "plane" }, { view: "plane", hideAnalytic: false }];
+    for (const view of views) {
+      const card = graphsCard(graphs({ window, functions: [fn(1, "x")], geo: { objects: words }, ...view }), Math.PI / 180);
+      const fig = { type: "fig", fields: Object.fromEntries(find(parse(card), "fig")!.kids.filter((k) => !k.kids.length).map((k) => [k.name, textOf(k).trim()])) };
+      const read = readGeoGrapher([...rawObjects(card), fig], undefined, Math.PI / 180);
+      expect(read.objects.flatMap((o) => (o.hang ? [o.hang] : []))).toEqual(words.flatMap((o) => (o.hang ? [near(o.hang)] : [])));
+      expect(read.objects.find((o) => o.label === "A")!.labelAt).toEqual(near({ x: -2, y: 1.5 }));
+    }
+  });
+
   it("measure in u, as the handheld does on a graph", () => {
     const area = raw().find((o) => o.fields.area_c !== undefined)!;
-    const text = raw().find((o) => o.type === "text" && o.fields.par === area.fields.id)!;
+    const text = raw().find((o) => o.type === "text" && o.fields.par?.split(" ")[0] === area.fields.id)!;
     expect(text.fields.chrs).toBe("1 1 1 0 0 1 28.27 u²");
     // Its box's top left corner, in cm: half its width left of the middle.
     const at = toPage(window, { x: 5, y: -14 });
     expect(Number(text.fields.x)).toBeCloseTo(at.x - textWidth("28.27 u²") / 2, 9);
+    // It hangs on the axes there, in their units, so Plane Geometry leaves it out.
+    expect([text.fields.par, Number(text.fields["an_text_.px"])]).toEqual([`${area.fields.id} 1`, expect.closeTo(5 - (textWidth("28.27 u²") / 2) * (20 / 32), 9)]);
+  });
+
+  it("go with the plane's, each on its own surface, in the view the page is in", () => {
+    const on = { plane: true as const };
+    const objects: GeoObj[] = [
+      { id: "A", kind: "point", x: 3, y: 4, ...on },
+      { id: "B", kind: "point", x: 0, y: 0, ...on },
+      { id: "m1", kind: "measure", what: "length", of: ["A", "B"], ...on },
+      { id: "C", kind: "point", x: 3, y: 4 },
+      { id: "D", kind: "point", x: 0, y: 8 },
+      { id: "m2", kind: "measure", what: "length", of: ["C", "D"], at: { x: 1, y: 2 } },
+    ];
+    const texts = [{ x: 1, y: 2, text: "on the graph" }, { x: -9, y: 3, text: "on the plane", ...on }];
+    // fsmo and mode: 0 and 1 the graph over the whole page, 1 and 2 the plane alone, 1 and 0 the plane with the analytic window on it (checked on a real CX II CAS).
+    const views: [Partial<GraphsPage>, string, string, boolean | undefined][] = [
+      [{}, "0", "1", undefined],
+      [{ view: "plane", hideAnalytic: true, axes: false }, "1", "2", true],
+      [{ view: "plane", hideAnalytic: false }, "1", "0", false],
+    ];
+    // Zoomed in on the plane too, where a text's box is that much smaller.
+    for (const [w, [view, fsmo, mode, hideAnalytic]] of [32, 20].flatMap((w) => views.map((v) => [w, v] as const))) {
+      const card = graphsCard(graphs({ window, functions: [fn(1, "x")], plane: { x: 2, y: -1, w }, geo: { objects }, texts, ...view }));
+      const objs = rawObjects(card);
+      const fig = { type: "fig", fields: Object.fromEntries(find(parse(card), "fig")!.kids.filter((k) => !k.kids.length).map((k) => [k.name, textOf(k).trim()])) };
+      expect([objs.find((o) => o.type === "axes_system")!.fields.fsmo, fig.fields.mode]).toEqual([fsmo, mode]);
+      const read = readGeoGrapher([...objs, fig]);
+      expect(read.lost).toBe(0);
+      expect(read.functions).toEqual([expect.objectContaining({ text: "x" })]);
+      expect(read.hideAnalytic).toBe(hideAnalytic);
+      expect(read.plane).toMatchObject({ x: expect.closeTo(2, 6), y: expect.closeTo(-1, 6), w: expect.closeTo(w, 6) });
+      for (const k of ["xmin", "xmax", "ymin", "ymax"] as const) expect(read.window[k]).toBeCloseTo(window[k], 6);
+      const said = (o: GeoObj) => (o.kind === "point" ? [Boolean(o.plane), Number(o.x.toFixed(6)) + 0, Number(o.y.toFixed(6)) + 0] : [Boolean(o.plane)]);
+      expect(read.objects.map(said)).toEqual([[true, 3, 4], [true, 0, 0], [true], [false, 3, 4], [false, 0, 8], [false]]);
+      const at = (read.objects.at(-1) as { at: { x: number; y: number } }).at;
+      expect([at.x, at.y]).toEqual([expect.closeTo(1, 6), expect.closeTo(2, 6)]);
+      expect(read.texts.map((t) => [t.text, Boolean(t.plane), Number(t.x.toFixed(6)), Number(t.y.toFixed(6))])).toEqual([["on the graph", false, 1, 2], ["on the plane", true, -9, 3]]);
+    }
   });
 
   it("turn by a typed angle in degrees whatever the document graphs in", () => {

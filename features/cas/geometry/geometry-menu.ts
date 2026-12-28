@@ -168,7 +168,7 @@ export function geometryContextMenu(p: GeometryPage, recent: RecentItem[] = [], 
       off("Pin"),
       off("Attach"),
       na("Detach", "it isn't attached to a point"),
-      off("Conditions..."),
+      app("Conditions...", `geoTextCond:${i}`),
     ];
   }
   if (under && "label" in under) {
@@ -198,7 +198,7 @@ export function geometryContextMenu(p: GeometryPage, recent: RecentItem[] = [], 
       app("Delete", "geoDelete"),
       app("Pin", "geoPin"),
       sub("Color", [sub("Line Color", colour("line")), fill ? sub("Fill Color", colour("fill")) : na("Fill Color", "none of them has an inside to fill"), na("Text Color", "none of them is a text")]),
-      off("Conditions..."),
+      app("Conditions...", "geoCondSel"),
     ];
   }
   const sel = target ? p.objects.find((o) => o.id === target) : undefined;

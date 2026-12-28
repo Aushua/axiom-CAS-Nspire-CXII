@@ -40,7 +40,7 @@ describe("Graphs ctrl menu by what the pointer is over", () => {
   });
   it("over a parametric curve: no Analyze Graph, Trace All or Pin", () => {
     const m = menu({ kind: "par", n: 1 });
-    expect(read(m)).toEqual(["Recent ▸", "~Label", "~Attributes", "Hide", "Delete", "Edit Relation", "Trace ▸", "~Analyze Graph", "Table ▸", "~Pin", "Color ▸", "~Conditions..."]);
+    expect(read(m)).toEqual(["Recent ▸", "~Label", "~Attributes", "Hide", "Delete", "Edit Relation", "Trace ▸", "~Analyze Graph", "Table ▸", "~Pin", "Color ▸", "Conditions..."]);
     expect(read(subOf(m, "Trace"))).toEqual(["Graph Trace", "~Trace All", "Trace Step...", "Path Plot", "Path Setup..."]);
     expect(read(subOf(m, "Table"))).toEqual(["Split-screen Table", "~Remove Table"]);
   });
@@ -50,16 +50,16 @@ describe("Graphs ctrl menu by what the pointer is over", () => {
   });
   it("over a graph's label", () => {
     const m = menu({ kind: "label", of: { kind: "fn", n: 1 } });
-    expect(read(m)).toEqual(["Recent ▸", "Hide", "Delete", "~Calculate", "~Convert to geometric", "Pin", "~Attach", "~Detach", "Color ▸", "~Conditions..."]);
+    expect(read(m)).toEqual(["Recent ▸", "Hide", "Delete", "~Calculate", "~Convert to geometric", "Pin", "~Attach", "~Detach", "Color ▸", "Conditions..."]);
   });
   it("over a text: no Color", () => {
     const m = menu({ kind: "text", i: 0 });
-    expect(read(m)).toEqual(["Recent ▸", "~Hide", "Delete", "Calculate", "~Convert to geometric", "Pin", "~Attach", "~Detach", "~Conditions..."]);
+    expect(read(m)).toEqual(["Recent ▸", "~Hide", "Delete", "Calculate", "~Convert to geometric", "Pin", "~Attach", "~Detach", "Conditions..."]);
   });
   it("over one of several selected objects", () => {
     const p = clickObj(clickObj(page(), { kind: "text", i: 0 }), { kind: "label", of: { kind: "fn", n: 1 } });
     const m = menu(menuFor(p, { kind: "text", i: 0 }), p);
-    expect(read(m)).toEqual(["~Group", "Delete", "Pin", "Color ▸", "~Conditions..."]);
+    expect(read(m)).toEqual(["~Group", "Delete", "Pin", "Color ▸", "Conditions..."]);
     expect(read(subOf(m, "Color"))).toEqual(["Line Color ▸", "~Fill Color", "~Text Color"]);
   });
   it("over empty graph paper, Hide Selection once something is selected", () => {

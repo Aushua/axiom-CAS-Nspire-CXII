@@ -4,7 +4,9 @@
  * and Graphs pages undo their entry line (and a Calculator page its history, a
  * Graphs page what Analyze Graph marked); a Geometry page undoes its objects, one drag of a point being one step. An
  * evaluated line, or a function entered on a Graphs page, is a wall: what it
- * defined is already in the engine, so undo stops there.
+ * defined is already in the engine, so undo stops there. A Graphs page's
+ * drawings, texts and view are steps too, as on the handheld (checked on a
+ * real CX II CAS).
  *
  * A Lists & Spreadsheet page undoes everything its sheet holds, and a Data &
  * Statistics page its plot's setup. There the engine follows: undoStep tells
@@ -14,7 +16,7 @@
 import { linkedNames } from "../lists/sheet";
 import type { EditState } from "../math/editor";
 import type { GeoObj } from "../geometry/model";
-import type { CasDocument, DataStatsPage, GraphsPage, HistoryEntry, ListsColumn, ListsPage, Page, PagePicture } from "./document";
+import type { CasDocument, DataStatsPage, GeometryPage, GraphsPage, GraphText, HistoryEntry, ListsColumn, ListsPage, Page, PagePicture } from "./document";
 
 /** One item of a list set to a value: a point dragged in Data & Statistics, which changes the data. */
 export type ListItem = { name: string; index: number; value: string | number };
@@ -28,6 +30,10 @@ export type UndoSnap = {
   image?: PagePicture | null;
   history?: HistoryEntry[];
   objects?: GeoObj[];
+  /** What's drawn on a Graphs page, and its view with the entry line as it was there. */
+  drawn?: Drawn;
+  /** A Geometry page that became a Graphs page (View ▸ Graphing), or that Graphs page. */
+  page?: GeometryPage | GraphsPage;
   /** A Lists & Spreadsheet page as it was, and what the names the step brought in meant before it (their definitions, none for a new name). */
   sheet?: ListsPage;
   was?: Record<string, string[]>;
@@ -38,12 +44,23 @@ export type UndoSnap = {
   /** A point dragged there: its list items before and after. The page itself stays as it is. */
   drag?: { from: ListItem[]; to: ListItem[] };
 };
+type Drawn = { objects?: GeoObj[]; texts?: GraphText[]; look: Pick<GraphsPage, (typeof LOOK)[number]> };
+/** A Graphs page's view, which undoing a change of it puts back, and the entry line, which opens and closes with it. */
+const LOOK = ["view", "hideAnalytic", "axes", "grid", "editing", "entryKind", "parDraft", "edit"] as const;
+const drawnOf = (p: GraphsPage): Drawn => ({
+  objects: p.geo?.objects,
+  texts: p.texts,
+  look: { view: p.view, hideAnalytic: p.hideAnalytic, axes: p.axes, grid: p.grid, editing: p.editing, entryKind: p.entryKind, parDraft: p.parDraft, edit: p.edit },
+});
+const sameView = (a: Drawn["look"], b: Drawn["look"]) => a.view === b.view && a.hideAnalytic === b.hideAnalytic;
 /** moving: the point a run of drags or nudges is moving, which undoes as one step. */
 export type UndoStacks = {
   past: UndoSnap[];
   future: UndoSnap[];
   typing: boolean;
   moving?: string | null;
+  /** A figure being drawn, once a click of its tool has made something: all its clicks undo as one step. open: more are to come; before: the objects before the last. */
+  drawing?: { open: boolean; before: GeoObj[] | undefined } | null;
   /** The sheet as it was when Fill, Move Column or a Resize began: the whole of it is one step. */
   before?: ListsPage;
 };
@@ -70,6 +87,14 @@ export function undoStep(d: CasDocument, back: boolean, all: Map<number, UndoSta
   const from = back ? stacks?.past : stacks?.future;
   const snap = from?.pop();
   if (!stacks || !snap) return d;
+  if (p.kind !== "calculator" && (snap.page || (snap.drawn && p.kind === "graphs"))) {
+    (back ? stacks.future : stacks.past).push(snap.page ? { page: p } : { drawn: drawnOf(p as GraphsPage) });
+    stacks.typing = false;
+    stacks.moving = null;
+    stacks.drawing = null;
+    const next = snap.page ?? redrawn(p as GraphsPage, snap.drawn!);
+    return { ...d, pages: d.pages.map((q) => (q === p ? next : q)) };
+  }
   if (snap.image !== undefined && (p.kind === "graphs" || p.kind === "geometry")) {
     (back ? stacks.future : stacks.past).push({ image: p.image ?? null });
     stacks.typing = false;
@@ -79,6 +104,7 @@ export function undoStep(d: CasDocument, back: boolean, all: Map<number, UndoSta
   (back ? stacks.future : stacks.past).push(p.kind === "geometry" ? { objects: p.objects } : { edit: p.edit, ...(p.kind === "calculator" ? { history: p.history } : snap.marks ? { marks: p.marks } : {}) });
   stacks.typing = false;
   stacks.moving = null;
+  stacks.drawing = null;
   const pages = d.pages.slice();
   pages[d.active] =
     p.kind === "geometry"
@@ -87,6 +113,18 @@ export function undoStep(d: CasDocument, back: boolean, all: Map<number, UndoSta
         ? { ...p, edit: snap.edit ?? p.edit, history: snap.history ?? p.history, sel: null }
         : { ...p, edit: snap.edit ?? p.edit, ...(snap.marks ? { marks: snap.marks, selected: undefined } : {}) };
   return { ...d, pages };
+}
+
+/** A Graphs page with what was drawn on it, and shown of it, as it was. */
+function redrawn(p: GraphsPage, was: Drawn): GraphsPage {
+  const objects = was.objects ?? [];
+  return {
+    ...p,
+    ...(p.geo || was.objects ? { geo: { ...p.geo, objects, tool: p.geo?.tool ? { ...p.geo.tool, picked: [] } : null, sel: null, mode: null } } : {}),
+    texts: was.texts,
+    selected: undefined,
+    ...(sameView(p, was.look) ? {} : was.look),
+  };
 }
 
 const stacksOf = (all: Map<number, UndoStacks>, id: number): UndoStacks => {
@@ -272,6 +310,20 @@ export function joinSteps(all: Map<number, UndoStacks>, id: number, top: UndoSna
   if (past.slice(first).every((s) => s.plot)) past.splice(first + 1);
 }
 
+/**
+ * Whether a change to the objects before is a click of a figure whose first is already a step, so none of its own:
+ * undo takes a segment and the points made for it away together, as on the handheld (checked on a real CX II CAS).
+ */
+function drawingOn(stacks: UndoStacks, before: GeoObj[] | undefined, open: boolean): boolean {
+  const on = stacks.drawing;
+  // The same click seen twice (React runs updaters twice in development).
+  if (on && on.before === before) return true;
+  const joins = Boolean(on?.open);
+  stacks.drawing = joins || open ? { open, before } : null;
+  return joins;
+}
+const picking = (tool: GeometryPage["tool"]) => Boolean(tool?.picked.length);
+
 /** The free point that moved, if that is the only change between two constructions. */
 export function movedPoint(a: GeoObj[], b: GeoObj[]): string | null {
   if (a.length !== b.length) return null;
@@ -311,6 +363,7 @@ export function recordStep(all: Map<number, UndoStacks>, p: Page, n: Page, typin
     // Anything else (a selection, a tool, panning) ends a run of moving one point.
     if (n.objects === p.objects) {
       stacks.moving = null;
+      if (!picking(n.tool)) stacks.drawing = null;
       return;
     }
     const moving = movedPoint(p.objects, n.objects);
@@ -318,9 +371,17 @@ export function recordStep(all: Map<number, UndoStacks>, p: Page, n: Page, typin
     // The same change seen twice (React runs updaters twice in development) is one step.
     if (stacks.past[stacks.past.length - 1]?.objects === p.objects) return;
     if (moving && stacks.moving === moving) return;
+    if (drawingOn(stacks, p.objects, picking(n.tool))) return;
     stacks.past.push({ objects: p.objects });
     if (stacks.past.length > UNDO_LIMIT) stacks.past.shift();
     stacks.moving = moving;
+    return;
+  }
+  if (p.kind === "geometry" && n.kind === "graphs") {
+    const stacks = stacksOf(all, p.id);
+    stacks.future = [];
+    stacks.moving = null;
+    if (stacks.past[stacks.past.length - 1]?.page !== p) push(stacks, { page: p });
     return;
   }
   if (p.kind !== n.kind || (p.kind !== "calculator" && p.kind !== "graphs") || (n.kind !== "calculator" && n.kind !== "graphs")) return;
@@ -331,8 +392,7 @@ export function recordStep(all: Map<number, UndoStacks>, p: Page, n: Page, typin
       ? n.history.length > p.history.length
       : p.kind === "graphs" &&
         n.kind === "graphs" &&
-        (n.editing !== p.editing ||
-          n.functions !== p.functions ||
+        (n.functions !== p.functions ||
           n.relations !== p.relations ||
           n.parametrics !== p.parametrics ||
           n.des !== p.des);
@@ -341,6 +401,32 @@ export function recordStep(all: Map<number, UndoStacks>, p: Page, n: Page, typin
     stacks.future = [];
     stacks.typing = false;
     return;
+  }
+  if (p.kind === "graphs" && n.kind === "graphs") {
+    // Another line in the entry line: what was typed in the last one isn't a step of it, though a mark made then is still one.
+    if (n.editing !== p.editing) {
+      const kept = (from: UndoSnap[]) => from.flatMap((s) => (!s.edit ? [s] : s.marks ? [{ marks: s.marks }] : []));
+      stacks.past = kept(stacks.past);
+      stacks.future = kept(stacks.future);
+      stacks.typing = false;
+    }
+    if (n.geo?.objects !== p.geo?.objects || n.texts !== p.texts || !sameView(p, n)) {
+      const top = stacks.past[stacks.past.length - 1]?.drawn;
+      stacks.future = [];
+      stacks.typing = false;
+      if (top && top.objects === p.geo?.objects && top.texts === p.texts && sameView(top.look, p)) return;
+      // One drag of a point, a measurement or a text is one step.
+      const point = movedPoint(p.geo?.objects ?? [], n.geo?.objects ?? []);
+      const moving = !sameView(p, n) ? null : ctx.press ? `press:${ctx.press}` : point;
+      if (moving && stacks.moving === moving) return;
+      if (n.geo?.objects !== p.geo?.objects && drawingOn(stacks, p.geo?.objects, picking(n.geo?.tool))) return;
+      push(stacks, { drawn: drawnOf(p) });
+      stacks.moving = moving;
+      return;
+    }
+    if (!ctx.press) stacks.moving = null;
+    if (!picking(n.geo?.tool)) stacks.drawing = null;
+    if (n.editing !== p.editing) return;
   }
   const removed = p.kind === "calculator" && n.kind === "calculator" && n.history.length < p.history.length;
   // Moving the cursor ends a run of typing.

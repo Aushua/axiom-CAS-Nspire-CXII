@@ -104,7 +104,7 @@ export function graphsPointerMenu(p: GraphsPage, m: GraphMenuFor, s: GraphsConte
         tableSub(s),
         par ? na("Pin", "a parametric or polar graph can't be dragged, so there's nothing to pin") : app(pinLabel([m]), "gt:pin"),
         colourSub(palette, "gt:colour:", "a graph"),
-        off("Conditions..."),
+        app("Conditions...", "gt:conditions"),
       ];
     }
     case "label":
@@ -118,7 +118,7 @@ export function graphsPointerMenu(p: GraphsPage, m: GraphMenuFor, s: GraphsConte
         off("Attach"),
         na("Detach", "it isn't attached"),
         colourSub(palette, "gt:colour:", "a label"),
-        off("Conditions..."),
+        app("Conditions...", "gt:conditions"),
       ];
     case "text":
       // A text has no Color here, unlike a graph's label (checked on a real CX II CAS).
@@ -131,7 +131,7 @@ export function graphsPointerMenu(p: GraphsPage, m: GraphMenuFor, s: GraphsConte
         app(pinLabel([m]), "gt:pin"),
         off("Attach"),
         na("Detach", "it isn't attached"),
-        off("Conditions..."),
+        app("Conditions...", "gt:conditions"),
       ];
     case "multi": {
       const objs = menuObjs(m);
@@ -140,7 +140,7 @@ export function graphsPointerMenu(p: GraphsPage, m: GraphMenuFor, s: GraphsConte
         app("Delete", "gt:delete"),
         objs.some(canPin) ? app(pinLabel(objs), "gt:pin") : na("Pin", "nothing selected can be pinned"),
         colourSub(palette, "gt:colour:", "the selection"),
-        off("Conditions..."),
+        app("Conditions...", "gt:conditions"),
       ];
     }
   }

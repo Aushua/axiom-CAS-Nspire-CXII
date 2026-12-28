@@ -18,8 +18,9 @@
  *   - A surface is an expression in x and y, the graph3d drawn from it (its
  *     look with it) and the label shown when it's pointed at; a parametric one
  *     is three expressions in t and u, joined, and a graph3dp with their ranges.
- *     Set Conditions' Show When is the graph's lhf, as typed. The handheld asks
- *     it once, not at each point, and so does graph3d.tsx.
+ *     Set Conditions' Show When is the graph's lhf, as typed, and its Mesh, Top and
+ *     Bottom Color dlc, dfc and dbc. The handheld asks them once, not at each
+ *     point, and so does graph3d.tsx. One that's hidden has no Show When there.
  */
 import { defaultFill, EYE, LOOK, RANGE3D, refused3d, resolve3d, tickStep, TRACE, type Look3D, type View3D } from "../graphs/view3d";
 import { PALETTE } from "../lists/lists-menu";
@@ -151,7 +152,7 @@ export function objects3d(objs: GgObjects, p: GraphsPage): void {
       ["asho", hidden ? 0 : 1],
       ["lbl", ""],
       ["stat", 0],
-      ...(l?.when ? ([["lhf", tiExpression(l.when.text)]] as [string, string][]) : []),
+      ...(l?.when || l?.by ? ([["lhf", hidden ? "" : l.when?.text], ["dlc", l.by?.line?.text], ["dfc", l.by?.fill?.text], ["dbc", l.by?.bottom?.text]] as const).map(([k, t]): [string, string] => [k, t ? tiExpression(t) : ""]) : []),
     ];
   };
   /**
@@ -238,7 +239,8 @@ export function read3d(raw: RawObj[], mode: string | undefined, lose: (o: RawObj
     const [line, top, bottom] = [hex(f.alco), hex(f.afco), hex(f.abco)];
     const other = (v: number | undefined, usual: number) => (v === usual ? undefined : v);
     const label = raw.find((l) => l.type === "label" && (l.fields.par ?? "").trim() === f.id);
-    const when = fromTiChars(minus(f.lhf ?? "")).trim();
+    const [when, line_, fill_, bottom_] = [f.lhf, f.dlc, f.dfc, f.dbc].map((t) => fromTiChars(minus(t ?? "")).trim());
+    const by = set({ line: line_ ? { text: line_, giac: "" } : undefined, fill: fill_ ? { text: fill_, giac: "" } : undefined, bottom: bottom_ ? { text: bottom_, giac: "" } : undefined });
     const l = set<Look3D>({
       style: f.adft === "1" ? "surface" : f.adft === "2" ? "wire" : undefined,
       xres: other(whole(f[res[0]]), LOOK.xres),
@@ -251,10 +253,12 @@ export function read3d(raw: RawObj[], mode: string | undefined, lose: (o: RawObj
       vary: f.acmo === "1" ? "height" : f.acmo === "2" ? "steepness" : undefined,
       noLabel: (Number(label?.fields.stat) & 16) !== 0 || undefined,
       when: when ? { text: when, giac: "" } : undefined,
+      by: Object.keys(by).length ? by : undefined,
     });
     return Object.keys(l).length ? { look: l } : {};
   };
-  const hidden = (o: RawObj) => (o.fields.asho === "0" ? { hidden: true } : {});
+  // Show When writes the surface as hidden while it's false.
+  const hidden = (o: RawObj) => (o.fields.asho === "0" && !o.fields.lhf?.trim() ? { hidden: true } : {});
 
   for (const o of raw) {
     if (o.type === "graph3d") {

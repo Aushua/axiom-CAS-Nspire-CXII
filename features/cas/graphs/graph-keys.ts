@@ -4,7 +4,7 @@ import type { Key } from "../keys";
 import { parse } from "../math/ast";
 import * as E from "../math/editor";
 import { astToRow, chars, rowToLinear } from "../math/tree";
-import type { GraphsPage } from "../state/document";
+import { shownWindow, showsPlane, type GraphsPage } from "../state/document";
 import { graphsOf } from "./family";
 import { boxWindow, fnName, isPar, pixelAt, pixelOf, PLOT_PX, snapToPixel, zoomAbout, type AnalyzeKind, type TraceStop } from "./model";
 import { openTable, sortFns, tableKey, type TableFn, type TableResult } from "../table/fn-table";
@@ -460,7 +460,7 @@ export function movePointer(at: { x: number; y: number } | undefined, k: "left" 
  * II CAS).
  */
 export function startZoomBox(p: GraphsPage): GraphsPage {
-  const w = p.window;
+  const w = shownWindow(p);
   const at = p.ptr ?? { x: 0.5, y: 0.5 };
   const [x, y] = pixelAt(w, Math.round(at.x * PLOT_PX.w), Math.round(at.y * PLOT_PX.h));
   return { ...p, tool: null, editing: null, zoomBox: { x, y } };
@@ -497,8 +497,9 @@ export function zoomBoxAt(p: GraphsPage, x: number, y: number): GraphsPage {
   if (b.select) {
     // Select ▸ Region: the marked points and texts inside the box.
     const inside = (px: number, py: number) => px >= xmin && px <= xmax && py >= ymin && py <= ymax;
-    const marks = p.marks.flatMap((m, i) => ((m.kind === "point" || m.kind === "slope") && !m.gone && inside(m.x, m.y) ? [i] : []));
-    const texts = (p.texts ?? []).flatMap((t, i) => (inside(t.x, t.y) ? [i] : []));
+    const plane = showsPlane(p);
+    const marks = p.marks.flatMap((m, i) => (!plane && (m.kind === "point" || m.kind === "slope") && !m.gone && inside(m.x, m.y) ? [i] : []));
+    const texts = (p.texts ?? []).flatMap((t, i) => (Boolean(t.plane) === plane && inside(t.x, t.y) ? [i] : []));
     return { ...p, zoomBox: undefined, selected: marks.length || texts.length ? { marks, texts } : undefined };
   }
   // The tool stays after a zoom, asking for the 1st corner again with the pointer where it was on the
@@ -529,7 +530,7 @@ export function placeValue(p: GraphsPage, x: number, y: number): GraphsPage {
  */
 function zoomBoxKey(p: GraphsPage, key: Key): GraphsPage {
   const b = p.zoomBox!;
-  const w = p.window;
+  const w = shownWindow(p);
   const dx = (Math.round(PLOT_PX.w / 40) * (w.xmax - w.xmin)) / PLOT_PX.w;
   const dy = (Math.round(PLOT_PX.h / 40) * (w.ymax - w.ymin)) / PLOT_PX.h;
   switch (key.k) {

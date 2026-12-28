@@ -189,7 +189,8 @@ export function sameMark(m: Mark, n: Mark): boolean {
 }
 
 /** Plotted values for one function across the window. */
-export type Samples = { n: number; xs: number[]; ys: number[] };
+/** colour: the one its Set Conditions pick now, over its own. */
+export type Samples = { n: number; xs: number[]; ys: number[]; colour?: string };
 
 /**
  * A number cut (not rounded) to 14 significant digits, as the handheld keeps
@@ -431,10 +432,19 @@ export function endNumber(v: number): string {
   return String(fixed + 0);
 }
 
-/** The first tick's number: as an axis end's, or a tick spacing the student set to the page's Display Digits, like a label's (2.346, 1235.), up to 100000 (checked on a real CX II CAS). */
+/** The first tick's number: as an axis end's, or a tick spacing the student set to the page's Display Digits, like a label's (2.346, 1235.) but for two figures under 0.0001 (1.2E−5), up to 100000 (checked on a real CX II CAS). */
 export function tickNumber(p: { window: GraphWindow; gsettings?: { digits?: string } }, axis: "x" | "y"): string {
   const v = p.window[axis === "x" ? "xscl" : "yscl"];
-  return p.window.fixed?.[axis] && !Number.isInteger(v) && Math.abs(v) < 1e5 ? labelNumber(v, p.gsettings?.digits) : endNumber(v);
+  return p.window.fixed?.[axis] && !Number.isInteger(v) && Math.abs(v) < 1e5 ? labelNumber(Math.abs(v) < 1e-4 ? Number(v.toPrecision(2)) : v, p.gsettings?.digits) : endNumber(v);
+}
+
+/**
+ * The first tick's number in a Geometry page's analytic window. The handheld measures it from the window's low end, so a
+ * half at the last place can go the other way: 2.345 is 2.34 from −20.996, and 2.35 from −10.365 (checked on a real CX II CAS).
+ */
+export function windowTick(scl: number, low: number): string {
+  const v = low + (scl - low);
+  return endNumber(Math.abs(v - scl) < 1e-9 * Math.abs(scl) ? v : scl);
 }
 
 /** Coordinates on graph labels: three significant figures, like the handheld's graph labels. */
@@ -616,6 +626,17 @@ export function autoScale(lo: number, hi: number, axis: "x" | "y" = "x"): number
   if (m < 1) [m, p] = [m * 10, p / 10];
   return Number(((m > 5 ? 5 : m > 2 ? 2 : 1) * p).toPrecision(12));
 }
+
+/**
+ * A window as the analytic window shows it in a frame cm across and up, not a whole page's 32 by 21⅓: ticks as far
+ * apart in pixels, so Auto counts further there. −3…3 in the usual 9.6 cm ticks every 1, −10…10 every 2 and
+ * −50…50 every 10 (checked on a real CX II CAS).
+ */
+export const framedWindow = (w: GraphWindow, cm: { w: number; h: number }): GraphWindow => ({
+  ...w,
+  xscl: w.fixed?.x ? w.xscl : autoScale((w.xmin * 32) / cm.w, (w.xmax * 32) / cm.w),
+  yscl: w.fixed?.y ? w.yscl : autoScale((w.ymin * 64) / 3 / cm.h, (w.ymax * 64) / 3 / cm.h, "y"),
+});
 
 /**
  * Engine names for a Graphs page's curves. Each page has its own, so a page

@@ -595,9 +595,20 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
     const e = sym.get(name);
     return e && e.t === "6" && e.p === "x" && e.v.trim() ? e.v : undefined;
   };
-  for (const f of pageFunctions(g.functions, typed)) {
+  // Set Conditions' expressions, for the engine too.
+  const forEngine = (t: string | undefined) => {
+    if (!t) return undefined;
+    const text = fromTiMath(t);
+    try {
+      return { text, giac: translate(parse(text), DEFAULT_SETTINGS).giac };
+    } catch {
+      return undefined;
+    }
+  };
+  for (const { cond, ...f } of pageFunctions(g.functions, typed)) {
     const text = fromTiMath(f.text);
-    page.functions.push({ ...f, text, row: mathRow(text) });
+    const [condition, line, fill] = [cond?.show, cond?.line, cond?.fill].map(forEngine);
+    page.functions.push({ ...f, text, row: mathRow(text), ...(condition ? { condition } : {}), ...(line ? { line } : {}), ...(fill ? { fill } : {}) });
   }
   if (g.relations.length) page.relations = g.relations.map((r) => ({ ...r, text: fromTiMath(r.text), row: mathRow(fromTiMath(r.text)) }));
   // Parametric and polar curves keep their own numbers (x1 and r1 both), as the handheld numbers them;
@@ -617,16 +628,12 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
     const e = sym.get(name);
     return fromTiMath(e?.t === "6" && e.p === prms && e.v.trim() ? e.v : text);
   };
-  // Set Conditions' Show When, for the engine too.
   const look3d = <T extends { look?: Look3D }>(s: T): T => {
-    if (!s.look?.when) return s;
-    const { when, ...look } = s.look;
-    const text = fromTiMath(when.text);
-    try {
-      return { ...s, look: { ...look, when: { text, giac: translate(parse(text), DEFAULT_SETTINGS).giac } } };
-    } catch {
-      return { ...s, look };
-    }
+    if (!s.look?.when && !s.look?.by) return s;
+    const { when: typedWhen, by: typedBy, ...look } = s.look;
+    const when = forEngine(typedWhen?.text);
+    const by = Object.fromEntries((["line", "fill", "bottom"] as const).flatMap((k) => [[k, forEngine(typedBy?.[k]?.text)] as const]).filter(([, e]) => e));
+    return { ...s, look: { ...look, ...(when ? { when } : {}), ...(Object.keys(by).length ? { by } : {}) } };
   };
   if (g.surfaces.length)
     page.surfaces = g.surfaces.map((s) => {
@@ -654,6 +661,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
     });
   if (g.customPlots.length) page.customPlots = g.customPlots;
   if (g.hiddenLabels.length) page.hiddenLabels = g.hiddenLabels;
+  if (Object.keys(g.labelConds).length) page.labelConds = g.labelConds;
   page.families = familySizes({ functions: page.functions, families: g.families }, []);
   page.marks = g.marks.map((m) => (onItsGraph(m, page.functions, degree) ? m : { ...m, gone: true }));
   if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));
@@ -667,6 +675,9 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   if (g.hideEndValues) page.hideEndValues = true;
   if (g.objects.length) page.geo = { objects: g.objects };
   if (g.texts.length) page.texts = g.texts;
+  if (g.plane) page.plane = g.plane;
+  // Plane Geometry, its analytic window showing or hidden, and the axes with it.
+  if (g.hideAnalytic !== undefined) Object.assign(page, { view: "plane", hideAnalytic: g.hideAnalytic, ...(g.hideAnalytic ? { axes: false } : {}) });
   if (g.shown3d) page.view = "3d";
   if (xml) page.xml = xml;
   return page;

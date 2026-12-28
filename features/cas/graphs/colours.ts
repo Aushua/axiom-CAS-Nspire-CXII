@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** The colours the Attributes dialogs offer (Graphs' functions, Geometry's objects), by the names they list. */
 import { palette } from "@/shared/lib/tokens";
+import type { MenuAction } from "../menus/types";
 import type { GraphsPage } from "../state/document";
 
 export const NAMED_COLOURS: Record<string, string> = {
@@ -69,5 +70,16 @@ export const CONDITION_COLOURS = [
   "#ff00ff", "#ff0000", "#ff9933", "#ffff00", "#ffffff",
   "#e0e0e0", "#c0c0c0", "#808080", "#555555", "#000000",
 ];
-/** The colour a condition's value names, or undefined outside 1–15. */
-export const conditionColour = (v: number): string | undefined => (Number.isFinite(v) ? CONDITION_COLOURS[Math.round(v) - 1] : undefined);
+/**
+ * The colour a condition's value picks: by its whole part (6.6 is 6), white
+ * below 1 and black from 15 up. One with no value leaves the object its own
+ * colour (checked on a real CX II CAS, 2D and 3D).
+ */
+export const conditionColour = (v: number): string | undefined =>
+  Number.isNaN(v) ? undefined : v < 1 ? "#ffffff" : CONDITION_COLOURS[Math.min(15, Math.floor(v)) - 1];
+
+/** Conditional Attributes' Colors... button: the chart of those numbers. */
+export const COLOURS_ASIDE: Extract<MenuAction, { kind: "wizard" }>["aside"] = {
+  label: "Colors...",
+  open: { kind: "wizard", title: "Conditional Color", note: "An expression's value picks the color with that number.", fields: [], chart: CONDITION_COLOURS, buttons: ["OK"], build: "" },
+};
