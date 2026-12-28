@@ -7,7 +7,7 @@
  */
 
 import { classify as classifyConic, type Conic } from "../graphs/conics";
-import { DEGREE, evalNumber, geoFormat, type AngleUnit } from "./numeric";
+import { DEGREE, evalNumber, freeNames, geoFormat, type AngleUnit } from "./numeric";
 
 /** Actions ▸ Attributes: line weight, style and colour (a palette name); unset is the default. */
 export type GeoAttrs = { weight?: "Thin" | "Medium" | "Thick"; style?: "Continuous" | "Dotted" | "Dashed"; colour?: string; fill?: string };
@@ -402,7 +402,9 @@ function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, S
           }
         }
         const value = evalNumber(o.expr, vals, env.angle);
-        s = { t: "value", value, text: Number.isFinite(value) ? geoFormat(value, env.digits) : "undef", at: o.at };
+        // A whole number worked out from whole numbers is exact, so it's written in full: 37035 at Float 4 (checked on a real CX II CAS). A slider's is a decimal.
+        const whole = Number.isSafeInteger(value) && !/[.E]/.test(o.expr) && freeNames(o.expr).every((n) => o.vars[n] && !o.vars[n].startsWith("=") && Number.isInteger(vals[n]));
+        s = { t: "value", value, text: whole ? String(value).replace("-", "−") : Number.isFinite(value) ? geoFormat(value, env.digits) : "undef", at: o.at };
         break;
       }
       case "transform": {

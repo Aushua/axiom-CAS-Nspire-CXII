@@ -155,32 +155,35 @@ export function evalNumber(src: string, vars: Record<string, number>, angle: Ang
   return ev(a);
 }
 
-/**
- * Fix n in Graphs & Geometry, as in the Calculator (engine/number-style.ts) but for a zero's places (0.0) and
- * the exponent's plus (1.1E+13): 4.5E−2 with Fix 1, 9. with Fix 0. Checked on a real CX II CAS.
- */
-export function fixText(v: number, n: number): string {
-  if (Math.abs(v) < 1e-10) return n ? (0).toFixed(n) : "0.";
-  const was = setNumberStyle({ fix: n });
-  const s = formatFloat(v);
+/** formatFloat's own Float n or Fix n, whatever the entry being worked out has it write. */
+const inStyle = (v: number, n: number, fix: boolean): string => {
+  const was = setNumberStyle(fix ? { fix: n } : {});
+  const s = formatFloat(v, n);
   setNumberStyle(was);
-  return s.replace(/E(?=\d)/, "E+");
-}
+  return s;
+};
+
+/** Display Digits as Graphs & Geometry Settings names them: Float 4 unless chosen, and Float alone is 6 (checked on a real CX II CAS). */
+export const readDigits = (digits = "Float 4"): { n: number; fix: boolean } => {
+  const m = /^(Float|Fix)\s*(\d+)?/.exec(digits);
+  return { n: Math.min(12, m?.[2] ? Number(m[2]) : m?.[1] === "Fix" ? 3 : m ? 6 : 4), fix: m?.[1] === "Fix" };
+};
 
 /**
- * A number as the Graphs & Geometry settings show it: Float n, n significant digits, with no trailing point (Float alone is 6; checked on a real CX II CAS).
- * Float 4 is the default, as a new page has it on the handheld (a 5 cm circle measures 31.42 cm; checked on a real CX II CAS).
+ * A number as the Graphs & Geometry settings show it: as the Calculator's Float n or Fix n, but the exponent has its
+ * plus (1.111E+7), a Fix zero its places (0.0), and Float leaves no trailing point (10000, 1E+5). Float n is n digits,
+ * and at most n places: 0.0123 at Float 4, and 1.235E−5 where they'd show nothing. All checked on a real CX II CAS.
  */
-export function geoFormat(v: number, digits = "Float 4"): string {
+export function geoFormat(v: number, digits?: string): string {
   if (!Number.isFinite(v)) return v > 0 ? "∞" : v < 0 ? "−∞" : "undef";
-  const m = /(Float|Fix)\s*(\d+)?/.exec(digits);
-  const n = m?.[2] ? Number(m[2]) : m?.[1] === "Float" ? 6 : 3;
-  let s: string;
-  if (m?.[1] === "Fix") return fixText(v, Math.min(12, n)).replace(/-/g, "−");
-  else {
-    const r = Number(v.toPrecision(Math.max(1, Math.min(12, n))));
-    s = Math.abs(r) >= 1e12 || (r !== 0 && Math.abs(r) < 1e-6) ? r.toExponential().replace("e", "E") : String(r);
-  }
-  if (Math.abs(Number(s)) === 0) s = s.replace("-", "");
-  return s.replace(/\.$/, "").replace("-", "−");
+  const { n, fix } = readDigits(digits);
+  if (Math.abs(v) < 1e-14) return fix && n ? (0).toFixed(n) : fix ? "0." : "0";
+  const s = inStyle(v, n, fix);
+  return (fix ? s : s.replace(/\.(?=E|$)/, "")).replace(/E(?=\d)/, "E+").replace(/-/g, "−");
 }
+
+/** A typed decimal as a graph's label writes it: the Calculator's way (2.5, 1.2E7, 4.E14), to the page's digits. */
+export const labelNumber = (v: number, digits?: string): string => {
+  const { n, fix } = readDigits(digits);
+  return inStyle(v, n, fix);
+};

@@ -32,7 +32,7 @@ import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { acrossWindow, autoScale, deName, endNumber, fnName, isPar, isStandardWindow, pageNumber, parNames, placePointLabels, relName, stopAt, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
+import { acrossWindow, autoScale, deName, endNumber, fnName, isPar, isStandardWindow, labelRow, pageNumber, parNames, placePointLabels, relName, stopAt, tickNumber, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphTarget, type Labelled } from "./targets";
 import { seqTerms, type SeqTerms } from "./sequence";
@@ -1043,7 +1043,7 @@ export function GraphsApp({
           >
             <span className="inline-flex items-center font-bold">
               <span className="font-casmath">f{f.n}</span>
-              <MathView row={[...chars("(x)="), ...f.row]} />
+              <MathView row={[...chars("(x)="), ...labelRow(f.row, page.gsettings?.digits)]} />
             </span>
           </div>
         ))}
@@ -1071,7 +1071,7 @@ export function GraphsApp({
               >
                 <span className="inline-flex items-center">
                   <b className="mr-[0.25em] font-casmath">rel{r.n}:</b>
-                  <MathView row={r.row} />
+                  <MathView row={labelRow(r.row, page.gsettings?.digits)} />
                 </span>
               </div>
             );
@@ -1102,17 +1102,17 @@ export function GraphsApp({
                 {c.polar ? (
                   <span className="inline-flex items-center">
                     <b className="font-casmath">r{c.n}</b>
-                    <MathView row={[...chars("(θ)="), ...c.xRow]} />
+                    <MathView row={[...chars("(θ)="), ...labelRow(c.xRow, page.gsettings?.digits)]} />
                   </span>
                 ) : (
                   <>
                     <span className="inline-flex items-center">
                       <b className="font-casmath">x{c.n}</b>
-                      <MathView row={[...chars("(t)="), ...c.xRow]} />
+                      <MathView row={[...chars("(t)="), ...labelRow(c.xRow, page.gsettings?.digits)]} />
                     </span>
                     <span className="inline-flex items-center">
                       <b className="font-casmath">y{c.n}</b>
-                      <MathView row={[...chars("(t)="), ...c.yRow]} />
+                      <MathView row={[...chars("(t)="), ...labelRow(c.yRow, page.gsettings?.digits)]} />
                     </span>
                   </>
                 )}
@@ -1139,7 +1139,7 @@ export function GraphsApp({
                 style={{ left: at.left, top: at.top, color: seqColour(page, s.n), fontSize: fs }}
               >
                 <b className="font-casmath">u{s.n}</b>
-                <MathView row={[...chars("(n)="), ...seq.row]} />
+                <MathView row={[...chars("(n)="), ...labelRow(seq.row, page.gsettings?.digits)]} />
               </div>
             );
           })}
@@ -1581,8 +1581,8 @@ function axisNumbers(page: GraphsPage, W: number, H: number) {
       ...(xb && yl ? [] : [{ text: endText(w, "ymin"), x: yx, y: H - 2, align: yAlign, baseline: "bottom" as const, end: true }]),
     );
   // The first tick's number, when that tick is in the window.
-  if (w.xscl > 0 && w.xscl > w.xmin && w.xscl < w.xmax && niceTicks(w.xmin, w.xmax, w.xscl).length) out.push({ text: trim(w.xscl), x: px(w.xscl), y: xy, align: "center", baseline: xBase });
-  if (w.yscl > 0 && w.yscl > w.ymin && w.yscl < w.ymax && niceTicks(w.ymin, w.ymax, w.yscl).length) out.push({ text: trim(w.yscl), x: yx, y: py(w.yscl), align: yAlign, baseline: "middle" });
+  if (w.xscl > 0 && w.xscl > w.xmin && w.xscl < w.xmax && niceTicks(w.xmin, w.xmax, w.xscl).length) out.push({ text: tickNumber(page, "x"), x: px(w.xscl), y: xy, align: "center", baseline: xBase });
+  if (w.yscl > 0 && w.yscl > w.ymin && w.yscl < w.ymax && niceTicks(w.ymin, w.ymax, w.yscl).length) out.push({ text: tickNumber(page, "y"), x: yx, y: py(w.yscl), align: yAlign, baseline: "middle" });
   return out;
 }
 
@@ -1594,11 +1594,6 @@ function axisNumberBoxes(page: GraphsPage, W: number, H: number, SW: number) {
     return { left: n.align === "left" ? n.x : n.align === "right" ? n.x - w : n.x - w / 2, top: n.baseline === "top" ? n.y : n.baseline === "bottom" ? n.y - f : n.y - f / 2, w, h: f, end: Boolean(n.end) };
   });
 }
-
-const trim = (v: number) => {
-  const s = Number(v.toPrecision(3));
-  return String(s);
-};
 
 /** Where an integral's value goes: just below the curve at the middle of the bounds. */
 function areaLabelY(

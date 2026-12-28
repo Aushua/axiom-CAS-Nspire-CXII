@@ -130,3 +130,15 @@ it("a parabola is smooth at its vertex, however sharp or wide", () => {
     expect(Math.max(...p.map((q) => q.x))).toBeCloseTo(Math.max(40, 40 * gap));
   }
 });
+
+describe("Calculate's result (checked on a real CX II CAS)", () => {
+  const text = (expr: string, len: number, env = {}) => {
+    const objs: GeoObj[] = [...pts(["A", 0, 0], ["B", len, 0]), { id: "m", kind: "measure", what: "length", of: ["A", "B"] }, { id: "n", kind: "calc", expr, vars: { q: "m" }, at: { x: 0, y: 0 } }];
+    const s = resolve(objs, env).get("n");
+    return s?.t === "value" ? s.text : undefined;
+  };
+  it("is in full when it's whole and worked out from whole numbers", () => {
+    expect([text("q*12345", 3), text("0-q*1000000", 3), text("q*2", 3, { digits: "Fix 1" })]).toEqual(["37035", "−3000000", "6"]);
+    expect([text("q*12345.", 3), text("q*2", 3.5, { digits: "Fix 1" }), text("q*k", 3, { vars: { k: 12345 } })]).toEqual(["3.704E+4", "7.0", "3.704E+4"]);
+  });
+});

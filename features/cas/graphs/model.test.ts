@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests for the Graphs model's pure helpers.
 import { describe, expect, it } from "vitest";
-import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, marksAfterEdit, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
+import { chars } from "../math/tree";
+import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, labelRow, marksAfterEdit, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, tickNumber, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
 
 describe("placePointLabels", () => {
   type Box = { left: number; top: number; w: number };
@@ -178,12 +179,39 @@ describe("pageNumber (checked on a real CX II CAS)", () => {
     expect(shown("Fix 5", 0.9, 1.11111e-5, 11111111.01)).toEqual(["0.90000", "0.00001", "11111111.0100"]);
     expect(shown("Fix 0", 0.9, -1.73, 9e11)).toEqual(["9.E-1", "-2.", "900000000000."]);
   });
+  it("in Float n goes to scientific form from 10^n up and under 10^−n, and keeps at most n places between", () => {
+    expect(shown("Float 4", 11111111.01, 99999.61, 12345.678, 9999.61, 9994.123, 1234.5678, 99.9961)).toEqual(["1.111E+7", "1E+5", "1.235E+4", "10000", "9994", "1235", "100"]);
+    expect(shown("Float 4", 0.12345678, 0.0123456, 0.000123456, 0.0000523456, -1.23456e-9)).toEqual(["0.1235", "0.0123", "0.0001", "5.235E-5", "-1.235E-9"]);
+    expect(shown("Float", 11111111.01, 999999.43, 0.0123456, 0.00000123456, 1.23456e12)).toEqual(["1.11111E+7", "999999", "0.012346", "0.000001", "1.23456E+12"]);
+    expect(shown("Float 2", 1234.5, 99.9961, 9999.61, -0.017636571, 0.00123)).toEqual(["1.2E+3", "100", "1E+4", "-0.02", "1.2E-3"]);
+    expect(shown("Float 12", 11111111.012, 0.0000523456)).toEqual(["11111111.012", "0.0000523456"]);
+  });
   it("is Float 4 unless chosen, and Float alone is 6", () => {
     expect([shown(undefined, 8.60232526), shown("Float 3", 8.60232526), shown("Float", 8.60232526)]).toEqual([["8.602"], ["8.6"], ["8.60233"]]);
   });
 });
 
+describe("labelRow (checked on a real CX II CAS)", () => {
+  const label = (text: string, digits?: string) => labelRow(chars(text), digits).map((n) => (n.t === "ch" ? n.c : "?")).join("");
+  it("writes an expression's decimals to the page's digits, and its whole numbers as they are", () => {
+    expect([label("5.123456+0.0123456*x"), label("-1.2E7*x"), label("4E14+1000000.*x"), label("2.50-1.5E-8*x"), label("12000000*x+v1")]).toEqual(["5.123+0.0123*x", "-1.2E7*x", "4.E14+1.E6*x", "2.5-1.5E−8*x", "12000000*x+v1"]);
+    expect([label("-1.2E7*x", "Fix 1"), label("4E14+x/12345678.9", "Fix 1"), label("0.0123456*x", "Fix 4")]).toEqual(["-12000000.0*x", "4.0E14+x/12345678.9", "0.0123*x"]);
+  });
+  it("and those in a power or a fraction", () => {
+    const row = labelRow([...chars("x"), { t: "sup", exp: chars("2.718281828") }, { t: "frac", num: chars("1.00001"), den: [] }], "Float 4");
+    expect(row).toEqual([...chars("x"), { t: "sup", exp: chars("2.718") }, { t: "frac", num: chars("1."), den: [] }]);
+  });
+});
+
 describe("endNumber (checked on a real CX II CAS)", () => {
+  it("goes to scientific form from 100000 up and under 0.0001, and to two figures below 1", () => {
+    expect([1e8, 6.6e14, -123456.789, 99999.994, -99999.999, 12345.678, 5e4].map(endNumber)).toEqual(["1E+8", "6.6E+14", "-1.23E+5", "99999.99", "-1E+5", "12345.68", "50000"]);
+    expect([0.123456, -0.0123456, 0.0101, 0.00012345, 1.23456e-5, 0].map(endNumber)).toEqual(["0.12", "-0.012", "0.01", "0.00012", "1.23E-5", "0"]);
+  });
+  it("writes a tick spacing the student set to the page's digits, one it picked as an end", () => {
+    const tick = (xscl: number, digits?: string, fixed = true) => tickNumber({ window: { ...STANDARD, xscl, fixed: { x: fixed } }, gsettings: { digits } }, "x");
+    expect([tick(2.34567), tick(1234.567), tick(12345.67), tick(123456.7), tick(1), tick(2.34567, "Fix 1"), tick(1e7, undefined, false)]).toEqual(["2.346", "1235.", "1.235E4", "1.23E+5", "1", "2.3", "1E+7"]);
+  });
   it("writes an axis end to two decimal places", () => {
     expect([endNumber(40 / 3), endNumber(4.1887902047864), endNumber(-13.0012137898067), endNumber(107.0197745302515), endNumber(42.6), endNumber(-64), endNumber(-2 * Math.PI * 2)]).toEqual([
       "13.33", "4.19", "-13", "107.02", "42.6", "-64", "-12.57",

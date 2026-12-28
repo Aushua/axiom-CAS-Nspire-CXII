@@ -5,7 +5,8 @@
  * engine as f1(x), f2(x) …, so a Calculator page in the same problem can use
  * them, as on the handheld.
  */
-import { fixText } from "../geometry/numeric";
+import { geoFormat, labelNumber } from "../geometry/numeric";
+import { chars, type Row } from "../math/tree";
 
 export type GraphWindow = {
   xmin: number;
@@ -422,22 +423,32 @@ export function zoomed(
 }
 
 /**
- * A window end as the axis writes it: two decimal places, trailing zeros
- * dropped (13.33, 4.19, −13, 107.02, 42.6; checked on a real CX II CAS), or
- * three significant figures when two places would leave nothing.
+ * A number on an axis, a window end or the first tick, whatever the page's Display Digits: two decimal places,
+ * trailing zeros dropped (13.33, 4.19, −13, 107.02), two significant figures below 1 (0.12, 0.0012), and three
+ * in scientific form from 100000 up and under 0.0001 (1.23E+5, 1.23E−5). Checked on a real CX II CAS.
  */
 export function endNumber(v: number): string {
   if (!Number.isFinite(v)) return String(v);
-  if (v !== 0 && Math.abs(v) < 0.01) return String(Number(v.toPrecision(3)));
-  const s = String(Number(v.toFixed(2)));
-  return s === "-0" ? "0" : s;
+  const a = Math.abs(v);
+  const fixed = Number(a < 1 ? v.toPrecision(2) : v.toFixed(2));
+  if (a !== 0 && (Math.abs(fixed) >= 1e5 || a < 1e-4)) {
+    const [m, e] = v.toExponential(2).split("e");
+    return `${Number(m)}E${e}`;
+  }
+  return String(fixed + 0);
+}
+
+/** The first tick's number: as an axis end's, or a tick spacing the student set to the page's Display Digits, like a label's (2.346, 1235.), up to 100000 (checked on a real CX II CAS). */
+export function tickNumber(p: { window: GraphWindow; gsettings?: { digits?: string } }, axis: "x" | "y"): string {
+  const v = p.window[axis === "x" ? "xscl" : "yscl"];
+  return p.window.fixed?.[axis] && !Number.isInteger(v) && Math.abs(v) < 1e5 ? labelNumber(v, p.gsettings?.digits) : endNumber(v);
 }
 
 /** Coordinates on graph labels: three significant figures, like the handheld's graph labels. */
-export function fmt3(v: number, digits = 3): string {
+export function fmt3(v: number): string {
   if (!Number.isFinite(v)) return "undef";
   if (Math.abs(v) < 1e-10) return "0";
-  const s = Number(v.toPrecision(digits));
+  const s = Number(v.toPrecision(3));
   if (Math.abs(s) >= 1e6 || Math.abs(s) < 1e-3) return s.toExponential(2).replace("e", "E").replace("+", "");
   return String(s);
 }
@@ -479,11 +490,29 @@ export function placePointLabels(
   return spots.map((options, i) => ({ left: options[pick[i]!]!.left, top: options[pick[i]!]!.top }));
 }
 
-/** A number in a page's Display Digits (Graphs ▸ Settings): Float 4 unless chosen, as the handheld's default, and Float alone is 6 (checked on a real CX II CAS). */
+/** A number in a page's Display Digits (Graphs ▸ Settings), as geoFormat writes it, with a plain minus; what's left of a curve's 0 (1E−16) is 0. */
 export function pageNumber(p: { gsettings?: { digits?: string } }, v: number): string {
-  const [, kind, n] = /^(Float|Fix) ?(\d*)$/.exec(p.gsettings?.digits ?? "") ?? [];
-  if (kind === "Fix" && Number.isFinite(v)) return fixText(v, Number(n));
-  return fmt3(v, kind ? Number(n) || 6 : 4);
+  return Number.isFinite(v) ? geoFormat(Math.abs(v) < 1e-10 ? 0 : v, p.gsettings?.digits).replace(/−/g, "-") : "undef";
+}
+
+/** What a graph's label shows of its expression: each decimal typed in it to the page's Display Digits (1.2E7·x, x^2.718), whole numbers as they are (checked on a real CX II CAS). */
+export function labelRow(row: Row, digits?: string): Row {
+  const out: Row = [];
+  for (let i = 0; i < row.length; ) {
+    let text = "";
+    let end = i;
+    for (let n = row[end]; n?.t === "ch"; n = row[++end]) text += n.c;
+    if (end === i) {
+      // A fraction, a power, a root …: what's in it.
+      const inside = (v: unknown): unknown => (Array.isArray(v) ? (v.length && !Array.isArray(v[0]) ? labelRow(v as Row, digits) : v.map(inside)) : v);
+      out.push(Object.fromEntries(Object.entries(row[i++]!).map(([k, v]) => [k, inside(v)])) as Row[number]);
+      continue;
+    }
+    // Not the end of a name (v1), nor a whole number with no exponent.
+    out.push(...chars(text.replace(/(?<![\w.])(?:(?:\d+\.\d*|\.\d+)(?:E[-−]?\d+)?|\d+E[-−]?\d+)/g, (t) => labelNumber(Number(t.replace("−", "-")), digits).replace("E-", "E−"))));
+    i = end;
+  }
+  return out;
 }
 
 /**

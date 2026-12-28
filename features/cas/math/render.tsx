@@ -182,6 +182,11 @@ function letterStyles(row: Row, defined: ReadonlySet<string>): Style[] {
       continue;
     }
     const n = row[i];
+    // A number's exponent (1.2E7) isn't a variable E.
+    if (n?.t === "ch" && n.c === "E" && /^[\d.]E[-−]?\d/.test([-1, 0, 1, 2].map((d) => ((m) => (m?.t === "ch" ? m.c : " "))(row[i + d])).join(""))) {
+      i++;
+      continue;
+    }
     if (n?.t === "ch" && isLetter(n.c)) {
       let j = i;
       let word = "";
