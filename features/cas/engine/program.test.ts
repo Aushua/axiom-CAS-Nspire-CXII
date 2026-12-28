@@ -56,12 +56,24 @@ describe("functions compile to Giac", () => {
     expect(compileFunc(splitLines("If x=1 Then:Return 1:Else:Return 0:EndIf"), tr)).toBe("{if ((x)==(1)) {return(1);} else {return(0);};}");
   });
   it("Local, For and While", () => {
-    expect(compileFunc(splitLines("Local t:t:=0:For k,1,n,2:t:=t+k:EndFor:While t>9:t:=t-1:EndWhile:t"), tr)).toBe(
-      "{local t; t:=0; for k from 1 to n step 2 do t:=t+k; od; while (t>9) {t:=t-1;}; t;}",
+    expect(compileFunc(splitLines("Local t,k:t:=0:For k,1,n,2:t:=t+k:EndFor:While t>9:t:=t-1:EndWhile:t"), tr)).toBe(
+      "{local t,k; t:=0; for k from 1 to n step 2 do t:=t+k; od; while (t>9) {t:=t-1;}; t;}",
     );
   });
-  it("refuses I/O", () => {
-    expect(() => compileFunc(["Disp x"], tr)).toThrow("Invalid in a Func");
+  it("leaves a Disp out, and refuses what would ask, wait or change the problem's variables", () => {
+    expect(compileFunc(splitLines("Disp x:Return x"), tr)).toBe("{return(x);}");
+    for (const line of ['Text "a"', 'Request "a",x', "Wait 1", "Stop", "DelVar x", "ClearAZ", "Lock x", "SortA l", "CopyVar x,y", "LU m,l,u,p", "OneVar {1,2}", 'DrawText 1,1,"a"'])
+      expect(() => compileFunc([line, "Return x"], tr), line).toThrow("Invalid in a Func");
+    expect(() => compileFunc(splitLines("Try:x:Else:2:EndTry"), tr)).toThrow("Invalid in a Func");
+    expect(() => compileFunc(["Disp"], tr)).toThrow("Argument error");
+    expect(() => compileFunc(["Return x→a"], tr)).toThrow("Syntax");
+  });
+  it("makes a store outside its parameters and Locals an error once it's reached", () => {
+    const outside = 'error("A function can only store in its parameters and Local variables");';
+    expect(compileFunc(splitLines("If x>5:x→a:Return x"), tr, ["x"])).toBe(`{if (x>5) {${outside}}; return(x);}`);
+    for (const line of ["a:=1", "5→l[1]", "g(t):=t^2", "Define g(t)=t^2"]) expect(compileFunc([line], tr, ["x"]), line).toBe(`{${outside}}`);
+    expect(compileFunc(splitLines("For k,1,3:x:EndFor"), tr, ["x"])).toBe(`{${outside}}`);
+    expect(compileFunc(splitLines("Local a:x→a:x+1→x"), tr, ["x"])).toBe("{local a; x→a; x+1→x;}");
   });
 });
 

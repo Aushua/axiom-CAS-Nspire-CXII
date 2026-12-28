@@ -668,6 +668,23 @@ export type SymEntry = { t: string; f?: string; p?: string; v: string; x?: strin
 const isSystem = (f: string | null | undefined) => f === "1048576";
 
 /**
+ * The variables with each value that names another ahead of it: a value is
+ * final in the file, so w holding a=1 (or a+1) stays that, whatever a holds,
+ * where storing a first would work a's value into it.
+ */
+function namesFirst(sym: Map<string, SymEntry>): [string, SymEntry][] {
+  const all = [...sym];
+  const names = new Map(all.map(([name, e]) => [name, new Set(["1", "2", "4"].includes(e.t) ? (e.v.replace(/"[^"]*"/g, "").match(/\p{L}[\p{L}\p{N}_]*/gu) ?? []) : [])]));
+  const uses = (x: string, y: string) => x !== y && names.get(x)!.has(y);
+  const left = all.filter(([x]) => all.some(([y]) => uses(x, y)));
+  const out = all.filter((e) => !left.includes(e));
+  const first: [string, SymEntry][] = [];
+  // Among those, one that names another before it.
+  while (left.length) first.push(...left.splice(Math.max(0, left.findIndex(([y]) => !left.some(([x]) => uses(x, y)))), 1));
+  return [...first, ...out];
+}
+
+/**
  * The problem's variables as statements to evaluate. Numbers, expressions,
  * lists, matrices, strings, functions and programs (with their library
  * access) come across; stat.* results and anything else with line breaks
@@ -676,7 +693,7 @@ const isSystem = (f: string | null | undefined) => f === "1048576";
 export function statements(sym: Map<string, SymEntry>): { run: string[]; skipped: number } {
   const run: string[] = [];
   let skipped = 0;
-  for (const [name, e] of sym) {
+  for (const [name, e] of namesFirst(sym)) {
     if (name.includes(".") || isSystem(e.f)) continue;
     const lib = e.t === "6" || e.t === "7" ? symAccess(e.f) : "";
     const access = lib ? `${lib} ` : "";

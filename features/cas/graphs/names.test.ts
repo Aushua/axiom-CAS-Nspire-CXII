@@ -33,9 +33,9 @@ describe("Names in the engine programs behind a graph", () => {
     expect([...words].filter((w) => !/[A-Z]/.test(w) && !giacs.has(w))).toEqual([]);
   });
 
-  it("leaves t in a polar curve to the student: r1 = t·θ", () => {
+  it("leaves t in a polar curve to the student: r1 = t·θ", async () => {
     const page = { ...(newPage("graphs", 1) as GraphsPage), parametrics: [{ n: 1, polar: true, x: "t*θ", y: "", xRow: [], yRow: [], tmin: 0, tmax: 6, tstep: 1 }] };
-    expect(pageDefinitions(page, DEFAULT_SETTINGS)).toEqual([expect.stringMatching(/^g\d+px1_\(theta\):=.*\bt\*theta/), expect.stringMatching(/^g\d+py1_\(theta\):=.*\bt\*theta/)]);
+    expect(await pageDefinitions(page, DEFAULT_SETTINGS, async () => "0")).toEqual([expect.stringMatching(/^g\d+px1_\(theta\):=.*\bt\*theta/), expect.stringMatching(/^g\d+py1_\(theta\):=.*\bt\*theta/)]);
   });
 });
 
@@ -85,7 +85,7 @@ describe.skipIf(!on)("…on the real engine", () => {
     await restart();
     await evaluate("t:=2", giac, { settings: DEFAULT_SETTINGS });
     const page = { ...(newPage("graphs", 1) as GraphsPage), parametrics: [{ n: 1, polar: true, x: "t*θ", y: "", xRow: [], yRow: [], tmin: 0, tmax: 1, tstep: 1 }] };
-    for (const d of pageDefinitions(page, DEFAULT_SETTINGS)) await giac(d);
+    for (const d of await pageDefinitions(page, DEFAULT_SETTINGS, giac)) await giac(d);
     const { pts } = await sampleParametric(giac, parNames(page.id, 1, true), page.parametrics[0]!);
     expect(pts[1]![0]).toBeCloseTo(2 * Math.cos(1), 9);
   });

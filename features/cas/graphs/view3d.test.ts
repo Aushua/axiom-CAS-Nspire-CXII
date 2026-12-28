@@ -314,6 +314,14 @@ describe("what a 3D graph can't have, which the handheld refuses", () => {
     for (const t of ["x/2+1|x>y", "x/2|k=2", "x>y", "x=y", "when(x>y,1,2)", "piecewise(x,x>y,1)", "h(x)", "2*g(x,y)", "q(x)", "w(y)"]) expect(refused3d(t, own), t).toBe("condition");
     for (const t of ["x*y/5", "sq(x)-abs(y)", "sin(x)*k", "loop(x)"]) expect(refused3d(t, own), t).toBeNull();
   });
+  it("the same in what was typed for a function, where it's kept", () => {
+    const typed = new Map([
+      ["q", { body: "x*2", source: "x*k|k=2" }],
+      ["dd", { body: "2*x", source: "d(x^2,x)" }],
+      ["sq", { body: "x^2", source: "x*x" }],
+    ]);
+    expect(["q(x)", "dd(x)", "sq(x)*y"].map((t) => refused3d(t, typed))).toEqual(["condition", "dd(", null]);
+  });
   it("any function but its own few, in the graph or in a function it calls", () => {
     const says: [string, string][] = [["max(x,y)", "max("], ["2*Σ(n*x,n,1,3)", "Σ("], ["d(x^2,x)", "d("], ["gcd(6,4)*x", "gcd("], ["approx(x)", "approx("], ["m(x)", "m("], ["n(x)", "n("], ["mo(x)", "mo("], ["ro(x)", "ro("], ["r(x)*y", "r("], ["median(x)", "median("], ["pc(x)", "pc("], ["deg(x)", "deg("], ["both(x)", "both("]];
     for (const [t, what] of says) expect(refused3d(t, own), t).toBe(what);

@@ -13,6 +13,8 @@
  */
 import { isCommand, mapAst, num, parse, sym, type Ast } from "../math/ast";
 import { print } from "../math/print";
+import { chain, isCondition, isRelation } from "./conditions";
+import { mayHold } from "./eval-conditions";
 import type { EvalResult } from "./evaluate";
 import { listy, RENAME_IN, type Ctx } from "./translate";
 
@@ -40,8 +42,12 @@ const has = (a: Ast, test: (x: Ast) => boolean): boolean => {
 /** Commands whose second argument is a variable of their own: a call in seq(string(k),k,1,3) can't be worked out before k has a value. */
 const BINDS = new Set("Σ sumSeq Π seq seqGen limit lim ∫ integral d derivative nInt nDerivative solve cSolve nSolve zeros cZeros fMin fMax nfMin nfMax taylor series arcLen countIf sumIf".split(" "));
 
+/** Commands that work out only the arguments they need: a call in one is bound as WAITS too. */
+const LAZY = new Set(["when", "piecewise"]);
+export const WAITS = "*";
+
 /** Every call of the entry, inner ones first, worked out by `f`, which is told the names bound around it. */
-async function eachCall(a: Ast, f: (c: Call, bound: Set<string>) => Promise<Ast>, bound = new Set<string>()): Promise<Ast> {
+export async function eachCall(a: Ast, f: (c: Call, bound: Set<string>) => Promise<Ast>, bound = new Set<string>()): Promise<Ast> {
   const go = (x: Ast) => eachCall(x, f, bound);
   switch (a.k) {
     case "bin": {
@@ -60,7 +66,7 @@ async function eachCall(a: Ast, f: (c: Call, bound: Set<string>) => Promise<Ast>
     case "mat":
       return { ...a, rows: await Promise.all(a.rows.map((r) => Promise.all(r.map(go)))) };
     case "call": {
-      const own = BINDS.has(a.f) ? new Set([...bound, ...a.args.slice(1).flatMap(namesIn), "?"]) : bound;
+      const own = BINDS.has(a.f) ? new Set([...bound, ...a.args.slice(1).flatMap(namesIn), "?"]) : LAZY.has(a.f) ? new Set([...bound, WAITS]) : bound;
       const args: Ast[] = [];
       for (const x of a.args) args.push(await eachCall(x, f, own));
       return f({ ...a, args }, bound);
@@ -70,7 +76,7 @@ async function eachCall(a: Ast, f: (c: Call, bound: Set<string>) => Promise<Ast>
   }
 }
 
-function namesIn(a: Ast): string[] {
+export function namesIn(a: Ast): string[] {
   const names: string[] = [];
   mapAst(a, (x) => {
     if (x.k === "sym") names.push(x.name);
@@ -109,11 +115,11 @@ function lettersOf(c: Call, text: string): Ast | null {
   return c.f === "mid" && p > 0 ? { k: "str", v: s.slice(p - 1, typeof q === "number" ? p - 1 + q : undefined).join("") } : null;
 }
 
-/** A function's parameters and what's in it, from its name; null for a program, or no function. */
+/** A one-line function's parameters and what was typed for it, from its name; null for any other name. */
 type Lookup = (name: string) => Promise<{ params: string[]; body: Ast } | null>;
 
-/** A call of the student's own that may hand its function a string: h("x^2",3) of Define h(s,x)=expr(s). */
-const handsText = (x: Ast): boolean => x.k === "call" && !isCommand(x.f) && x.f !== "index" && x.args.some((y) => y.k === "str" || y.k === "sym");
+/** A call of the student's own, whose function may have an expr( in it: h("x^2",3) of Define h(s,x)=expr(s). */
+const ownCall = (x: Ast): boolean => x.k === "call" && !isCommand(x.f) && x.f !== "index";
 
 /**
  * The entry with each expr( and string( worked out: expr's string read as
@@ -123,12 +129,12 @@ const handsText = (x: Ast): boolean => x.k === "call" && !isCommand(x.f) && x.f 
  * an answer as the Document Settings show it, for string().
  */
 export async function textCalls(a: Ast, run: Run, show: Run, own: Lookup): Promise<Ast | { typed: string }> {
-  if (a.k === "define" || !has(a, (x) => x.k === "call" && (x.f === "expr" || x.f === "string" || LETTERS.has(x.f) || handsText(x)))) return a;
+  if (defines(a) || !has(a, (x) => x.k === "call" && (x.f === "expr" || x.f === "string" || LETTERS.has(x.f) || ownCall(x)))) return a;
   let typed: string | undefined;
   const out = await eachCall(a, async (c, bound) => {
     const [x] = c.args;
     if (c.f === "string" && c.args.length !== 1) throw new PartError(COUNT);
-    if (handsText(c)) {
+    if (ownCall(c)) {
       const f = await own(c.f);
       if (!f || f.params.length !== c.args.length || !has(f.body, (y) => y.k === "call" && y.f === "expr")) return c;
       // The string first, then the parameters in what it says: x in "x^2" is the function's x.
@@ -158,26 +164,37 @@ export async function textCalls(a: Ast, run: Run, show: Run, own: Lookup): Promi
 const ANSWERS = new Set(["solve", "cSolve", "fMin", "fMax"]);
 const answers = (a: Ast): boolean => (a.k === "bin" && a.op === "|" ? answers(a.a) : a.k === "call" && ANSWERS.has(a.f));
 
-/** Each solve(…) written as an entry of a list or matrix as its own answer; and right(solve(x=1,x)), 1. Giac would put in the values alone. */
+/**
+ * Each solve(…) or condition written as an entry of a list or matrix as its own
+ * answer, with what a | after the whole gives it; and right(solve(x=1,x)), 1.
+ * Giac would put in the values alone, and take x=1 and y=2 as false.
+ */
 export async function answerCells(a: Ast, run: Run): Promise<{ whole: Ast } | Ast> {
-  const cells = a.k === "list" ? a.items : a.k === "mat" ? a.rows.flat() : [];
-  if (cells.some(answers)) {
+  const [box, given] = a.k === "bin" && a.op === "|" ? [a.a, a.b] : [a, null];
+  const cells = box.k === "list" ? box.items : box.k === "mat" ? box.rows.flat() : [];
+  if (cells.some((x) => answers(x) || (mayHold(x) && (!!given || !isRelation(x) || !!chain(x))))) {
     const cell = async (x: Ast): Promise<Ast> => {
-      const r = await run(print(x));
+      const r = await run(print(given ? { k: "bin", op: "|", a: x, b: given } : x));
       if (!r.ok) throw new PartError(r.error);
       if (isBox(r.output)) throw new PartError(KIND);
       return r.output;
     };
     const all: Ast[] = [];
     for (const x of cells) all.push(await cell(x));
-    return { whole: a.k === "mat" ? { ...a, rows: a.rows.map((r) => r.map(() => all.shift()!)) } : { k: "list", items: all } };
+    return { whole: box.k === "mat" ? { ...box, rows: box.rows.map((r) => r.map(() => all.shift()!)) } : { k: "list", items: all } };
   }
-  if (!has(a, (x) => x.k === "call" && (x.f === "right" || x.f === "left") && x.args.length === 1 && answers(x.args[0]!))) return a;
-  return eachCall(a, async (c) => {
-    if ((c.f !== "right" && c.f !== "left") || c.args.length !== 1 || !answers(c.args[0]!)) return c;
+  const sided = (x: Ast): x is Call => x.k === "call" && (x.f === "right" || x.f === "left") && x.args.length === 1 && (answers(x.args[0]!) || isCondition(x.args[0]!));
+  if (!has(a, sided)) return a;
+  let joined: Ast | null = null;
+  const out = await eachCall(a, async (c) => {
+    if (!sided(c)) return c;
     const r = await run(print(c.args[0]!));
-    return r.ok && r.output.k === "bin" && r.output.op === "=" ? (c.f === "right" ? r.output.b : r.output.a) : c;
+    if (r.ok && isRelation(r.output) && !isRelation(r.output.a)) return c.f === "right" ? r.output.b : r.output.a;
+    // right(x=1 and y=2) has no one side to take.
+    if (r.ok && sided(a) && isCondition(r.output)) joined = { ...c, args: [r.output] };
+    return c;
   });
+  return joined ? { whole: joined } : out;
 }
 
 /** The entry with a condition kept in a variable (x=1→w, then x^2|w) in its place. */

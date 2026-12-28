@@ -122,7 +122,9 @@ describe.skipIf(!on)("…on the real engine", () => {
     for (const [line, want] of [
       ["u1(5)", "5/2"], ["u1(x)", "x/2"], ["u1(2.5)", "1.25"], ["u1({1,2,3})", "{1/2,1,3/2}"], ["solve(u1(n)=4,n)", "n=8"], ["sum(seq(u1(k),k,1,4))", "5"],
       ["u2(5)", "48."], ["u2(1)", "3."], ["u2(200)", "2.41041E60"], ["u2(3)+1/3", "12.3333"], ["u2(k)|k=3", "12."], ["seq(u2(k),k,1,4)", "{3.,6.,12.,24.}"],
-      ["u2(0)", misused], ["u2(2.5)", misused], ["u2(x)", misused],
+      ["u2(0)", misused], ["u2(2.5)", misused], ["u2(x)", misused], ["u2({1,2,3})", misused],
+      // Its page has them, so a value can't take their place; a name with no graph is an ordinary one.
+      ["5→u2", "Error: Variable is protected"], ["u1:=5", "Error: Variable is protected"], ["Define u1=5", "Error: Variable is protected"], ["5→u8", "5"], ["u8+1", "6"],
     ] as const)
       expect([line, await answer(line)]).toEqual([line, want]);
     // A variable in one is as it is now, not as it was when a term was last worked out.

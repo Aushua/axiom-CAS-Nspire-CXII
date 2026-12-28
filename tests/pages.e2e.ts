@@ -182,6 +182,21 @@ describe("pages", () => {
     await expect(screen.getByRole("status")).toHaveText("u1(5). Result: 48.");
   });
 
+  test("refuses 5→u1 while u1 is graphed, as a protected variable", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await openSequence(screen);
+    for (const k of ["n", "Enter"]) await calculator.press(k);
+    await screen.getByRole("status").filter({ hasText: "Plotted u1(n)=n" }).waitFor();
+    await calculator.press("Control+i");
+    await screen.getByRole("menuitem", "1 Add Calculator").tap();
+    await screen.getByRole("status").filter({ hasText: "Page 1.2, Calculator" }).waitFor();
+
+    for (const k of ["u", "1", ":", "=", "5", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("alertdialog", "Error")).toContainText("Variable is protected");
+  });
+
   test("refuses a sequence that starts before n=0", async ({ app, screen }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

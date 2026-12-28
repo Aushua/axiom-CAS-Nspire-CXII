@@ -44,6 +44,16 @@ describe("TI's variables to statements", () => {
     });
   });
 
+  it("puts a value that names another variable first, so it stays as the file has it", () => {
+    const sym = new Map<string, SymEntry>([
+      ["a", { t: "3", v: "5" }],
+      ["b", { t: "4", v: "a^2" }],
+      ["f", { t: "6", p: "x", v: "a*x" }],
+      ["w", { t: "4", v: "a=1 and b=2" }],
+    ]);
+    expect(statements(sym).run).toEqual(["w:=a=1 and b=2", "b:=a^2", "a:=5", "Define f(x)=a*x"]);
+  });
+
   it("keeps a library function's or program's access from its flags", () => {
     const sym = new Map<string, SymEntry>([
       ["pub", { t: "6", f: "65536", p: "x", v: "Func\n:Return x+1\n:EndFunc" }],
@@ -65,9 +75,8 @@ describe("TI's variables to statements", () => {
     expect(statements(sym).run).toEqual(["Define LibPub area(r)=π*r^2", "Define LibPriv half(x)=x/2"]);
     // Opened here, the engine keeps the one line as typed in the function's source.
     const vars = definedVars(["area(r):={return(pi*r^2);}", src("Define LibPub area(r)=π*r^2"), "half(x):={return(x/2);}", src("Define LibPriv half(x)=x/2")]);
-    expect(vars.get("area")).toMatchObject({ t: 6, f: 65536, params: "r" });
-    expect(vars.get("half")).toMatchObject({ t: 6, f: 196608, params: "x" });
-    expect(vars.get("area")!.value).toContain("Return π*r^2");
+    expect(vars.get("area")).toEqual({ t: 6, f: 65536, params: "r", value: "π*r^2" });
+    expect(vars.get("half")).toEqual({ t: 6, f: 196608, params: "x", value: "x/2" });
     // Never opened, it goes back on one line with its flag.
     expect(pendingVar("Define LibPub area(r)=π*r^2")).toEqual(["area", { t: 6, f: 65536, params: "r", value: "π*r^2" }]);
   });
@@ -130,7 +139,7 @@ describe("the engine's definitions to TI's variables", () => {
 
   it("types a value as TI does", () => {
     expect([symType("{1}"), symType("[[1]]"), symType("−2.5"), symType("2/3"), symType("x+1"), symType('"s"')]).toEqual([1, 2, 3, 3, 4, 5]);
-    expect(tiValue("[[1,2,3]]")).toBe("[1,2,3]");
+    expect(tiValue("[[1,2,3]]")).toBe("[[1,2,3]]");
   });
 
   it("keeps a typed block's comments and indents", () => {
@@ -178,6 +187,23 @@ describe("the engine's definitions to TI's variables", () => {
       "Define LibPub g(x)=Func\n©doubles: x\n  Return 2*x\nEndFunc",
       'Define pr()=Prgm\nDisp "hi"\nEndPrgm',
     ]);
+  });
+});
+
+describe("a condition kept in a variable", () => {
+  const defs = ["w:='(x=1) and (y=2)'", "l:='[x=1,2]'", "x:=5"];
+  it("is written as the handheld keeps it", () => {
+    const vars = definedVars(defs);
+    expect(vars.get("w")).toEqual({ t: 4, value: "x=1 and y=2" });
+    expect(vars.get("l")).toEqual({ t: 1, value: "{x=1,2}" });
+  });
+  it("is its own value, never read back from the engine", () => expect([...storesToValue(defs)]).toEqual([]));
+});
+
+describe("a matrix of one row", () => {
+  it("goes over as the matrix it is, and a list stored over it as a list", () => {
+    const defs = ["cas_row_m_:=1", "m:=[1,2]", "cas_row_c_:=1", "c:='[x=1,2]'", "l:=[1,2]", "cas_row_n_:=1", "n:=[1,2]", "cas_row_n_:=0", "n:=[3,4]"];
+    expect([...definedVars(defs)].map(([n, v]) => [n, v.t, v.value])).toEqual([["m", 2, "[[1,2]]"], ["c", 2, "[[x=1,2]]"], ["l", 1, "{1,2}"], ["n", 1, "{3,4}"]]);
   });
 });
 

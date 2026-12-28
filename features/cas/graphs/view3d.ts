@@ -256,10 +256,11 @@ const ROUND = "(1+10^(-13))";
  * max(x,y), Σ and a derivative are "Syntax" when typed, and so are a function
  * using one, a Func block, and k(x+1), which calls k. In a file it draws
  * nothing for them (checked on a real CX II CAS). `functions` are the problem's
- * own, as engine/client.ts's definedFunctions gives them (given: its | was
- * typed, and its value has gone into the body).
+ * own, as engine/client.ts's definedFunctions gives them: what was typed is
+ * read where it's kept, and else the engine's working (given: a | was typed,
+ * and its value has gone into the body).
  */
-export function refused3d(text: string, functions: ReadonlyMap<string, { body: string; given?: true }> = new Map()): string | null {
+export function refused3d(text: string, functions: ReadonlyMap<string, { body: string; source?: string; given?: true }> = new Map()): string | null {
   const seen = new Map<string, string | null>();
   const refused = (t: string, taken: ReadonlySet<string>): string | null => {
     if (CONDITION.test(t)) return "condition";
@@ -273,7 +274,7 @@ export function refused3d(text: string, functions: ReadonlyMap<string, { body: s
         seen.set(name!, null);
         // A block ({return(…)}) and mod's and det's own working hold signs that aren't the student's condition.
         const working = /^\s*\{|->|ifte\(/.test(f.body) || f.body.includes(ROUND);
-        const inside = f.given ? "condition" : working ? "" : refused(f.body, TAKEN_STORED);
+        const inside = f.source !== undefined ? refused(f.source, TAKEN) : f.given ? "condition" : working ? "" : refused(f.body, TAKEN_STORED);
         seen.set(name!, inside === null || inside === "condition" ? inside : `${name}(`);
       }
       const why = seen.get(name!);

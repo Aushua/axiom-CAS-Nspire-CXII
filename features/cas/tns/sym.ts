@@ -15,8 +15,11 @@
  */
 import { format } from "../engine/format";
 import { print } from "../math/print";
+import { definedFunctions } from "../engine/client";
+import { inRadiansOnly } from "../engine/eval-limit";
+import { keptText } from "../engine/eval-source";
 import { userName } from "../engine/translate";
-import { definedSources, splitLines, type Definition } from "../engine/program";
+import { definedSources, readLibraryLine, splitLines, type Definition } from "../engine/program";
 import { fromTiChars, outsideQuotes, toTiChars } from "./ti-text";
 
 /**
@@ -53,17 +56,21 @@ export function symType(v: string): 1 | 2 | 3 | 4 | 5 {
  * it, or null when it can't be written. Giac's imaginary unit is a bare i.
  */
 export function tiValue(giac: string): string | null {
-  const s = giac.trim();
+  // A condition is stored unevaluated: '(x=1) and (y=2)' (engine/eval-conditions.ts).
+  const s = giac.trim().replace(/^'([\s\S]*)'$/, "$1");
   // A plain decimal keeps every digit it was typed with.
   const num = /^(-?)(\d+\.?\d*|\.\d+)(?:e([-+]?\d+))?$/i.exec(s);
   if (num) return toSymChars(`${num[1] ? "−" : ""}${num[2]}${num[3] ? `ᴇ${num[3].replace(/^\+/, "").replace("-", "−")}` : ""}`);
   try {
-    const text = print(format(s, { hint: "plain", digits: 14, listify: !s.startsWith("[[") }));
-    return outsideQuotes(text, (t) => toSymChars(t.replace(/(?<![\p{L}\p{N}_.])i(?![\p{L}\p{N}_(])/gu, "𝑖")));
+    const value = format(s, { hint: "plain", digits: 14, listify: !s.startsWith("[[") });
+    // A matrix of one row has its row's brackets too: [[1,2]].
+    return tiText(value.k === "mat" && value.rows.length === 1 ? `[${print(value)}]` : print(value));
   } catch {
     return null;
   }
 }
+/** Axiom's own text of an expression, as the handheld writes it. */
+const tiText = (text: string) => outsideQuotes(text, (t) => toSymChars(t.replace(/(?<![\p{L}\p{N}_.])limit\(/gu, "lim(").replace(/(?<![\p{L}\p{N}_.])i(?![\p{L}\p{N}_(])/gu, "𝑖")));
 
 /** One <sym> entry, before escaping. */
 /** c: a graphed curve's colour, 0xRRGGBB (0 for anything else). */
@@ -102,6 +109,13 @@ export function definedVars(defs: string[]): Map<string, SymVar> {
   const blocks = definedSources(defs);
   // Parameters are held (f(x_p_):=x_p_^2): back as typed.
   const held = (t: string) => t.replace(/\b([A-Za-z]\w*?)_p_\b/g, "$1");
+  const typed = definedFunctions(defs);
+  // The names that hold a matrix of one row, which the engine keeps as a flat list (evaluate.ts's rowFlag).
+  const rows = new Set<string>();
+  for (const d of defs) {
+    const mark = /^\s*cas_row_(\w+)_:=([01])\s*$/.exec(d);
+    if (mark) rows[mark[2] === "1" ? "add" : "delete"](mark[1]!);
+  }
   for (const raw of defs) {
     const d = raw.trim();
     const purge = /^purge\((.*)\)$/.exec(d);
@@ -116,16 +130,24 @@ export function definedVars(defs: string[]): Map<string, SymVar> {
     const body = m[3]!.trim();
     if (m[2] !== undefined) {
       // A compiled Func block ({return(…);}) is written from its source below.
-      const v = body.startsWith("{") ? null : tiValue(held(body));
+      // Any other as it was typed, which TI keeps, or, in an older document, as the engine worked it out.
+      const source = typed.get(name)?.source;
+      const v = body.startsWith("{") ? null : source !== undefined ? tiText(source) : tiValue(held(inRadiansOnly(body)));
       if (v === null) out.delete(name);
       else out.set(name, { t: 6, params: m[2].split(",").map((p) => userName(held(p.trim()))).filter(Boolean).join(","), value: v });
       continue;
     }
-    const v = tiValue(body);
+    const flat = rows.has(m[1]!) && /^'?\[(?!\[)/.test(body);
+    const v = tiValue(flat ? `[${body.replace(/^'|'$/g, "")}]` : body);
     if (v === null) out.delete(name);
     else out.set(name, { t: symType(v), value: v });
   }
-  for (const b of blocks.values()) out.set(b.name, { t: b.kind === "Prgm" ? 7 : 6, f: accessFlags(b.access), params: b.params.join(","), value: blockText(b, b.source) });
+  for (const b of blocks.values()) {
+    // Define LibPub area(r)=π*r^2 stays the one line it is.
+    const line = readLibraryLine(b.source) ? b.lines[0]!.replace(/^Return /, "") : null;
+    const value = line === null ? blockText(b, b.source) : tiText(keptText(line));
+    out.set(b.name, { t: b.kind === "Prgm" ? 7 : 6, f: accessFlags(b.access), params: b.params.join(","), value });
+  }
   return out;
 }
 
@@ -151,7 +173,8 @@ export function storesToValue(defs: string[]): Map<string, number> {
     const name = userName(m[1]!);
     if (name.endsWith("_") || name.includes(".")) return;
     // Names in it, outside its strings and past a number's exponent (2.5e-3).
-    const names = /[A-Za-z]/.test(m[2]!.replace(/"(?:[^"]|"")*"/g, "").replace(/\d\.?\d*e[-+]?\d+/gi, ""));
+    // A condition kept unevaluated, '(x=1) and (y=2)', is its own value already.
+    const names = !m[2]!.startsWith("'") && /[A-Za-z]/.test(m[2]!.replace(/"(?:[^"]|"")*"/g, "").replace(/\d\.?\d*e[-+]?\d+/gi, ""));
     if (names) out.set(m[1]!, i);
     else out.delete(m[1]!);
   });

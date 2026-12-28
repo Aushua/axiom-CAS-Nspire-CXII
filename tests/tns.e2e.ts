@@ -396,6 +396,24 @@ describe("tns files", () => {
     expect(problem).not.toContain("<n>b</n><v>a^2</v>");
   });
 
+  test("a function goes into the .tns as it was typed, as the handheld keeps it", async ({ app, screen, browser }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const line of ["Define q(x)=x*k|k=2", "Define r(x)=x+x+1"]) {
+      await calculator.pressSequentially(line);
+      await calculator.press("Enter");
+    }
+    await screen.getByRole("status").filter({ hasText: "r(x)" }).waitFor();
+    await screen.getByRole("group", "Keypad").getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /File$/).tap();
+
+    const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+
+    const problem = decodeTns(new Uint8Array(readFileSync(file.absolutePath))).xml.get("Problem1.xml") ?? "";
+    expect(problem).toContain("<n>q</n><p>x</p><v>x*k|k=2</v>");
+    expect(problem).toContain("<n>r</n><p>x</p><v>x+x+1</v>");
+  });
+
   test("a Calculator page from a .tns shows a program's output above its Done, and an error as its message", async ({ app, screen }) => {
     const calc = newPage("calculator");
     if (calc.kind !== "calculator") throw new Error("unreachable");

@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * A one-line function's definition as the handheld keeps it: what was typed,
+ * where the engine's own copy is worked out as it's defined (derivative(x^2,x)
+ * is 2*x to Giac, and x*k|k=2 is x*2). Recall Definition, the .tns export and
+ * the function table read it, and expr( works on the parameters in it. It's
+ * kept in the engine beside the function (sourceVar), as a Func's lines are.
+ */
+import { mapAst, parse, type Ast } from "../math/ast";
+import { print } from "../math/print";
+import { encodeSource, sourceVar } from "./program";
+
+const RELATIONS = new Set(["=", "≠", "<", ">", "≤", "≥"]);
+const and = (list: Ast[]): Ast => list.reduce((a, b) => ({ k: "bin", op: "and", a, b }));
+const conjuncts = (a: Ast): Ast[] => (a.k === "bin" && a.op === "and" ? [...conjuncts(a.a), ...conjuncts(a.b)] : [a]);
+
+/** A number as the handheld writes it back: 1.50 is 1.5, .5 is 0.5, 2.0 is 2. and 1E3 is 1000. (a decimal still, so with its point). */
+function keptNumber(v: string): string {
+  if (!/^-?(\d+\.?\d*|\.\d+)(E[-+]?\d+)?$/i.test(v) || !/[.E]/i.test(v)) return v;
+  const x = Math.abs(Number(v));
+  if (x && (x < 1e-3 || x >= 1e14)) return v;
+  const [, sign, whole, part = "", exp = "0"] = /^(-?)(\d*)\.?(\d*)(?:E([-+]?\d+))?$/i.exec(v)!;
+  // The point moved by hand, so no digit is lost.
+  const digits = `${whole}${part}`;
+  const at = whole!.length + Number(exp);
+  const [a, b] = at <= 0 ? ["0", "0".repeat(-at) + digits] : [digits.slice(0, at).padEnd(at, "0"), digits.slice(at)];
+  return `${sign}${a.replace(/^0+(?=\d)/, "") || "0"}.${b.replace(/0+$/, "")}`;
+}
+
+/** Names with a sign of their own, which the handheld writes instead. */
+const SIGNS: Record<string, string> = {
+  derivative: "d", integral: "∫", arcsin: "sin⁻¹", arccos: "cos⁻¹", arctan: "tan⁻¹", arccsc: "csc⁻¹", arcsec: "sec⁻¹", arccot: "cot⁻¹",
+};
+
+/**
+ * A right side as the handheld keeps it (each checked on a real CX II CAS):
+ * as typed but for its numbers and those signs, and for conditions, where an inequality or ≠
+ * becomes piecewise(…) and any others stay after the |: x*k|k>0 and k=2 is
+ * piecewise(x*k,k>0)|k=2. One with an or in it stays as it is.
+ */
+export function keptForm(a: Ast): Ast {
+  return mapAst(a, (x) => {
+    if (x.k === "num") return { ...x, v: keptNumber(x.v) };
+    if (x.k === "call" && x.f === "exp" && x.args.length === 1) return { k: "bin", op: "^", a: { k: "sym", name: "ℯ" }, b: x.args[0]! };
+    if (x.k === "call" && x.f in SIGNS) return { ...x, f: SIGNS[x.f]! };
+    if (x.k !== "bin" || x.op !== "|") return x;
+    const all = conjuncts(x.b);
+    const domain = all.filter((c) => c.k === "bin" && RELATIONS.has(c.op) && c.op !== "=");
+    if (!domain.length || all.some((c) => c.k === "bin" && !RELATIONS.has(c.op))) return x;
+    const values = all.filter((c) => !domain.includes(c));
+    const pieces: Ast = { k: "call", f: "piecewise", args: [x.a, and(domain)] };
+    return values.length ? { ...x, a: pieces, b: and(values) } : pieces;
+  });
+}
+
+/** The same of a right side as text; one that can't be read stays as it is. */
+export function keptText(body: string): string {
+  try {
+    return print(keptForm(parse(body)));
+  } catch {
+    return body;
+  }
+}
+
+/** What an entry defines or stores to, and what it puts there; null for any other entry. */
+export const definedPair = (a: Ast): [Ast, Ast] | null =>
+  a.k === "define" ? [a.lhs, a.rhs] : a.k === "bin" && a.op === "→" ? [a.b, a.a] : a.k === "bin" && a.op === ":=" ? [a.a, a.b] : null;
+
+/** The note that keeps a one-line function's definition (f(x):=…, …→f(x) or Define), as Giac's command; null for any other entry. */
+export function sourceNote(entry: Ast): string | null {
+  const [lhs, rhs] = definedPair(entry) ?? [];
+  if (!rhs || lhs?.k !== "call" || lhs.f === "index") return null;
+  return `${sourceVar(lhs.f)}:="${encodeSource(print({ k: "define", lhs, rhs: keptForm(rhs) }))}"`;
+}
+
+/** A one-line function's name, parameters and right side from the definition kept; null for a Func, a Prgm or a library's. */
+export function readSource(text: string): { name: string; params: string[]; body: string } | null {
+  const m = /^Define ([^\s(=]+)\(([^)]*)\)=([\s\S]*)$/.exec(text);
+  if (!m || /^\s*(Func|Prgm)\b/i.test(m[3]!)) return null;
+  return { name: m[1]!, params: m[2]!.split(",").filter(Boolean), body: m[3]! };
+}
+
+/** The same with its right side read. */
+export function parsedSource(text: string | null): { params: string[]; body: Ast } | null {
+  const s = text === null ? null : readSource(text);
+  try {
+    return s && { params: s.params, body: parse(s.body) };
+  } catch {
+    return null;
+  }
+}

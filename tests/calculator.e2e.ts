@@ -99,6 +99,45 @@ describe("calculator", () => {
     await expect(screen.getByRole("status")).toHaveText("f(9). Result: 81");
   });
 
+  // The handheld keeps a definition as typed, though the engine has put the 2 in already.
+  test("Recall Definition brings back q(x):=x*k|k=2 with its condition", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.pressSequentially("Define q(x)=x*k|k=2");
+    await calculator.press("Enter");
+
+    for (const k of ["Control+m", "1", "2", "Enter", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("Define q(x)=x*k|k=2. Result: Done");
+    await expect(calculator).toContainText(/k\s*=\s*2[\s\S]*k\s*=\s*2/);
+  });
+
+  // The handheld keeps the condition, whatever x is given after.
+  test("answers x+y|w with 3 after w:=x=1 and y=2, though x is then given 5", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const line of ["w:=x=1 and y=2", "x:=5", "x+y|w"]) {
+      await calculator.pressSequentially(line);
+      await calculator.press("Enter");
+    }
+
+    await expect(screen.getByRole("status")).toHaveText("x+y|w. Result: 3");
+  });
+
+  // A function may Disp on the handheld, and what it shows is above the answer.
+  test("shows what a function Disps above its answer", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.pressSequentially('Define f(x)=Func:Disp "in",x:Return x+1:EndFunc');
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Done" }).waitFor();
+    await calculator.pressSequentially("f(3)+1");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toContainText("Result: 5");
+    await expect(calculator).toContainText(/in\s*3/);
+  });
+
   test("a leading minus works on the last answer, shown in place of ans", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

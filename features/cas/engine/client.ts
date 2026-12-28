@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { angleCommand, setupCommands, type Giac, type Settings } from "./evaluate";
+import { inRadiansOnly } from "./eval-limit";
+import { readSource } from "./eval-source";
+import { noteIn } from "./program";
 import { userName } from "./translate";
 
 /**
@@ -290,28 +293,28 @@ export function definitionsFor(defs: string[], name: string): string[] {
   return out;
 }
 
-/** Noted after a function typed with a | whose value has since gone into it: q(x):=x*k|k=2 is kept as q(x):=x*2. */
+/** Noted, in documents from before a definition was kept as typed, after a function typed with a | whose value has gone into it. */
 const GIVEN = /^given_([A-Za-z]\w*)_:=1$/;
 
-/**
- * That note for what an entry defined (its text as typed), or none. The entry's
- * own function is the last: before it come those that call it, defined again. A
- * line of several commands is left alone, as its | could be any one's.
- */
-export function givenNote(typed: string, defs: string[]): string[] {
-  const name = /^([A-Za-z]\w*)\([^)]*\)\s*:=/.exec(defs.at(-1)?.trim() ?? "")?.[1];
-  const text = typed.replace(/"[^"]*"/g, "");
-  return name && text.includes("|") && !/:(?!=)/.test(text) ? [`given_${name}_:=1`] : [];
-}
+/** A problem's function: its parameters, its stored body (Giac text), and its right side as typed (none in a document from before it was kept; given: that one had a |). */
+export type OwnFunction = { params: string[]; body: string; source?: string; given?: true };
 
-/** User functions and their stored bodies (Giac text), from the saved definitions: the latest of each, purged ones gone. given: typed with a |. */
-export function definedFunctions(defs: string[]): Map<string, { params: string[]; body: string; given?: true }> {
-  const out = new Map<string, { params: string[]; body: string; given?: true }>();
+/** User functions from the saved definitions: the latest of each, purged ones gone. */
+export function definedFunctions(defs: string[]): Map<string, OwnFunction> {
+  const out = new Map<string, OwnFunction>();
+  // A definition as typed comes before the function itself (sourceNote in eval-source.ts).
+  const typed = new Map<string, string>();
   for (const raw of defs) {
     const d = raw.trim();
     const given = out.get(userName(GIVEN.exec(d)?.[1] ?? ""));
     if (given) {
       given.given = true;
+      continue;
+    }
+    const note = noteIn(d);
+    if (note) {
+      const source = readSource(note);
+      if (source) typed.set(source.name, source.body);
       continue;
     }
     const purge = /^purge\((.*)\)$/.exec(d);
@@ -320,14 +323,19 @@ export function definedFunctions(defs: string[]): Map<string, { params: string[]
       continue;
     }
     const m = /^([A-Za-z]\w*)\s*\(([^)]*)\)\s*:=([\s\S]*)$/.exec(d);
-    if (!m || m[1]!.endsWith("_")) continue;
+    const name = m ? userName(m[1]!) : "";
+    // Names ending _ are the engine's own, but for a reserved name the student used (sq → sq_).
+    if (!m || name.endsWith("_")) continue;
     // A Graphs page's recursive sequence (seqCalls) is the working behind it, nothing to read back.
     if (m[2] === "A_") continue;
-    // Parameters are stored held (f(x_p_):=x_p_^2, see defineParts): given back as typed, so Recall Definition writes f(x), not f(x_p_).
-    const typed = (t: string) => t.replace(/\b([A-Za-z]\w*?)_p_\b/g, "$1");
-    const params = m[2]!.split(",").map((x) => userName(typed(x.trim())));
+    // Parameters are stored held (f(x_p_):=x_p_^2, see defineParts): given back as typed.
+    const held = (t: string) => t.replace(/\b([A-Za-z]\w*?)_p_\b/g, "$1");
+    const params = m[2]!.split(",").map((x) => userName(held(x.trim())));
+    const source = typed.get(name);
+    typed.delete(name);
     // So is a lone x°, as sin(x°) has it (HALF_TURN in translate.ts).
-    out.set(userName(m[1]!), { params, body: typed(m[3]!).replace(/(?<=^|[(,*+-])(\w+|\(\w+\))\*acos\(-1\)\/180(?!\d)/g, "$1°") });
+    const body = held(inRadiansOnly(m[3]!)).replace(/(?<=^|[(,*+-])(\w+|\(\w+\))\*acos\(-1\)\/180(?!\d)/g, "$1°");
+    out.set(name, { params, body, ...(source === undefined ? {} : { source }) });
   }
   return out;
 }

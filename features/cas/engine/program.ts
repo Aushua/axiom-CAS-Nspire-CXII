@@ -8,6 +8,8 @@
  */
 import { mapAst, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
+import { STAT_COMMANDS } from "./stats";
+import { TEST_COMMANDS } from "./stats-tests";
 
 // ─── Lines and blocks ───────────────────────────────────────────────────────
 
@@ -289,12 +291,13 @@ export function definedSources(defs: string[]): Map<string, Definition & { sourc
   const out = new Map<string, Definition & { source: string }>();
   for (const raw of defs) {
     const d = raw.trim();
-    const src = /^src_\w+_:=("[A-Za-z0-9+/=]*")$/.exec(d);
-    if (src) {
-      const source = decodeSource(src[1]!);
+    const source = noteIn(d);
+    if (source !== null) {
       try {
-        const def = source ? (readDefinition(source) ?? readLibraryLine(source)) : null;
-        if (def && source) out.set(def.name, { ...def, source });
+        const def = readDefinition(source) ?? readLibraryLine(source);
+        if (def) out.set(def.name, { ...def, source });
+        // An ordinary one-line function takes the name of a block defined before it.
+        else for (const [name] of out) if (d.startsWith(`${sourceVar(name)}:=`)) out.delete(name);
       } catch {
         // A source that no longer reads is left out.
       }
@@ -308,6 +311,9 @@ export function definedSources(defs: string[]): Map<string, Definition & { sourc
 
 /** Where a definition's source is kept in the engine, so a restart (or a reload) brings it back. */
 export const sourceVar = (name: string) => `src_${name.replace(/[^A-Za-z0-9]/g, (c) => `u${c.codePointAt(0)}`)}_`;
+
+/** The definition a line of the engine's keeps, as typed, or null for any other line. */
+export const noteIn = (def: string): string | null => decodeSource(/^src_\w+_:=("[A-Za-z0-9+/=]*")$/.exec(def)?.[1] ?? "");
 
 export function encodeSource(text: string): string {
   let bytes = "";
@@ -338,19 +344,60 @@ function condition(text: string, tr: Translator): string {
 }
 
 /**
- * A Func block as the body of a Giac function. I/O isn't allowed in a
- * function (it returns a value; a program talks), as on the handheld.
+ * What a function can't hold, refused as it's defined (each checked on a real
+ * CX II CAS): it returns a value, so it can't ask, wait, draw, or change the
+ * problem's variables with a command. Disp is allowed.
  */
-export function compileFunc(lines: string[], tr: Translator): string {
+const NOT_IN_FUNC = new Set(
+  [
+    ..."DelVar ClearAZ Lock unLock CopyVar SortA SortD LU QR Clear UseBuffer PaintBuffer PlotXY SetColor SetPen SetWindow".split(" "),
+    ..."DrawLine DrawRect DrawCircle DrawText DrawArc DrawPoly FillRect FillCircle FillArc FillPoly".split(" "),
+    ...STAT_COMMANDS,
+    ...TEST_COMMANDS,
+  ].map((c) => c.toLowerCase()),
+);
+const REFUSED = "Error: Invalid in a Func...EndFunc block";
+/** A function storing in a variable that's neither its parameter nor its Local: an error once the line is reached, as on the handheld. */
+export const STORES_OUTSIDE = "A function can only store in its parameters and Local variables";
+/** A function that ends with nothing worked out. */
+export const NO_VALUE = "The function gave no value";
+
+/** The variable a line stores in or defines (x→a, a:=x, 5→a[1], g(t):=t^2), or null. */
+function storedName(a: Ast): string | null {
+  const to = a.k === "define" ? a.lhs : a.k === "bin" && a.op === "→" ? a.b : a.k === "bin" && a.op === ":=" ? a.a : null;
+  if (to?.k === "call") return to.f !== "index" ? to.f : to.args[0]?.k === "sym" ? to.args[0].name : null;
+  return to?.k === "sym" ? to.name : null;
+}
+
+/** A block's Local names, wherever they're declared in it. */
+const localNames = (list: Stmt[]): string[] =>
+  list.flatMap((s) => {
+    if (s.k === "local") return s.names.map((n) => n.toLowerCase());
+    if (s.k === "if") return [...s.branches.map((b) => b.body), s.otherwise ?? []].flatMap(localNames);
+    return s.k === "for" || s.k === "while" || s.k === "loop" ? localNames(s.body) : [];
+  });
+
+/**
+ * A Func block as the body of a Giac function. Its Disps are left out here: a
+ * call on a page that can show them runs the block line by line instead
+ * (shownCalls in eval-program.ts).
+ */
+export function compileFunc(lines: string[], tr: Translator, params: string[] = []): string {
   const stmts = parseBlock(lines);
   const locals: string[] = [];
+  const own = new Set([...params, ...localNames(stmts)]);
   const expr = (text: string) => tr(parse(text));
+  const outside = `error("${STORES_OUTSIDE}");`;
   const body = (list: Stmt[]): string =>
     list
       .map((s): string => {
         switch (s.k) {
-          case "expr":
-            return `${expr(s.text)};`;
+          case "expr": {
+            if (NOT_IN_FUNC.has(/^[^\s(]*/.exec(s.text)![0].toLowerCase())) throw new ProgramError(REFUSED);
+            const line = parse(s.text);
+            const to = storedName(line);
+            return to !== null && !own.has(to) ? outside : `${tr(line)};`;
+          }
           case "local":
             for (const n of s.names) locals.push(expr(n));
             return "";
@@ -363,15 +410,15 @@ export function compileFunc(lines: string[], tr: Translator): string {
             return `${out};`;
           }
           case "for":
+            if (!own.has(s.v.toLowerCase())) return outside;
             return `for ${expr(s.v)} from ${expr(s.from)} to ${expr(s.to)} step ${s.step ? expr(s.step) : "1"} do ${body(s.body)} od;`;
           case "while":
             return `while (${condition(s.cond, tr)}) {${body(s.body)}};`;
           case "loop":
             return `while (true) {${body(s.body)}};`;
-          case "try":
-            return `try {${body(s.body)}} catch(err_) {${body(s.handler)}};`;
           case "return":
-            return s.value ? `return(${expr(s.value)});` : "return(0);";
+            if (s.value && storedName(parse(s.value)) !== null) throw new ProgramError("Error: Syntax");
+            return s.value ? `return(${expr(s.value)});` : `error("${NO_VALUE}");`;
           case "exit":
             return "break;";
           case "cycle":
@@ -380,12 +427,15 @@ export function compileFunc(lines: string[], tr: Translator): string {
             return `label ${s.name}_l;`;
           case "goto":
             return `goto ${s.name}_l;`;
+          case "io":
+            if (s.cmd !== "Disp" && s.cmd !== "DispAt") throw new ProgramError(REFUSED);
+            if (!s.args.length) throw new ProgramError("Error: Argument error");
+            return "";
+          case "try":
           case "clrErr":
           case "passErr":
-            return "";
           case "stop":
-          case "io":
-            throw new ProgramError("Error: Invalid in a Func...EndFunc block");
+            throw new ProgramError(REFUSED);
         }
       })
       .filter(Boolean)
@@ -510,9 +560,11 @@ export function compileProgram(lines: string[]): { ops: Op[]; locals: string[] }
 }
 
 /** What a running program needs from the calculator. */
+/** An entry's answer, what it defined, and what a program or function it called showed. */
+type Ran = { output: Ast; outputText: string; definitions: string[]; display?: string[][] };
 export type ProgramHost = {
   /** Evaluate one entry as the Calculator would; throws with the handheld's message on an error. */
-  run(text: string): Promise<{ output: Ast; outputText: string; definitions: string[] }>;
+  run(text: string): Promise<Ran>;
   /** Ask for a value (Request) or text (RequestStr); null when cancelled. */
   request?(prompt: string, text: boolean): Promise<string | null>;
   /** Show a message and wait for OK (Text). */
@@ -524,29 +576,40 @@ const MAX_MS = 60_000;
 
 /**
  * Run a program's steps. Parameters and Local names are renamed for the
- * run (n becomes n_prgm_), so the problem's own variables are untouched;
- * what the program stores in other names stays, as on the handheld.
+ * run (n becomes n_prgm_, and n_prgm1_ in one it calls), so the problem's own
+ * variables are untouched; what the program stores in other names stays, as on
+ * the handheld. A function (func) stores in no others, and gives back value,
+ * the last line it worked out.
  */
 export async function runProgram(
   prog: { ops: Op[]; locals: string[] },
   params: string[],
   args: string[],
   host: ProgramHost,
-): Promise<{ display: string[][]; definitions: string[]; temps: string[] }> {
+  { func = false, level = 0 } = {},
+): Promise<{ display: string[][]; definitions: string[]; temps: string[]; value?: Ran }> {
   const local = new Map<string, string>();
-  for (const n of [...params, ...prog.locals]) local.set(n.toLowerCase(), `${n.toLowerCase()}_prgm_`);
+  for (const n of [...params, ...prog.locals]) local.set(n.toLowerCase(), `${n.toLowerCase()}_prgm${level || ""}_`);
   const rename = (text: string): string => {
     if (!local.size) return text;
-    const a = mapAst(parse(text), (x) => (x.k === "sym" && local.has(x.name) ? { ...x, name: local.get(x.name)! } : x));
+    const a = mapAst(parse(text), (x) =>
+      x.k === "sym" && local.has(x.name) ? { ...x, name: local.get(x.name)! } : x.k === "call" && local.has(x.f) ? { ...x, f: local.get(x.f)! } : x,
+    );
     return print(a);
   };
   const display: string[][] = [];
   const definitions: string[] = [];
   const temps = [...local.values()];
-  const run = async (text: string) => {
-    const r = await host.run(rename(text));
-    for (const d of r.definitions) if (!temps.some((t) => d.startsWith(`${t}:=`) || d.startsWith(`${t}(`))) definitions.push(d);
+  const send = async (text: string) => {
+    const r = await host.run(text);
+    for (const d of r.definitions) if (!temps.some((t) => d.startsWith(`${t}:=`) || d.startsWith(`${t}(`) || d.startsWith(`${sourceVar(t)}:=`))) definitions.push(d);
+    if (r.display) display.push(...r.display);
     return r;
+  };
+  const run = (text: string) => send(rename(text));
+  /** A function's stores stay in it. */
+  const own = (name: string | null) => {
+    if (func && name !== null && !local.has(name.toLowerCase())) throw new ProgramError(`Error: ${STORES_OUTSIDE}`);
   };
   const truth = async (cond: string) => {
     const r = await run(cond);
@@ -567,13 +630,15 @@ export async function runProgram(
 
   for (let i = 0; i < params.length; i++) {
     if (args[i] === undefined) throw new ProgramError("Error: Too few arguments");
-    await run(`${params[i]}:=${args[i]}`);
+    // The argument is the caller's: p(n+1) with a parameter n is the caller's n.
+    await send(`${local.get(params[i]!.toLowerCase())}:=${args[i]}`);
   }
   if (args.length > params.length) throw new ProgramError("Error: Too many arguments");
 
   const forState = new Map<number, { to: number; step: number }>();
   const handlers: number[] = [];
   let error: string | null = null;
+  let value: Ran | undefined;
   let pc = 0;
   let steps = 0;
   const start = Date.now();
@@ -583,7 +648,8 @@ export async function runProgram(
     try {
       switch (o.op) {
         case "eval":
-          await run(o.text);
+          if (func) own(storedName(parse(o.text)));
+          value = await run(o.text);
           pc++;
           break;
         case "jf":
@@ -597,6 +663,7 @@ export async function runProgram(
           const to = (await number(o.to)).v;
           const step = o.step ? (await number(o.step)).v : 1;
           if (step === 0) throw new ProgramError("Error: Domain error");
+          own(o.v);
           await run(`${o.v}:=${from.text}`);
           forState.set(o.id, { to, step });
           pc = (step > 0 ? from.v <= to : from.v >= to) ? pc + 1 : o.exit;
@@ -645,7 +712,8 @@ export async function runProgram(
       pc = handler;
     }
   }
-  return { display, definitions, temps };
+  if (func && !value) throw new ProgramError(`Error: ${NO_VALUE}`);
+  return { display, definitions, temps, value };
 
   async function io(cmd: Extract<Op, { op: "io" }>["cmd"], args: string[]) {
     switch (cmd) {

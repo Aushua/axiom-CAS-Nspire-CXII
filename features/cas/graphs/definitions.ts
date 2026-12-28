@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** A Graphs page's curves as engine definitions, each page with its own names (graphs/model.ts). */
-import type { Settings } from "../engine/evaluate";
+import { PICKS } from "../engine/eval-limit";
+import { workedDefinition, type Giac, type Settings } from "../engine/evaluate";
 import { HALF_TURN, handheldForms, translate } from "../engine/translate";
-import { mapAst, parse, sym } from "../math/ast";
+import { bin, mapAst, parse, sym, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import type { GraphsPage } from "../state/document";
 import { deName, fnName, parNames, relName } from "./model";
@@ -23,17 +24,39 @@ export function fnBody(text: string, settings: Settings): string {
 }
 
 /**
+ * A curve's definition as it's sent to the engine. One with a derivative, an
+ * integral or a limit of something with an angle in it is worked out in every
+ * angle unit, as Define does, since Giac works those out as the curve is
+ * defined and the graph and its table can each be in a unit of its own:
+ * d(sin(x),x) is π·cos(x)/180 in degrees (checked on a real CX II CAS). Any
+ * other is def as it is.
+ */
+export async function curveDefinition(def: string, texts: string | Ast, giac: Giac, settings: Settings): Promise<string> {
+  const [, name, params] = /^(\w+)\(([^)]*)\):=/.exec(def) ?? [];
+  if (!name || !/\b(diff|integrate|limit|series|taylor)\(/.test(def)) return def;
+  try {
+    const rhs = typeof texts === "string" ? parse(texts) : texts;
+    const lhs = { k: "call" as const, f: name, args: params!.split(",").map((p) => sym(p === "theta" ? "θ" : p)) };
+    const worked = await workedDefinition(handheldForms({ k: "define", lhs, rhs }), giac, settings);
+    return worked?.includes(`:=${PICKS}`) ? worked : def;
+  } catch {
+    return def;
+  }
+}
+
+/**
  * The engine definitions that give one Graphs page its own copies of its
  * curves (see fnName in graphs/model.ts). Used when a curve is entered and
  * when a saved document is opened.
  */
-export function pageDefinitions(page: GraphsPage, docSettings: Settings): string[] {
+export async function pageDefinitions(page: GraphsPage, docSettings: Settings, giac: Giac): Promise<string[]> {
   const settings = curveSettings(docSettings);
   const t = (text: string) => translate(parse(text), settings).giac;
   const out: string[] = [];
+  const add = async (def: string, body: string | Ast) => void out.push(await curveDefinition(def, body, giac, docSettings));
   for (const f of page.functions) {
     try {
-      out.push(`${fnName(page.id, f.n)}(x):=${fnBody(f.text, settings)}`);
+      await add(`${fnName(page.id, f.n)}(x):=${fnBody(f.text, settings)}`, f.text);
     } catch {
       // A function that no longer parses just isn't drawn.
     }
@@ -42,8 +65,9 @@ export function pageDefinitions(page: GraphsPage, docSettings: Settings): string
     try {
       const ast = parse(r.text);
       if (ast.k === "bin")
-        out.push(
+        await add(
           `${relName(page.id, r.n)}(x,y):=(${translate(ast.a, settings).giac})-(${translate(ast.b, settings).giac})`,
+          bin("-", ast.a, ast.b),
         );
     } catch {
       // As above.
@@ -54,21 +78,22 @@ export function pageDefinitions(page: GraphsPage, docSettings: Settings): string
       const [xn, yn] = parNames(page.id, c.n, c.polar);
       const [x, y] = c.polar ? polarXY(c.x) : [c.x, c.y];
       const v = c.polar ? "theta" : "t";
-      out.push(`${xn}(${v}):=${t(x)}`, `${yn}(${v}):=${t(y)}`);
+      await add(`${xn}(${v}):=${t(x)}`, x);
+      await add(`${yn}(${v}):=${t(y)}`, y);
     } catch {
       // As above.
     }
   }
   for (const s of page.surfaces ?? []) {
     try {
-      out.push(`${surfaceName(page.id, s.n)}(x,y):=${t(s.text)}`);
+      await add(`${surfaceName(page.id, s.n)}(x,y):=${t(s.text)}`, s.text);
     } catch {
       // As above.
     }
   }
   for (const s of page.psurfaces ?? []) {
     try {
-      out.push(...psurfaceNames(page.id, s.n).map((name, i) => `${name}(t,u):=${t(s.texts[i]!)}`));
+      for (const [i, name] of psurfaceNames(page.id, s.n).entries()) await add(`${name}(t,u):=${t(s.texts[i]!)}`, s.texts[i]!);
     } catch {
       // As above.
     }

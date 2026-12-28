@@ -32,7 +32,7 @@ import { textBoxKey } from "./text-box";
 import { historySaid, markSaid, menuSaid, pageSaid, toolSaid, wizardSaid } from "./a11y";
 import { calcKey, isTemplateWizard, mathActionEdit, wizardInsert, wizardLinear } from "./calculator/calc-keys";
 import { CalculatorApp } from "./calculator/calculator-app";
-import { CasEngine, definedFunctions, definedNames, definitionsFor, givenNote, type EngineProgress, type EngineStatus } from "./engine/client";
+import { CasEngine, definedFunctions, definedNames, definitionsFor, type EngineProgress, type EngineStatus } from "./engine/client";
 import { definedSources, readDefinition } from "./engine/program";
 import { fillRegion, groupIndex, groupWithNext, LAYOUTS, moveSplit, nextRegion, selectLayout, splitWith, swapApp, ungroup, unitOf, units } from "./state/layout";
 import { deletePage, deleteProblem, movePage, renameProblem } from "./state/pages";
@@ -74,7 +74,7 @@ import { FunctionTable } from "./table/function-table";
 import * as fnt from "./table/fn-table";
 import type { FnTableState, TableFn } from "./table/fn-table";
 import { columnMenu, tableContextMenu } from "./table/table-menu";
-import { curveSettings, deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
+import { curveDefinition, curveSettings, deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
 import { graphName, graphsOf } from "./graphs/family";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
@@ -85,7 +85,7 @@ import { autoScale, fitLastX, fitWindow, fnName, functionMarks, isPar, pageNumbe
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
-import { isReservedName, parse, type Ast } from "./math/ast";
+import { bin, isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
 import { giacName, RENAME_IN, translate } from "./engine/translate";
 import { DE_DEFAULTS, graphMeasures, type RelationOp, type Slider } from "./state/document";
@@ -237,10 +237,7 @@ function shownAnswer(page: CalculatorPage): Ast | undefined {
  * handled in wizardDone.
  */
 /** Everything an evaluation defined, for the engine to replay. A recursive function's helper (in definitions) comes before the function itself. */
-const definitionsOf = (r: { input: Ast; definitions?: string[]; definition?: string }) => {
-  const defs = [...(r.definitions ?? []), ...(r.definition ? [r.definition] : [])];
-  return defs.length ? [...defs, ...givenNote(print(r.input), defs)] : defs;
-};
+const definitionsOf = (r: { definitions?: string[]; definition?: string }) => [...(r.definitions ?? []), ...(r.definition ? [r.definition] : [])];
 
 /** A page's sliders with `name`'s changed, or taken out when `change` gives null. */
 const changeSlider = (list: Slider[] | undefined, name: string, change: (sl: Slider) => Slider | null) =>
@@ -378,7 +375,7 @@ const withDigits = <P extends GraphsPage | GeometryPage>(p: P, settings: Setting
 async function definePages(e: CasEngine, pages: Page[], problem: number, settings: Settings) {
   for (const pg of pages)
     if (pg.kind === "graphs" && problemOf(pg) === problem)
-      for (const d of pageDefinitions(pg, settings)) {
+      for (const d of await pageDefinitions(pg, settings, e.giac)) {
         if (e.saved.includes(d)) continue;
         await e.giac(d);
         e.remember(d);
@@ -1284,6 +1281,7 @@ export function CasApp() {
         const def = definedSources(e.saved).get(arg);
         if (def) return setEntry(def.source);
         const fn = definedFunctions(e.saved).get(arg);
+        if (fn?.source !== undefined) return setEntry(`Define ${arg}(${fn.params.join(",")})=${fn.source}`);
         const shown = fn ? `${arg}(${fn.params.join(",")})` : arg;
         const r = await evaluate(shown, e.giac, { settings: current.current.settings });
         if (!r.ok) return setError(r.error);
@@ -1372,7 +1370,7 @@ export function CasApp() {
           }
           for (const pg of doc.pages)
             if (pg.kind === "graphs") {
-              const own = `${fnName(pg.id, n)}(x):=${fnBody(text, settings)}`;
+              const own = await curveDefinition(`${fnName(pg.id, n)}(x):=${fnBody(text, settings)}`, text, e.giac, settings);
               await e.giac(own);
               e.remember(own);
             }
@@ -1562,12 +1560,10 @@ export function CasApp() {
           setGraphs((g) => ({ ...g, editing: n }));
           return;
         }
-        if (res.definition) {
-          e.remember(res.definition);
-          setDefined(definedNames(e.saved));
-        }
+        for (const d of definitionsOf(res)) e.remember(d);
+        setDefined(definedNames(e.saved));
         // This page's own copy, so other pages' f1 never changes its curve.
-        const own = `${fnName(p.id, n)}(x):=${fnBody(text, settings)}`;
+        const own = await curveDefinition(`${fnName(p.id, n)}(x):=${fnBody(text, settings)}`, text, e.giac, settings);
         await e.giac(own);
         e.remember(own);
         say(`Plotted f${n}(x)=${text}`);
@@ -1606,6 +1602,7 @@ export function CasApp() {
           reopen();
           return;
         }
+        def = await curveDefinition(def, bin("-", ast.a, ast.b), e.giac, settings);
         const raw = await e.giac(def);
         if (/error/i.test(raw)) {
           setError("Error: Invalid relation");
@@ -1648,8 +1645,8 @@ export function CasApp() {
           const [xText, yText] = xy ?? [texts[0]!, texts[1]!];
           const v = polar ? "theta" : "t";
           defs = [
-            `${parNames(p.id, n, polar)[0]}(${v}):=${translate(parse(xText), asCurve).giac}`,
-            `${parNames(p.id, n, polar)[1]}(${v}):=${translate(parse(yText), asCurve).giac}`,
+            await curveDefinition(`${parNames(p.id, n, polar)[0]}(${v}):=${translate(parse(xText), asCurve).giac}`, xText, e.giac, settings),
+            await curveDefinition(`${parNames(p.id, n, polar)[1]}(${v}):=${translate(parse(yText), asCurve).giac}`, yText, e.giac, settings),
           ];
           range = [];
           for (const t of texts.slice(polar ? 1 : 2))
@@ -3673,7 +3670,7 @@ export function CasApp() {
     const graphs = problemFunctions(latestDoc.current, problemOf(p));
     const calc = [...definedFunctions(engine.current?.saved ?? [])]
       .filter(([, f]) => f.params.length === 1)
-      .map(([label, f]): TableFn => ({ name: giacName(label), label, text: f.body }));
+      .map(([label, f]): TableFn => ({ name: giacName(label), label, text: f.source ?? f.body }));
     return fnt.sortFns([...graphs, ...calc]);
   };
   /** The cursor's cell as the table's line shows it, for Copy. */
@@ -3727,15 +3724,15 @@ export function CasApp() {
     if (!e) return;
     const n = /^f(\d+)$/.exec(label)?.[1];
     const home = n ? latestDoc.current.pages.find((q): q is GraphsPage => q.kind === "graphs" && problemOf(q) === problemOf(p) && q.functions.some((f) => f.n === Number(n) && f.text.trim() !== "")) : undefined;
-    try {
-      const def = home ? `${fnName(home.id, Number(n))}(x):=${fnBody(text, settings)}` : `${giacName(label)}(x):=${fnBody(text, settings)}`;
-      const out = await e.giac(def);
-      if (/error/i.test(out)) throw new Error(out);
-      e.remember(def);
-      setDefined(definedNames(e.saved));
-    } catch {
-      return setError("Error: Syntax error");
+    const r = await evaluate(`Define ${label}(x)=${text}`, e.giac, { settings });
+    if (!r.ok) return setError("Error: Syntax error");
+    for (const d of definitionsOf(r)) e.remember(d);
+    if (home) {
+      const own = await curveDefinition(`${fnName(home.id, Number(n))}(x):=${fnBody(text, settings)}`, text, e.giac, settings);
+      await e.giac(own);
+      e.remember(own);
     }
+    setDefined(definedNames(e.saved));
     if (home)
       updatePage(home.id, (q) =>
         q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === Number(n) ? { ...f, text } : f)), selected: undefined } : q,
@@ -4731,10 +4728,9 @@ export function CasApp() {
         const e = engine.current;
         if (e)
           void evaluate("ClearAZ", e.giac, { settings }).then((r) => {
-            if (r.ok && r.definition) {
-              e.remember(r.definition);
-              setDefined(definedNames(e.saved));
-            }
+            if (!r.ok) return;
+            for (const d of definitionsOf(r)) e.remember(d);
+            setDefined(definedNames(e.saved));
           });
       } else graphAction(action.id);
     },

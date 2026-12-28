@@ -10,11 +10,15 @@ import { TEST_COMMANDS } from "./stats-tests";
 import { BUILTINS } from "../math/builtins";
 import { rootIn, rootsIn } from "../graphs/analyze";
 import { angleBaseConversion } from "./eval-convert";
-import { inRadians, limitSides } from "./eval-limit";
+import { inEveryAngle, inRadians, limitSides } from "./eval-limit";
+import { conditionEntry, conditionStored, withConditions } from "./eval-conditions";
+import { chainedValues, openPieces } from "./eval-given";
+import { definedPair, parsedSource, sourceNote } from "./eval-source";
+import { decodeSource, readDefinition, sourceVar } from "./program";
 import { eigenvalues } from "./eigen";
 import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError } from "./translate";
 import { inputWarning, warning, type Warning } from "./warnings";
-import { programEntry, type ProgramIO } from "./eval-program";
+import { programEntry, shownCalls, type ProgramIO } from "./eval-program";
 import { factorCommand, vectorConversion } from "./eval-matrix";
 import { correlationMatrix, statistics, statResults, statVariables } from "./eval-stats";
 import { copyVar, financeCalls, numericFinance, OMITTED } from "./eval-finance";
@@ -516,20 +520,34 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   }
   const refused = inputError(input);
   if (refused) return { ok: false, input, error: refused };
+  const taken = await takenName(input, giac);
+  if (taken) return { ok: false, input, error: taken };
   if (!(input.k === "bin" && input.op === ":")) {
     const run = (t: string) => nested(t, giac, opts);
-    const text = await textCalls(input, run, (t) => evaluate(t, giac, opts), async (name) => {
-      // Its parameters are held as s_p_ (defineParts). A Func runs its expr( itself.
-      const [, params, body] = /^\s*\(?([\w\s,]*)\)?\s*->\s*([^{]*)$/.exec((await giac(RENAME_IN[name] ?? name)).replace(/_p_\b/g, "")) ?? [];
-      if (!params || !body?.includes("expr(")) return null;
-      const read = (t: string) => format(t, { hint: "plain", digits: 12, angle: opts.settings.angle });
-      return { params: params.split(",").map((p) => print(read(p.trim()))), body: read(body.trim()) };
+    // A condition kept in a variable (x=1 and y=2→w) in its name's place, and one stored.
+    const held = await withConditions(input, giac, new Set(variablesIn(input)), rowFlag);
+    // g(2) of Define g(x)=solve(x^2=4,x): 2 is no variable to solve for.
+    if (held !== input && lacksVariable(held)) return { ok: false, input, error: "Error: Expected a variable name" };
+    const condition = await conditionStored(withAnswer(held, opts.ans), async (t) => {
+      // Every digit the handheld keeps, not only those Giac shows.
+      await giac("Digits:=14");
+      try {
+        return await run(t);
+      } finally {
+        await giac("Digits:=12");
+      }
     });
+    if (condition) return keepCondition(input, condition, giac, opts);
+    const text = await textCalls(held, run, (t) => evaluate(t, giac, opts), async (name) => parsedSource(decodeSource(await giac(sourceVar(name)))));
     const read = "typed" in text ? text : await answerCells(await namedConditions(text, run), run);
     if ("whole" in read) return { ok: true, input, output: read.whole, outputText: print(read.whole) };
     const now = "typed" in read ? read.typed : print(read);
     // Read again with the strings in it as maths, so what Press-to-Test switches off is still refused.
     if (now !== print(input)) return { ...(await nested(now, giac, opts)), input };
+  }
+  if (!(input.k === "bin" && input.op === ":")) {
+    const shown = await shownCalls(withAnswer(input, opts.ans), giac, opts, nested);
+    if (shown) return { ...shown, input };
   }
   const vector = await vectorConversion(input, giac, opts, nested);
   if (vector) return vector;
@@ -751,6 +769,9 @@ async function evaluateParsed(
   giac: Giac,
   opts: { settings: Settings; ans?: Ast; approx?: boolean; values?: boolean },
 ): Promise<EvalResult> {
+  const run = (t: string) => evaluate(t, giac, { settings: opts.settings, approx: opts.approx });
+  const given = (await conditionEntry(withAns, run)) ?? (await openPieces(withAns, run)) ?? (SOLVERS.has(top0Name(withAns) ?? "") ? null : await chainedValues(withAns, new Set(variablesIn(withAns)), run));
+  if (given) return given.ok ? { ...given, input } : given;
   if (await emptyDomain(withAns, giac, opts.settings)) return { ok: false, input, error: "Error: Invalid constraint" };
   // solve, zeros, polyRoots, nSolve and fMin/fMax are real commands: they
   // run in Giac's real mode whatever the Complex Format, as on the handheld
@@ -828,6 +849,30 @@ async function evaluateParsed(
     if (alt) return { ok: true, input, output: alt, outputText: print(alt) };
   }
   return r ?? { ok: false, input, error: "Error: Invalid input" };
+}
+
+/**
+ * f(x)=… with its right side worked out (defineGiac), as Giac's command, the
+ * same function in every angle unit (inEveryAngle); null for one that can't
+ * be worked out before it's called.
+ */
+export async function workedDefinition(a: Ast, giac: Giac, settings: Settings): Promise<string | null> {
+  // Not a body that takes a whole list: mean(l) worked out for a symbol l is l itself.
+  // Nor one with an = or ≠ test (when(n=0,…)): Giac decides x_p_=0 as false for a
+  // placeholder, so the test has to wait for the argument. The same goes for a body
+  // that calls a function with such a test, or a recursive one.
+  const parts = WHOLE_LIST_IN.test(print(a)) || hasEqualityTest(a) || (await callsUnheldTest(a, giac)) ? null : defineParts(a, { ...settings });
+  if (!parts) return null;
+  const [lhs, rhs] = definedPair(a)!;
+  const work = async (body: string) => {
+    // Only a trailing decimal echo (=2.0) goes: the = of a ≥ in piecewise(x≥0,0.5*x,0) stays.
+    const worked = (await giac(body)).trim().replace(/(?<![<>!=])=\s*[-+]?\d*\.\d*(?:e[-+]?\d+)?\s*$/i, "");
+    return /error|undef|^"/i.test(worked) ? null : worked;
+  };
+  const text = (body: Ast) => defineParts({ k: "define", lhs, rhs: body }, { ...settings })!.body;
+  const worked = await inEveryAngle(rhs, giac, settings, (t, s) => evaluate(t, giac, { settings: { ...settings, ...s }, nested: true }), text, work);
+  // Parameters stay held (x_p_); other names go back to theirs.
+  return worked && `${parts.head}:=${worked.replace(/\b([A-Za-z]\w*_q_)\b/g, (m) => parts.names[m] ?? m)}`;
 }
 
 async function evaluateCore(
@@ -936,21 +981,8 @@ async function evaluateCore(
     if (integral) cmd = integral;
     // A definition's right side is worked out first, its names held as placeholders, then stored.
     if (tr.hint === "define" && !recursive && !integral) {
-      // Not a body that takes a whole list: mean(l) worked out for a symbol l is l itself.
-      // Nor one with an = or ≠ test (when(n=0,…)): Giac decides x_p_=0 as false for a
-      // placeholder, so the test has to wait for the argument. The same goes for a body
-      // that calls a function with such a test, or a recursive one.
-      const parts =
-        WHOLE_LIST_IN.test(print(withAns)) || hasEqualityTest(withAns) || (await callsUnheldTest(withAns, giac)) ? null : defineParts(withAns, { ...opts.settings });
-      if (parts) {
-        // Only a trailing decimal echo (=2.0) goes: the = of a ≥ in piecewise(x≥0,0.5*x,0) stays.
-        const worked = (await giac(parts.body)).trim().replace(/(?<![<>!=])=\s*[-+]?\d*\.\d*(?:e[-+]?\d+)?\s*$/i, "");
-        if (!/error|undef|^"/i.test(worked)) {
-          // Parameters stay held (x_p_); other names go back to theirs.
-          const back = worked.replace(/\b([A-Za-z]\w*_q_)\b/g, (m) => parts.names[m] ?? m);
-          cmd = `${parts.head}:=${back}`;
-        }
-      }
+      const worked = await workedDefinition(withAns, giac, opts.settings);
+      if (worked) cmd = worked;
     }
     let raw = await giac(cmd);
     if (tr.readBack && !/error/i.test(raw)) raw = await giac(tr.readBack);
@@ -1127,10 +1159,15 @@ async function evaluateCore(
     if (hint === "solve" && withAns.k === "bin" && withAns.op === "|" && tr.vars?.length === 1) output = await inDomain(output, withAns.b, tr.vars[0]!, giac, opts.settings);
     if (!opts.values && hint === "solve" && tr.vars?.length === 1 && withAns.k === "call" && withAns.f === "solve") output = await isolationConditions(output, withAns, giac, opts.settings);
     const definition = tr.hint === "define" || tr.hint === "store" || tr.hint === "delvar" ? cmd : undefined;
+    // A function's definition as typed, noted before the function itself (eval-source.ts).
+    const typed = tr.hint === "define" ? withAnswer(input, opts.ans) : withAns;
+    const note = tr.hint === "define" ? sourceNote(typed) : null;
+    if (note) await giac(note);
     const extra = [
+      ...(note ? [note] : []),
       ...(helper ? [helper] : []),
       ...(await markRow(withAns, output, tr, containers.flagged, giac)),
-      ...(await lateBinding(withAns, tr.hint, giac, opts)),
+      ...(await lateBinding(typed, tr.hint, giac, opts)),
     ];
     return { ok: true, input, output, outputText: print(output), definition, ...(extra.length ? { definitions: extra } : {}) };
   } catch (e) {
@@ -1557,12 +1594,12 @@ async function lateBinding(a: Ast, hint: string | undefined, giac: Giac, opts: {
   // (Giac crashes, uncatchably, on f(x) for an f of two parameters).
   let arity: number | undefined;
   if (hint === "define") {
-    const pair = a.k === "define" ? [a.lhs, a.rhs] : a.k === "bin" && a.op === "→" ? [a.b, a.a] : a.k === "bin" && a.op === ":=" ? [a.a, a.b] : null;
-    if (!pair || pair[0]!.k !== "call") return [];
-    const name = pair[0]!.f;
+    const pair = definedPair(a);
+    if (!pair || pair[0].k !== "call") return [];
+    const name = pair[0].f;
     changed = [name];
-    arity = pair[0]!.args.length;
-    if (userCalls(pair[1]!, name).size) own = { name, src: print({ k: "define", lhs: pair[0]!, rhs: pair[1]! }) };
+    arity = pair[0].args.length;
+    if (userCalls(pair[1], name).size) own = { name, src: print({ k: "define", lhs: pair[0], rhs: pair[1] }) };
   } else if (hint === "delvar" && a.k === "call") {
     changed = a.args.flatMap((x) => (x.k === "sym" ? [x.name] : []));
   } else return [];
@@ -1609,11 +1646,42 @@ async function lateBinding(a: Ast, hint: string | undefined, giac: Giac, opts: {
   return defs;
 }
 
+/** A condition stored in a name unevaluated, w:='(x=1) and (y=2)', so it's still one when the name is used (eval-conditions.ts). */
+async function keepCondition(input: Ast, { name, shown, value, warning: w }: NonNullable<Awaited<ReturnType<typeof conditionStored>>>, giac: Giac, opts: TextOpts): Promise<EvalResult> {
+  const store: Ast = { k: "bin", op: "→", a: value, b: sym(name) };
+  const held = await containerVars(store, giac);
+  const misuse = functionNameMisuse(store, held.functions);
+  if (misuse) return { ok: false, input, error: misuse };
+  const tr = translate(store, { ...opts.settings, ...held });
+  const definition = tr.giac.replace(/^([^:]+:=)([\s\S]*)$/, "$1'$2'");
+  await giac(definition);
+  const definitions = await markRow(store, shown, tr, held.flagged, giac);
+  const output = input.k === "define" ? sym("Done") : shown;
+  return { ok: true, input, output, outputText: print(output), definition, ...(definitions.length ? { definitions } : {}), ...(w ? { warning: w } : {}) };
+}
+
+/** A value stored in a name that's something else (each refused on a real CX II CAS). */
+const ALREADY = {
+  function: "Error: That name is already a function",
+  program: "Error: That name is already a program",
+  graph: "Error: Variable is protected",
+};
+
+/** Why an entry can't store a value in the name it does, which is a graph's (f1, u3, while a page has it) or a program's; null for any other entry. */
+async function takenName(a: Ast, giac: Giac): Promise<string | null> {
+  const name = definedPair(a)?.[0];
+  if (name?.k !== "sym") return null;
+  // A page's own copy of its f1 is g<page>f1_ (graphs/model.ts), and of its u3, g<page>u3_ (graphs/sequence.ts).
+  if (/^[fu]\d+$/.test(name.name) && (await giac(`type(${name.name})`)).trim() === "func" && new RegExp(`\\bg\\d+${name.name}_`).test(await giac("VARS()"))) return ALREADY.graph;
+  const source = decodeSource(await giac(sourceVar(name.name)));
+  return source && readDefinition(source)?.kind === "Prgm" ? ALREADY.program : null;
+}
+
 /**
  * A user's function's name where a value goes. Storing a value in it is
  * refused with an error (5→p after Define p(x)=2x; 2+0.25*f(1,2)→y1
- * where y1 is still a function Defined earlier), while Define replaces
- * whatever a name holds (3→h then Define h(x)=x+1 works). The name used
+ * where y1 is still a function Defined earlier; Define p=5 too), while a
+ * function replaces whatever a name holds (3→h then Define h(x)=x+1 works). The name used
  * without its arguments is an "Argument Error" (p+1, y1+0.25*f(1.25,y1)→y2).
  * DelVar takes the name itself.
  */
@@ -1632,10 +1700,10 @@ function functionNameMisuse(a: Ast, functions: Set<string>): string | null {
     return x;
   });
   const isFn = (x: Ast) => x.k === "sym" && !local.has(x.name) && functions.has(RENAME_IN[x.name] ?? x.name);
-  const store = a.k === "bin" && (a.op === "→" || a.op === ":=") ? (a.op === "→" ? [a.b, a.a] : [a.a, a.b]) : null;
-  if (store && isFn(store[0]!)) return "Error: That name is already a function";
+  const store = definedPair(a);
+  if (store && isFn(store[0])) return ALREADY.function;
   let bare = false;
-  mapAst(a.k === "define" ? a.rhs : store ? store[1]! : a, (x) => {
+  mapAst(store ? store[1] : a, (x) => {
     if (isFn(x)) bare = true;
     return x;
   });
@@ -1723,7 +1791,7 @@ function hasEqualityTest(a: Ast): boolean {
  * through other user functions. With s(x)=when(x=0,1,2), working out
  * Define t(x)=s(x)+1 decided s(x_p_) as 2 and stored t(x)=3, so t(0) was 3; and
  * working out a call of a recursive function followed the recursion with the argument
- * unknown (Define q(n)=fib(n)/2 took the engine down). Or one with a ° or ∠ in it, whose
+ * unknown (Define q(n)=fib(n)/2 took the engine down). A Func's If is such a test. Or one with a ° or ∠ in it, whose
  * value waits for the angle unit it's called in, unless the body has a variable of its own
  * to work in (d(f(x),x)), which can't wait for x's value.
  */
@@ -1749,6 +1817,9 @@ async function callsUnheldTest(a: Ast, giac: Giac): Promise<boolean> {
     if (arrow < 0) continue;
     const body = shown.slice(arrow + 2);
     if (/_r_\(/.test(body) || (!bound && body.includes(HALF_TURN))) return true;
+    // A Func's tests and loops wait for the argument too, and so does one that calls itself.
+    const block = /^\s*\{/.test(body);
+    if (block && ((!bound && /\b(if|while|for)\b/.test(body)) || new RegExp(`\\b${name}\\(`).test(body))) return true;
     if (/\?|piecewise\(/.test(body) && /(?<![<>!:=])=(?!=)|==|!=|<>/.test(body)) return true;
     for (const m of body.matchAll(/\b([A-Za-z]\w*)\(/g)) queue.push(m[1]!);
   }
@@ -1826,6 +1897,8 @@ async function listCalls(a: Ast, giac: Giac): Promise<Ast> {
   const maps = new Set<string>();
   for (const f of names) {
     const body = (await giac(RENAME_IN[f] ?? f)).trim();
+    // A graph's sequence with earlier terms in it takes one place at a time: u1({1,2}) is {1,4} for u1(n)=n^2 alone.
+    if (body.includes(SEQ_MISUSED)) throw new EngineError(`Error: ${SEQ_MISUSED}`);
     if (/->/.test(body) && !WHOLE_LIST.test(body)) maps.add(f);
   }
   if (!maps.size) return a;
@@ -1879,6 +1952,39 @@ async function containerVars(
   };
 }
 
+/** The names an argument gives as variables: x, {x,y}, x=2. */
+function varsOf(x: Ast | undefined): string[] {
+  if (x?.k === "sym") return [x.name];
+  if (x?.k === "list") return x.items.flatMap(varsOf);
+  return x?.k === "bin" && x.op === "=" && x.a.k === "sym" ? [x.a.name] : [];
+}
+/** The variables a command is given: the x of solve(…,x). */
+const varArgs = (x: Ast & { k: "call" }) => (VARIABLE_ARGS[x.f] ?? []).flatMap((i) => varsOf(x.args[i]));
+
+/** Commands given the names themselves, whatever they hold. */
+const VARIABLE_COMMANDS = new Set(["DelVar", "CopyVar", "delVar", "Lock", "unLock", "getLockInfo", "isVar", "SortA", "SortD"]);
+
+/** Every name an entry gives a command as its variable. */
+function variablesIn(a: Ast): string[] {
+  const out: string[] = [];
+  mapAst(a, (x) => {
+    if (x.k === "call") out.push(...(VARIABLE_COMMANDS.has(x.f) ? x.args.flatMap(varsOf) : varArgs(x)));
+    return x;
+  });
+  return out;
+}
+
+/** Whether a command is given something else where its variable goes. */
+function lacksVariable(a: Ast): boolean {
+  let found = false;
+  const none = (x: Ast | undefined) => !!x && (x.k === "list" ? x.items : [x]).some((y) => !varsOf(y).length);
+  mapAst(a, (x) => {
+    if (x.k === "call" && (VARIABLE_ARGS[x.f] ?? []).some((i) => none(x.args[i]))) found = true;
+    return x;
+  });
+  return found;
+}
+
 /** Where each command that takes a variable takes it: d(Expr,Var), deSolve(ODE,Var,depVar) … */
 const VARIABLE_ARGS: Record<string, number[]> = {
   ...Object.fromEntries(
@@ -1918,25 +2024,13 @@ async function storedVariables(a: Ast, giac: Giac): Promise<Ast | string> {
   // A function's parameters are its own: Define g(x)=d(x²,x) is left alone.
   const head = a.k === "define" ? a.lhs : a.k === "bin" && a.op === ":=" ? a.a : a.k === "bin" && a.op === "→" ? a.b : null;
   const defined = head?.k === "call";
-  // d(x²,x)|x=2: the | gives x its value.
-  const given = new Set<string>();
-  if (a.k === "bin" && a.op === "|")
-    for (const c of conjuncts(a.b)) if (c.k === "bin" && c.op === "=" && c.a.k === "sym") given.add(c.a.name);
-  const varsOf = (x: Ast | undefined): string[] =>
-    !x
-      ? []
-      : x.k === "sym"
-        ? [x.name]
-        : x.k === "list"
-          ? x.items.flatMap(varsOf)
-          : x.k === "bin" && x.op === "=" && x.a.k === "sym"
-            ? [x.a.name]
-            : [];
-  const varArgs = (x: Ast & { k: "call" }) => (VARIABLE_ARGS[x.f] ?? []).flatMap((i) => varsOf(x.args[i]));
+  // d(x²,x)|x=2: the | gives x its value, and x|x=2 is 2 whatever x holds.
+  const given = (x: Ast) => (x.k === "bin" && x.op === "|" ? conjuncts(x.b).flatMap((c) => (c.k === "bin" && c.op === "=" && c.a.k === "sym" ? [c.a.name] : [])) : []);
   const vars = new Set<string>();
   const heads = new Set<string>();
   let selfCall = false;
   const visit = (x: Ast) => {
+    if (!defined) for (const v of given(x)) vars.add(v);
     if (x.k !== "call") return x;
     if (!defined) for (const v of varArgs(x)) vars.add(v);
     if (/^[A-Za-z]\w*$/.test(x.f) && !isCommand(x.f) && x.f !== "index") {
@@ -1964,8 +2058,7 @@ async function storedVariables(a: Ast, giac: Giac): Promise<Ast | string> {
   const formal = (v: string) => sym(`${v}${FORMAL}`);
   const rename = (x: Ast, v: string) => mapAst(x, (y) => (y.k === "sym" && y.name === v ? formal(v) : y));
   // d(x²,x)|x=2: the | gives x its value, so x is renamed throughout, the | included.
-  let entry = a;
-  for (const v of given) if (stored.has(v)) entry = rename(entry, v);
+  const entry = mapAst(a, (x) => given(x).reduce((y, v) => (stored.has(v) ? rename(y, v) : y), x));
   let refused = false;
   const out = mapAst(entry, (x) => {
     if (x.k !== "call") return x;

@@ -455,12 +455,17 @@ class Parser {
     const t = this.tok;
     if (t.t === "id" && t.v === "Define") {
       this.next();
-      const body = this.expr(STATEMENT_PREC);
-      if (body.k === "bin" && body.op === "=") return { k: "define", lhs: body.a, rhs: body.b };
-      // Define f(x)=x²|x≥0: the condition belongs to the body.
-      if (body.k === "bin" && body.op === "|" && body.a.k === "bin" && body.a.op === "=")
-        return { k: "define", lhs: body.a.a, rhs: { ...body, a: body.a.b } };
-      throw new ParseError("Define needs name=expression");
+      // The first = ends the name, and any after it are the definition's own: Define f(x)=x=2.
+      const lhs = this.expr(BIN_PREC["="]! + 1);
+      if (!this.isOp("=")) throw new ParseError("Define needs name=expression");
+      this.next();
+      // A | belongs to the body, but a conversion (▶ln) can't be in one.
+      let rhs = this.expr(BIN_PREC["|"]! + 1);
+      while (this.isOp("|")) {
+        this.next();
+        rhs = { k: "bin", op: "|", a: rhs, b: this.expr(BIN_PREC["|"]! + 1) };
+      }
+      return { k: "define", lhs, rhs };
     }
     if (t.t === "id" && COMMAND_WORDS.has(t.v) && !this.isOp("(", this.toks[this.i + 1])) {
       this.next();

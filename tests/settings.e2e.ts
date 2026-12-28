@@ -79,6 +79,26 @@ describe("settings", () => {
     await expect(screen.getByRole("status")).toHaveText("limit(sin(x)/x,x,0). Result: π/180");
   });
 
+  // The handheld works a function's derivative out as it's called, not as it's defined.
+  test("works g(60) of g(x)=derivative(sin(x),x) out in degrees after Angle is Degree", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.pressSequentially("Define g(x)=derivative(sin(x),x)");
+    await calculator.press("Enter");
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "Radian").tap();
+    await screen.getByRole("listbox", "Angle").getByRole("option", "Degree").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    await calculator.pressSequentially("g(60)");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("g(60). Result: π/360");
+  });
+
   test("shows 1_m in feet after Unit System is Eng/US", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

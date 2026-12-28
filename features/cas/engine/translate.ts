@@ -3,6 +3,7 @@
 import { GIAC_RESERVED } from "./giac-reserved";
 import { bin, mapAst, num, sym, toGiacText, type Ast } from "../math/ast";
 import { EngineError } from "./format";
+import { sourceVar } from "./program";
 import { isUnitName, unitToGiac } from "./units";
 
 /**
@@ -308,7 +309,8 @@ export function translate(input: Ast, settings: Ctx): Translation {
     return { giac: g("purge", ...ast.args.map((a) => toGiac(a, settings))), hint: "delvar", ...flags };
   }
   if (ast.k === "call" && ast.f === "ClearAZ") {
-    return { giac: g("purge", ..."abcdefghijklmnopqrstuvwxyz".split("").map((c) => RENAME_IN[c] ?? c)), hint: "delvar", ...flags };
+    const names = [..."abcdefghijklmnopqrstuvwxyz"];
+    return { giac: g("purge", ...names.map((c) => RENAME_IN[c] ?? c), ...names.map(sourceVar)), hint: "delvar", ...flags };
   }
 
   // The "|" operator applies to the whole command; look through it for the hint.
@@ -716,8 +718,9 @@ function conjuncts(a: Ast): Ast[] {
  * Forms the handheld reads that Giac has no word for, rewritten before translating:
  * - solve(x=2y and x=2,x,y), zeros({x-2y,x-2},x,y): the variables one by one are the list {x,y}.
  * - fMin(x^2,x,1,3): the two bounds are the condition |1≤x≤3 (one bound, |x≥1).
- * - Define f(t)=27ℯ^(−kt)|k=ln(3) (or :=, →): k=… is put into the body, and any
- *   other condition (|x≥0) restricts f's domain, f being undef outside it.
+ * - Define f(t)=27ℯ^(−kt)|k=ln(3) (or :=, →): k=… is put into the body, a
+ *   parameter's t=2 too, and any other condition (|x≥0) restricts f's domain,
+ *   f being undef outside it.
  */
 export function handheldForms(input: Ast): Ast {
   return mapAst(input, (a) => {
@@ -736,15 +739,23 @@ export function handheldForms(input: Ast): Ast {
 
 function restricted(head: Ast, body: Ast): Ast {
   if (!(body.k === "bin" && body.op === "|" && head.k === "call")) return body;
-  const params = new Set(head.args.flatMap((p) => (p.k === "sym" ? [p.name] : [])));
+  // The variable of a command in the body, d(x^3,x)|x=2, takes its value once that's worked out.
+  const own = new Set<string>();
+  mapAst(body.a, (y) => {
+    if (y.k === "call" && y.args.length > 1) for (const v of y.args.slice(1)) if (v.k === "sym") own.add(v.name);
+    return y;
+  });
   const values: Record<string, Ast> = {};
+  const after: Ast[] = [];
   const domain: Ast[] = [];
   for (const c of conjuncts(body.b)) {
-    if (c.k === "bin" && c.op === "=" && c.a.k === "sym" && !params.has(c.a.name)) values[c.a.name] = c.b;
-    else domain.push(c);
+    if (c.k !== "bin" || c.op !== "=" || c.a.k !== "sym") domain.push(c);
+    else if (own.has(c.a.name)) after.push(c);
+    else values[c.a.name] = c.b;
   }
-  const put = mapAst(body.a, (y) => (y.k === "sym" && y.name in values ? values[y.name]! : y));
-  return domain.length ? { k: "call", f: "piecewise", args: [put, andAll(domain), sym("undef")] } : put;
+  const put = (a: Ast) => mapAst(a, (y) => (y.k === "sym" && y.name in values ? values[y.name]! : y));
+  const pieces: Ast = domain.length ? { k: "call", f: "piecewise", args: [put(body.a), put(andAll(domain)), sym("undef")] } : put(body.a);
+  return after.length ? bin("|", pieces, andAll(after)) : pieces;
 }
 
 const OPS: Record<string, string> = { "≠": "!=", "≤": "<=", "≥": ">=" };
