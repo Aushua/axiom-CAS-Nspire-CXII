@@ -99,6 +99,38 @@ describe.skipIf(!on)("On the engine", () => {
     expect([fns.get("f")!.source, fns.get("g")!.source, fns.get("g")!.body]).toEqual(["x^3+x+x", "f(x)+x+x", "x^3+x+x+x+x"]);
   });
 
+  it.each([
+    [["nSolve(-x^3+8*x^2+4*x+2=0,x=0)"], "8.49837"],
+    [["Define r(a)=nSolve(-x^3+8*x^2+4*x+a=0,x=0)", "r(2)"], "8.49837"],
+    [["nSolve(ℯ^x=0,x=1)"], '"No solution found"'],
+    [["nSolve(ℯ^x=0,x)"], '"No solution found"'],
+    [["solve(sin(x)=x,x)"], "x=0."],
+    [["solve(sin(x-3)=x-3,x)"], "x=3."],
+  ])("%j is %s, whatever random numbers Giac starts from", async (lines, want) => {
+    await run(...lines);
+    const found: string[] = [];
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+      await giac(`srand(${seed})`);
+      const r = await evaluate(lines.at(-1)!, giac, { settings: DEFAULT_SETTINGS });
+      found.push(r.ok ? r.outputText : r.error);
+    }
+    expect([...new Set(found)]).toEqual([want]);
+  });
+
+  it("leaves the student's own random numbers random, and what RandSeed starts the same", async () => {
+    const draws = async () => {
+      const out: string[] = [];
+      for (const l of ["RandSeed 7", "nSolve(x^3=2,x)", "rand()", "nSolve(x^3=2,x)", "rand()"]) {
+        const r = await evaluate(l, giac, { settings: DEFAULT_SETTINGS });
+        out.push(r.ok ? r.outputText : r.error);
+      }
+      return [out[2], out[4]];
+    };
+    const first = await draws();
+    expect(first[0]).not.toBe(first[1]);
+    expect(await draws()).toEqual(first);
+  });
+
   it("answers the same once it's replayed", async () => {
     const { defs } = await run("Define h(s,x)=expr(s&\"+1\")", "Define q(x)=x*k|k=2");
     await giac("restart");

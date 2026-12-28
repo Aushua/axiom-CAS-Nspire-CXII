@@ -25,7 +25,7 @@ import { refuseTruth } from "./truth";
 import { conversionArg, kindOf, rungeKutta, toBase } from "./eval-catalog";
 import { bitwise, complexSolves, conditionEntry, conditionStored, withConditions } from "./eval-conditions";
 import { chainedValues, openPieces } from "./eval-given";
-import { callsComplex, definedPair, parsedSource, sourceNote } from "./eval-source";
+import { callsComplex, definedPair, parsedSource, sourceNote, steadily } from "./eval-source";
 import { decodeSource, readDefinition, sourceVar } from "./program";
 import { eigenvalues } from "./eigen";
 import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError } from "./translate";
@@ -154,11 +154,10 @@ export async function evaluate(
   const was = setNumberStyle({ fix: opts.settings.fix, exp: opts.settings.exp });
   // Whatever goes wrong inside, the entry answers with an error rather than throwing.
   try {
-    if (opts.nested || opts.settings.mode !== "exact") {
-      const r = await evaluateText(text, giac, opts);
-      return opts.nested ? r : await asSettingsShow(anglesWritten(r, opts.settings), text, giac, opts);
-    }
-    return await withExactValues(text, giac, async () => asSettingsShow(anglesWritten(await evaluateText(text, giac, opts), opts.settings), text, giac, opts));
+    if (opts.nested) return await evaluateText(text, giac, opts);
+    const run = () => steadily(text, giac, () => evaluateText(text, giac, opts));
+    if (opts.settings.mode !== "exact") return await asSettingsShow(anglesWritten(await run(), opts.settings), text, giac, opts);
+    return await withExactValues(text, giac, async () => asSettingsShow(anglesWritten(await run(), opts.settings), text, giac, opts));
   } catch (e) {
     if (e instanceof EngineError || e instanceof PartError) return { ok: false, error: e.message };
     if (e instanceof ParseError) return { ok: false, error: "Error: Syntax" };
@@ -3870,8 +3869,9 @@ async function polishRoots(a: Ast, raw: string, giac: Giac, settings: Settings):
   const put = (e: string) => (subs.length ? `subst(${e},[${subs.join(",")}])` : e);
   const out: number[] = [];
   for (const v of items) {
-    const r = Number((await giac(`fsolve((${put(L)})-(${put(R)})=0,${X}=${v})`)).trim().replace(/^(list)?\[|\]$/g, "").split(",")[0]);
-    if (!Number.isFinite(r)) continue;
+    const near = Number((await giac(`fsolve((${put(L)})-(${put(R)})=0,${X}=${v})`)).trim().replace(/^(list)?\[|\]$/g, "").split(",")[0]);
+    // Where the curve lies flat on its root (sin(x)=x) Newton's method can lose it: as Giac found it, then.
+    const r = Number.isFinite(near) ? near : Number(v);
     const { gap, size } = await residual(eq.a, eq.b, X, String(r), giac, settings, subs);
     if (!(gap <= 1e-9 * size)) continue;
     if (!out.some((o) => Math.abs(o - r) <= 1e-9 * Math.max(1, Math.abs(r)))) out.push(r);
@@ -4551,20 +4551,28 @@ async function nSolveForms(call: Extract<Ast, { k: "call" }>, giac: Giac, settin
     const { gap, size } = await residual(eL, eR, X0, String(x), giac, settings);
     return gap <= 1e-8 * Math.max(Math.abs(x), size);
   };
+  /** The root nearest a place, looking further and further out; a tie goes to the larger one, as format.ts does. */
+  const outwards = async (from: number): Promise<number | null> => {
+    const f = `subst(${diff(eq)},${X0},X_)`;
+    for (const span of [10, 100, 1000]) {
+      const roots: number[] = [];
+      for (const r of await rootsIn(giac, `${f}=0`, from - span, from + span)) {
+        // ℯ^x is 0 to rounding at −100, and all around it: no root.
+        const beside = (await giac(`evalf([${[-0.01, 0.01].map((d) => `subst(${f},X_=${r + d})`).join(",")}])`)).replace(/^\[|\]$/g, "").split(",").map(Number);
+        if (!beside.every((y) => Math.abs(y) < 1e-12)) roots.push(r);
+      }
+      const away = (r: number) => Math.abs(r - from);
+      if (roots.length) return roots.reduce((p, q) => (away(q) < away(p) - 1e-12 || (Math.abs(away(q) - away(p)) <= 1e-12 && q > p) ? q : p));
+    }
+    return null;
+  };
   if (!loA && guess === null) {
     // No guess and no bounds: Giac's own solver first, then a search outwards from 0, as the handheld looks.
     const G0 = diff(eq);
     const first = Number((await giac(`fsolve(${G0}=0,${X0})`)).trim().replace(/^(list)?\[|\]$/g, "").split(",")[0]);
     if (Number.isFinite(first) && (await check(first))) return null;
-    for (const span of [10, 100, 1000]) {
-      const roots = await rootsIn(giac, `subst(${G0},${X0},X_)=0`, -span, span);
-      if (roots.length) {
-        // Nearest 0, a tie going to the positive root, as format.ts does.
-        const best = roots.reduce((p, q) => (Math.abs(q) < Math.abs(p) - 1e-12 || (Math.abs(Math.abs(q) - Math.abs(p)) <= 1e-12 && q > p) ? q : p));
-        return { ok: true, output: show(best), outputText: print(show(best)) };
-      }
-    }
-    return null;
+    const best = await outwards(0);
+    return best === null ? null : { ok: true, output: show(best), outputText: print(show(best)) };
   }
   const X = X0;
   const G = diff(eq);
@@ -4589,7 +4597,9 @@ async function nSolveForms(call: Extract<Ast, { k: "call" }>, giac: Giac, settin
   }
   const raw = Number((await giac(`fsolve(${G}=0,${X}=${guess})`)).trim().replace(/^(list)?\[|\]$/g, "").split(",")[0]);
   if (Number.isFinite(raw) && (await check(raw))) return { ok: true, output: show(raw), outputText: print(show(raw)) };
-  return none;
+  // Newton's method can run off from the guess: the nearest root around it then.
+  const best = Number.isFinite(guess) ? await outwards(guess!) : null;
+  return best === null ? none : { ok: true, output: show(best), outputText: print(show(best)) };
 }
 
 /** Keep the system solutions (x=… and y=…) that meet the | conditions; values near 0 count as 0. */

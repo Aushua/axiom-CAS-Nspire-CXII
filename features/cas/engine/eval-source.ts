@@ -90,6 +90,47 @@ export function parsedSource(text: string | null): { params: string[]; body: Ast
   }
 }
 
+/** What each function an entry calls says, and each one those call, as typed and without its strings. */
+async function* calledBodies(text: string, giac: (cmd: string) => Promise<string>): AsyncGenerator<string> {
+  const seen = new Set<string>();
+  const calls = (t: string) => [...t.matchAll(/([\p{L}][\p{L}\p{N}_]*)\(/gu)].map((m) => m[1]!).filter((f) => !isCommand(f) && !seen.has(f));
+  const next = calls(text);
+  while (next.length) {
+    const f = next.pop()!;
+    if (seen.has(f)) continue;
+    seen.add(f);
+    const body = decodeSource(await giac(sourceVar(f)))?.replace(/"[^"]*"/g, "");
+    if (!body) continue;
+    yield body;
+    next.push(...calls(body));
+  }
+}
+
+const SEARCHES = /(solve|zeros|polyroots|fmin|fmax)\(/i;
+/**
+ * run() with the same random numbers each time for an entry that looks for
+ * roots, in itself or in a function it calls. Giac's numeric solver starts
+ * again from a random place when it gets stuck, so nSolve(−x^3+8·x^2+4·x+2=0,x=0)
+ * found its root one time and none the next. The random numbers the student
+ * draws go on as if nothing had been asked, and an entry with rand in it is
+ * left to them.
+ */
+export async function steadily<T>(text: string, giac: (cmd: string) => Promise<string>, run: () => Promise<T>): Promise<T> {
+  let [searches, draws] = [SEARCHES.test(text), /\brand/i.test(text)];
+  if (!draws) for await (const body of calledBodies(text, giac)) {
+    searches ||= SEARCHES.test(body);
+    draws ||= /\brand/i.test(body);
+  }
+  if (!searches || draws) return run();
+  const next = (await giac("rand(1000000000)")).trim();
+  await giac("srand(1)");
+  try {
+    return await run();
+  } finally {
+    await giac(`srand(${next})`);
+  }
+}
+
 /**
  * Whether a function an entry calls has i in it, or a command that works in
  * complex numbers, itself or in one it calls. In Real mode the handheld then
@@ -97,18 +138,9 @@ export function parsedSource(text: string | null): { params: string[]; body: Ast
  * where √(x) of −1 is an error.
  */
 export async function callsComplex(a: Ast, giac: (cmd: string) => Promise<string>): Promise<boolean> {
-  const seen = new Set<string>();
-  const calls = (text: string) => [...text.matchAll(/([\p{L}][\p{L}\p{N}_]*)\(/gu)].map((m) => m[1]!).filter((f) => !isCommand(f) && !seen.has(f));
-  const next = calls(print(a));
-  while (next.length) {
-    const f = next.pop()!;
-    if (seen.has(f)) continue;
-    seen.add(f);
-    const body = decodeSource(await giac(sourceVar(f)))?.replace(/"[^"]*"/g, "");
-    if (!body) continue;
+  for await (const body of calledBodies(print(a), giac)) {
     // 2i is 2·i, and x2i a name.
     if (/(?<![\p{L}_][\p{L}\p{N}_]*)(i(?![\p{L}\p{N}_(])|(cSolve|cZeros|cPolyRoots|cFactor)\()/u.test(body.replace(/^Define [^=]*=/, ""))) return true;
-    next.push(...calls(body));
   }
   return false;
 }
