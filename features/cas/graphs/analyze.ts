@@ -216,6 +216,8 @@ export async function rootsIn(giac: Giac, equation: string, a: number, b: number
     if (!touch || Math.abs(y) > 1e-2 * scale) continue;
     const lower = (v: number | undefined) => v === undefined || !Number.isFinite(v) || Math.abs(y) <= Math.abs(v);
     if (!lower(prev) || !lower(next)) continue;
+    // Not where g has died away (2^x near −1000): that's no touch, and fsolve never comes back from numbers so small.
+    if (![prev, y, next].some((v) => v !== undefined && Math.abs(v) > 1e-150)) continue;
     const lo = xs[Math.max(0, i - 1)]!;
     const hi = xs[Math.min(xs.length - 1, i + 1)]!;
     const r = parseNumbers(await giac(`fsolve(diff(${g},X_)=0,X_=${num(lo)}..${num(hi)})`)).find(inside);

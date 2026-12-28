@@ -117,13 +117,16 @@ describe.skipIf(!on)("On the engine", () => {
     expect([...new Set(found)]).toEqual([want]);
   });
 
-  // Checked on a real CX II CAS, but for 2^x=0 over every x: it answers −3321.93, where its own numbers run out.
+  // As on a real CX II CAS, but where its own numbers run out it gives that place: −3321.93 for 2^x=0, 2302.59 for ℯ^(−x)=0.
   it.each([
     ["nSolve(2^x=0,x)", '"No solution found"'],
     ["nSolve(2^x=0,x=1)", '"No solution found"'],
     ["nSolve(ℯ^x=0,x,-100,100)", '"No solution found"'],
     ["nSolve(ℯ^x=0,x,-50)", '"No solution found"'],
     ["nSolve(ℯ^x*(x+3)=0,x,-50,10)", "-3."],
+    ["nSolve(2^x=0,x,-1000,100)", '"No solution found"'],
+    ["nSolve(ℯ^(-x)=0,x,1)", '"No solution found"'],
+    ["nSolve(0.5^x=0,x,0,2000)", '"No solution found"'],
     ["nSolve(abs(x)-x=0,x,1,5)", "1."],
     ["nSolve(√(x)=0,x,-3,5)", "0."],
   ])("%s is %s, not where the function has died away", async (line, want) => {
