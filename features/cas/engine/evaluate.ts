@@ -24,7 +24,7 @@ import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
 import { inBase, setNumberStyle } from "./number-style";
 import { beaten, divisors, exact, familyPlaces, goesTo, NoExtremum, peeledExtremum, periodicExtremum, places, uses, waves, type Family } from "./eval-extremum";
 import { familiesWithin, waveSolutions } from "./eval-families";
-import { cellsChecked, elementWise, hasParts, PartError, textCalls } from "./eval-parts";
+import { answerCells, cellsChecked, elementWise, hasParts, namedConditions, PartError, textCalls } from "./eval-parts";
 import { hasUnitSymbols, isUnitName, showUnits, UnitsError } from "./units";
 
 /**
@@ -517,7 +517,16 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   const refused = inputError(input);
   if (refused) return { ok: false, input, error: refused };
   if (!(input.k === "bin" && input.op === ":")) {
-    const read = await textCalls(input, (t) => nested(t, giac, opts), (t) => evaluate(t, giac, opts));
+    const run = (t: string) => nested(t, giac, opts);
+    const text = await textCalls(input, run, (t) => evaluate(t, giac, opts), async (name) => {
+      // Its parameters are held as s_p_ (defineParts). A Func runs its expr( itself.
+      const [, params, body] = /^\s*\(?([\w\s,]*)\)?\s*->\s*([^{]*)$/.exec((await giac(RENAME_IN[name] ?? name)).replace(/_p_\b/g, "")) ?? [];
+      if (!params || !body?.includes("expr(")) return null;
+      const read = (t: string) => format(t, { hint: "plain", digits: 12, angle: opts.settings.angle });
+      return { params: params.split(",").map((p) => print(read(p.trim()))), body: read(body.trim()) };
+    });
+    const read = "typed" in text ? text : await answerCells(await namedConditions(text, run), run);
+    if ("whole" in read) return { ok: true, input, output: read.whole, outputText: print(read.whole) };
     const now = "typed" in read ? read.typed : print(read);
     // Read again with the strings in it as maths, so what Press-to-Test switches off is still refused.
     if (now !== print(input)) return { ...(await nested(now, giac, opts)), input };
@@ -595,6 +604,8 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   if (hasParts(typed)) {
     const held = await containerVars(typed, giac);
     typed = await elementWise(await cellsChecked(typed, held, inner), held, inner);
+    // log(8,{2,4}) is {3,3/2}, each as log(8,4) is on its own.
+    if (typed.k === "list" && opts.settings.mode !== "approx") typed = { ...typed, items: typed.items.map((x) => numericLog(x) ?? x) };
   }
   const fin = await financeCalls(input, typed, giac, opts.settings);
   if (fin && "ok" in fin) return fin;

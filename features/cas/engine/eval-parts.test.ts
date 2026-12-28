@@ -26,7 +26,7 @@ describe("expr( and string(", () => {
     throw new Error("asked the engine");
   };
   const read = async (t: string) => {
-    const a = await textCalls(parse(t), never, never);
+    const a = await textCalls(parse(t), never, never, async () => null);
     return "typed" in a ? a : print(a);
   };
   it("reads expr's string as it would be typed", async () => {
@@ -96,6 +96,38 @@ describe.skipIf(!on)("On the engine, as the handheld answers", () => {
     ["{1,2}≤{1,3}", "{true,true}"],
   ])("%s is %s, element by element", async (entry, want) => {
     expect(await answer(entry)).toBe(want);
+  });
+
+  it("keeps a solve's equation in a list or matrix, and takes a side of one", async () => {
+    expect(await answer("[solve(x=1,x),2]")).toBe("[x=1,2]");
+    expect(await answer("{solve(x^2=1,x),2}")).toBe("{x=-1 or x=1,2}");
+    expect(await answer("[1,solve(x^2=2,x);3,4]")).toBe("[[1,x=-√(2) or x=√(2)][3,4]]");
+    expect(await answer("[solve(x^2=-1,x),2]")).toBe("[false,2]");
+    expect(await answer("right(solve(x=1,x))+2")).toBe("3");
+  });
+
+  it("puts in a condition kept in a variable", async () => {
+    expect(await answer("x=1→w", "x^2+1|w")).toBe("2");
+    expect(await answer("x=1→w", "x*y|y=3 and w")).toBe("3");
+    expect(await answer("x>0→w", "solve(x^2=4,x)|w")).toBe("x=2");
+    expect(await answer("5→w", "x|w")).toBe("Error: Invalid constraint");
+  });
+
+  it("reads a string handed to a function, with the function's own x", async () => {
+    expect(await answer("Define h3(s,x)=expr(s)", 'h3("x^2",3)')).toBe("9");
+    expect(await answer("Define h3(s,x)=expr(s)", '"x+1"→t', "h3(t,y)")).toBe("y+1");
+    expect(await answer("Define h9(s,x)=expr(s)+x", 'h9("x^2",3)')).toBe("12");
+    expect(await answer("Define h6(s,x)=Func:Return expr(s):EndFunc", 'h6("x^2",3)')).toBe("9");
+  });
+
+  it.each(["completeSquare({x^2+2x,x^2+4x+1},x)", "isPrime({3,4})", "log([10,100],10)", "ln([1,2])", "round(x,{1,2})"])("refuses %s", async (entry) => {
+    expect(await answer(entry)).toBe("Error: Wrong kind of input");
+  });
+
+  it("works a list's logs out as each on its own, and says 3.5 isn't prime", async () => {
+    expect(await answer("log(8,{2,4})")).toBe("{3,3/2}");
+    expect(await answer("isPrime(3.5)")).toBe("false");
+    expect(await answer("string(1,2)")).toBe("Error: Argument error");
   });
 
   it("reads a list by its name, and refuses two of different sizes", async () => {
