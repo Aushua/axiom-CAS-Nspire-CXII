@@ -2,7 +2,16 @@
 import { readFileSync } from "node:fs";
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
+import type { Screen } from "e2e";
 import { openCalculator, openGraphs } from "./helpers";
+
+/** menu ▸ Graph Entry/Edit ▸ Sequence ▸ Sequence: the next sequence's entry line. */
+async function openSequence(screen: Screen) {
+  await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+  await screen.getByRole("menuitem", /Graph Entry\/Edit$/).tap();
+  await screen.getByRole("menuitem", "7 Sequence").tap();
+  await screen.getByRole("menuitem", "1 Sequence").tap();
+}
 
 // The shell: adding a page, moving between pages, and the first thing a
 // Graphs page does with the engine (plot a function).
@@ -136,6 +145,31 @@ describe("pages", () => {
     const dialog = screen.getByRole("dialog", /3D Plot Parameters/);
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText("2*π");
+  });
+
+  test("draws a sequence defined from another one", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await openSequence(screen);
+    for (const k of ["n", "Enter"]) await calculator.press(k);
+    await screen.getByRole("status").filter({ hasText: "Plotted u1(n)=n" }).waitFor();
+    await openSequence(screen);
+
+    for (const k of ["u", "1", "(", "n", "ArrowRight", "+", "1", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("Plotted u2(n)=u1(n)+1");
+    // A sequence has its label only once a term of it is drawn.
+    await expect.poll(() => browser.evaluate(() => document.querySelector('[data-gobj="label:u2"]')?.textContent ?? "")).toMatch(/^u2\(n\)=u1/);
+  });
+
+  test("refuses a sequence that starts before n=0", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await openSequence(screen);
+
+    for (const k of ["n", "Tab", "Tab", "Backspace", "-", "3", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("alertdialog", "Error")).toContainText("Invalid n range");
   });
 
   test("Graph Trace stops at a zero and says so", async ({ app, screen }) => {

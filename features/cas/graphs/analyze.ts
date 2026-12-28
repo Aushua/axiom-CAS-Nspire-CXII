@@ -6,7 +6,10 @@ import type { AnalyzeKind, GraphWindow, Mark, Samples, TraceStop } from "./model
 /**
  * Numbers for the Graphs page, from the engine: plot samples, a function's
  * value or slope at a point, and the Analyze Graph results. Dummy names
- * (x_, k_) keep a user's own x or k from leaking in.
+ * (X_, K_) keep a user's own x or k from leaking in: Giac's functions see
+ * the names of whatever calls them, so every name here has a capital, which
+ * nothing a student types can have (the parser folds names to lower case,
+ * and the handheld takes k_ as a name too).
  */
 
 /** Parse a Giac list of decimals; anything non-real or undefined is NaN. */
@@ -25,7 +28,7 @@ const num = (v: number) => (Number.isFinite(v) ? v.toPrecision(15) : "0");
 
 export async function sample(giac: Giac, f: string, n: number, w: GraphWindow, count = 320): Promise<Samples> {
   const h = (w.xmax - w.xmin) / count;
-  const raw = await giac(`evalf(seq(${f}(${num(w.xmin)}+k_*${num(h)}),k_,0,${count}))`);
+  const raw = await giac(`evalf(seq(${f}(${num(w.xmin)}+K_*${num(h)}),K_,0,${count}))`);
   const ys = parseNumbers(raw);
   const xs = ys.map((_, k) => w.xmin + k * h);
   return { n, xs, ys };
@@ -38,7 +41,7 @@ export async function sampleGrid(giac: Giac, rel: string, n: number, w: GraphWin
   const hx = (w.xmax - w.xmin) / nx;
   const hy = (w.ymax - w.ymin) / ny;
   const raw = await giac(
-    `evalf(seq(seq(${rel}(${num(w.xmin)}+i_*${num(hx)},${num(w.ymin)}+j_*${num(hy)}),i_,0,${nx}),j_,0,${ny}))`,
+    `evalf(seq(seq(${rel}(${num(w.xmin)}+Ii_*${num(hx)},${num(w.ymin)}+J_*${num(hy)}),Ii_,0,${nx}),J_,0,${ny}))`,
   );
   // Split by rows, keeping a NaN for anything that isn't a real number (undef, complex).
   const rows = raw
@@ -59,7 +62,7 @@ export async function sampleParametric(
 ): Promise<ParSamples> {
   const count = Math.min(2000, Math.floor((c.tmax - c.tmin) / c.tstep + 1e-9));
   const raw = await giac(
-    `evalf(seq([${names[0]}(${num(c.tmin)}+k_*${num(c.tstep)}),${names[1]}(${num(c.tmin)}+k_*${num(c.tstep)})],k_,0,${count}))`,
+    `evalf(seq([${names[0]}(${num(c.tmin)}+K_*${num(c.tstep)}),${names[1]}(${num(c.tmin)}+K_*${num(c.tstep)})],K_,0,${count}))`,
   );
   const pts = raw
     .trim()
@@ -74,7 +77,7 @@ export async function valueAt(giac: Giac, f: string, x: number): Promise<number>
 }
 
 export async function slopeAt(giac: Giac, f: string, x: number): Promise<number> {
-  return parseNumbers(await giac(`evalf(subst(diff(${f}(x_),x_),x_=${num(x)}))`))[0] ?? NaN;
+  return parseNumbers(await giac(`evalf(subst(diff(${f}(X_),X_),X_=${num(x)}))`))[0] ?? NaN;
 }
 
 /** Dense samples on [a,b], then narrow in three times on the best one. */
@@ -85,7 +88,7 @@ async function extremum(giac: Giac, f: string, a: number, b: number, want: "min"
   for (let round = 0; round < 4; round++) {
     const count = round ? 80 : 400;
     const h = (hi - lo) / count;
-    const ys = parseNumbers(await giac(`evalf(seq(${f}(${num(lo)}+k_*${num(h)}),k_,0,${count}))`));
+    const ys = parseNumbers(await giac(`evalf(seq(${f}(${num(lo)}+K_*${num(h)}),K_,0,${count}))`));
     let bi = -1;
     ys.forEach((y, i) => {
       if (!Number.isFinite(y)) return;
@@ -99,7 +102,7 @@ async function extremum(giac: Giac, f: string, a: number, b: number, want: "min"
   // Finish on f′(x)=0 near the best sample, so x²−4 gives x=0 rather than
   // 4.98E-7. A minimum at a bound has no such root and keeps the sample.
   if (Number.isFinite(best.x) && hi > lo) {
-    const x = await rootIn(giac, `diff(${f}(x_),x_)=0`, lo, hi);
+    const x = await rootIn(giac, `diff(${f}(X_),X_)=0`, lo, hi);
     if (Number.isFinite(x)) {
       const y = await valueAt(giac, f, x);
       if (Number.isFinite(y) && (want === "min" ? y <= best.y + 1e-9 : y >= best.y - 1e-9)) best = { x, y };
@@ -124,12 +127,12 @@ export async function rootsIn(giac: Giac, equation: string, a: number, b: number
   const g = `(${lhs})-(${rhs ?? "0"})`;
   const count = firstOnly ? 400 : 1600;
   const h = (b - a) / count;
-  const ys = parseNumbers(await giac(`evalf(seq(subst(${g},x_=${num(a)}+k_*${num(h)}),k_,0,${count}))`));
+  const ys = parseNumbers(await giac(`evalf(seq(subst(${g},X_=${num(a)}+K_*${num(h)}),K_,0,${count}))`));
   const xs = ys.map((_, k) => a + k * h);
   // The size of g for "zero to rounding": the median sample, as a pole (tan) makes the largest meaningless.
   const sizes = ys.filter(Number.isFinite).map(Math.abs).sort((p, q) => p - q);
   const scale = Math.max(1, sizes[Math.floor(sizes.length / 2)] ?? 1);
-  const valueAtX = async (x: number) => parseNumbers(await giac(`evalf(subst(${g},x_=${num(x)}))`))[0] ?? NaN;
+  const valueAtX = async (x: number) => parseNumbers(await giac(`evalf(subst(${g},X_=${num(x)}))`))[0] ?? NaN;
   const inside = (x: number) => Number.isFinite(x) && x >= a - 1e-9 && x <= b + 1e-9;
   /** The sign change in [lo,hi] (g(lo) = ylo) by halving, to double precision; undefined if g breaks off inside. */
   const bisect = async (lo: number, hi: number, ylo: number): Promise<number | undefined> => {
@@ -164,7 +167,7 @@ export async function rootsIn(giac: Giac, equation: string, a: number, b: number
       }
       const edge = await valueAtX(inn);
       if (Number.isFinite(edge) && edge * y < 0) {
-        const r = parseNumbers(await giac(`fsolve(${g}=0,x_=${num(inn)}..${num(xs[i]!)})`)).find(inside);
+        const r = parseNumbers(await giac(`fsolve(${g}=0,X_=${num(inn)}..${num(xs[i]!)})`)).find(inside);
         if (r !== undefined && Math.abs(await valueAtX(r)) <= 1e-6 * scale && take(r)) return found;
       }
     }
@@ -178,14 +181,14 @@ export async function rootsIn(giac: Giac, equation: string, a: number, b: number
       }
       const edge = await valueAtX(inn);
       if (Number.isFinite(edge) && edge * y < 0) {
-        const r = parseNumbers(await giac(`fsolve(${g}=0,x_=${num(xs[i]!)}..${num(inn)})`)).find(inside);
+        const r = parseNumbers(await giac(`fsolve(${g}=0,X_=${num(xs[i]!)}..${num(inn)})`)).find(inside);
         if (r !== undefined && Math.abs(await valueAtX(r)) <= 1e-6 * scale && take(r)) return found;
       }
     }
     if (next !== undefined && Number.isFinite(next) && y * next < 0) {
       // Giac's bisection finds nothing when the root sits on the bracket's end to rounding
       // (2^x−x² at the sample 4.0, a hair below 0): halving the bracket here finds it.
-      const r = parseNumbers(await giac(`fsolve(${g}=0,x_=${num(xs[i]!)}..${num(xs[i + 1]!)})`)).find(inside) ?? (await bisect(xs[i]!, xs[i + 1]!, y));
+      const r = parseNumbers(await giac(`fsolve(${g}=0,X_=${num(xs[i]!)}..${num(xs[i + 1]!)})`)).find(inside) ?? (await bisect(xs[i]!, xs[i + 1]!, y));
       // A jump through a pole changes sign too; only a real root counts.
       if (r !== undefined && Math.abs(await valueAtX(r)) <= 1e-6 * Math.max(Math.abs(y), Math.abs(next)) && take(r)) return found;
       continue;
@@ -198,7 +201,7 @@ export async function rootsIn(giac: Giac, equation: string, a: number, b: number
     if (!lower(prev) || !lower(next)) continue;
     const lo = xs[Math.max(0, i - 1)]!;
     const hi = xs[Math.min(xs.length - 1, i + 1)]!;
-    const r = parseNumbers(await giac(`fsolve(diff(${g},x_)=0,x_=${num(lo)}..${num(hi)})`)).find(inside);
+    const r = parseNumbers(await giac(`fsolve(diff(${g},X_)=0,X_=${num(lo)}..${num(hi)})`)).find(inside);
     // A touch point's value is zero to rounding: (x−2)² gives ~1E−30 there.
     if (r !== undefined && Math.abs(await valueAtX(r)) <= 1e-12 * Math.max(1, scale) && take(r)) return found;
     // An end of the interval that is a root: the minimum of |g| sits on it.
@@ -228,11 +231,11 @@ export async function traceStops(giac: Giac, f: string, w: GraphWindow): Promise
   const add = (x: number, label: TraceStop["label"]) => {
     if (Number.isFinite(x) && !found.some((s) => Math.abs(s.x - x) <= 1e-9 * Math.max(1, Math.abs(x)))) found.push({ x, label });
   };
-  for (const x of await rootsIn(giac, `${f}(x_)=0`, w.xmin, w.xmax)) add(x, "zero");
+  for (const x of await rootsIn(giac, `${f}(X_)=0`, w.xmin, w.xmax)) add(x, "zero");
   if (w.xmin < 0 && w.xmax > 0 && Number.isFinite(await valueAt(giac, f, 0))) add(0, "y-intercept");
   // f′ changes sign at an extremum (touch=false: x³ has none at 0); the neighbours say which.
   const h = (w.xmax - w.xmin) * 1e-4;
-  for (const x of await rootsIn(giac, `diff(${f}(x_),x_)=0`, w.xmin, w.xmax, false)) {
+  for (const x of await rootsIn(giac, `diff(${f}(X_),X_)=0`, w.xmin, w.xmax, false)) {
     const [l, m, r] = parseNumbers(await giac(`evalf([${f}(${num(x - h)}),${f}(${num(x)}),${f}(${num(x + h)})])`));
     if (!Number.isFinite(l!) || !Number.isFinite(m!) || !Number.isFinite(r!)) continue;
     if (m! <= l! && m! <= r!) add(x, "minimum");
@@ -259,13 +262,13 @@ export async function analyze(
   };
   switch (type) {
     case "zero":
-      return point(await rootIn(giac, `${name}(x_)=0`, a, b), "zero");
+      return point(await rootIn(giac, `${name}(X_)=0`, a, b), "zero");
     case "inflection":
       // f″ has to change sign: x⁴ has no inflection at 0.
-      return point(await rootIn(giac, `diff(${name}(x_),x_,2)=0`, a, b, false), "inflection");
+      return point(await rootIn(giac, `diff(${name}(X_),X_,2)=0`, a, b, false), "inflection");
     case "intersection":
       if (other === undefined) return null;
-      return point(await rootIn(giac, `${name}(x_)=${other}(x_)`, a, b), "intersection");
+      return point(await rootIn(giac, `${name}(X_)=${other}(X_)`, a, b), "intersection");
     case "min":
     case "max": {
       const e = await extremum(giac, name, a, b, type);
@@ -276,11 +279,11 @@ export async function analyze(
     case "bounded": {
       // The area between the two graphs: ∫|f − g| over the bounds, always positive.
       if (other === undefined || otherN === undefined) return null;
-      const v = parseNumbers(await giac(`evalf(romberg(abs(${name}(x_)-${other}(x_)),x_,${num(a)},${num(b)}))`))[0] ?? NaN;
+      const v = parseNumbers(await giac(`evalf(romberg(abs(${name}(X_)-${other}(X_)),X_,${num(a)},${num(b)}))`))[0] ?? NaN;
       return Number.isFinite(v) ? { kind: "area", fn, other: otherN, a, b, value: v } : null;
     }
     case "integral": {
-      const v = parseNumbers(await giac(`evalf(integrate(${name}(x_),x_,${num(a)},${num(b)}))`))[0] ?? NaN;
+      const v = parseNumbers(await giac(`evalf(integrate(${name}(X_),X_,${num(a)},${num(b)}))`))[0] ?? NaN;
       return Number.isFinite(v) ? { kind: "area", fn, a, b, value: v } : null;
     }
   }
@@ -403,7 +406,7 @@ export async function sampleField(giac: Giac, f: string, w: GraphWindow, res: nu
   const hx = (w.xmax - w.xmin) / res;
   const hy = (w.ymax - w.ymin) / res;
   const raw = await giac(
-    `evalf(seq(seq(${f}(${num(w.xmin)}+(i_+0.5)*${num(hx)},${num(w.ymin)}+(j_+0.5)*${num(hy)}),i_,0,${res - 1}),j_,0,${res - 1}))`,
+    `evalf(seq(seq(${f}(${num(w.xmin)}+(Ii_+0.5)*${num(hx)},${num(w.ymin)}+(J_+0.5)*${num(hy)}),Ii_,0,${res - 1}),J_,0,${res - 1}))`,
   );
   const rows = raw
     .trim()
@@ -428,12 +431,12 @@ export async function solveDE(
   const it = Math.max(1, Math.round(s.iterations));
   const move =
     s.method === "Euler"
-      ? "yy:=yy+hh*F(xx,yy);"
-      : "k1:=F(xx,yy); k2:=F(xx+hh/2,yy+hh*k1/2); k3:=F(xx+hh/2,yy+hh*k2/2); k4:=F(xx+hh,yy+hh*k3); yy:=yy+hh*(k1+2*k2+2*k3+k4)/6;";
+      ? "Y_:=Y_+H_*F_(X_,Y_);"
+      : "K1_:=F_(X_,Y_); K2_:=F_(X_+H_/2,Y_+H_*K1_/2); K3_:=F_(X_+H_/2,Y_+H_*K2_/2); K4_:=F_(X_+H_,Y_+H_*K3_); Y_:=Y_+H_*(K1_+2*K2_+2*K3_+K4_)/6;";
   // One engine call each way: a loop that stops at the end or once the values run off.
   const run = (to: number, sign: number) => {
     const n = Math.min(4000, Math.max(0, Math.floor((Math.abs(to - x0) + 1e-9) / s.step)));
-    return `((F,x0,y0,hh,N,M)->{ local L,xx,yy,k,m,k1,k2,k3,k4; L:=[[x0,y0]]; xx:=x0; yy:=y0; for (k:=1;k<=N;k++) { for (m:=1;m<=M;m++) { ${move} xx:=xx+hh; } yy:=evalf(yy); if (type(yy)!=DOM_FLOAT || abs(yy)>1e12) break; L:=append(L,[evalf(xx),yy]); } return L; })(${f},${num(x0)},${num(y0)},${num(sign * h)},${n},${it})`;
+    return `((F_,X0_,Y0_,H_,N_,M_)->{ local L_,X_,Y_,K_,J_,K1_,K2_,K3_,K4_; L_:=[[X0_,Y0_]]; X_:=X0_; Y_:=Y0_; for (K_:=1;K_<=N_;K_++) { for (J_:=1;J_<=M_;J_++) { ${move} X_:=X_+H_; } Y_:=evalf(Y_); if (type(Y_)!=DOM_FLOAT || abs(Y_)>1e12) break; L_:=append(L_,[evalf(X_),Y_]); } return L_; })(${f},${num(x0)},${num(y0)},${num(sign * h)},${n},${it})`;
   };
   const parse = (raw: string): [number, number][] =>
     raw

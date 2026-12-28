@@ -395,7 +395,7 @@ const PREC_MUL = 8;
  * name typed into the entry line to lower case, so typing never uses it.
  */
 export function parse(src: string, { giac = false, asTyped = giac }: { giac?: boolean; asTyped?: boolean } = {}): Ast {
-  const p = new Parser(tokenize(src, asTyped));
+  const p = new Parser(tokenize(src, asTyped), !giac);
   const ast = p.statement();
   p.expectEnd();
   return ast;
@@ -406,7 +406,11 @@ const spaced = (tok: Tok) => "space" in tok && tok.space;
 
 class Parser {
   private i = 0;
-  constructor(private toks: Tok[]) {}
+  constructor(
+    private toks: Tok[],
+    /** False for Giac's own answers, which are taken as they come. */
+    private typed: boolean,
+  ) {}
 
   private get tok(): Tok {
     return this.toks[this.i] ?? END;
@@ -553,20 +557,22 @@ class Parser {
     return a;
   }
 
-  private args(close: string): Ast[] {
+  /** Arguments up to `close`, or to `or` where a row may end there too. */
+  private args(close: string, or = close): Ast[] {
     const args: Ast[] = [];
     if (this.isOp(close)) {
       this.next();
       return args;
     }
+    const ends = () => this.isOp(close) || this.isOp(or);
     // An empty slot (amortTbl(12,60,10,5000,,,12,12)) is an empty name.
-    const arg = () => (this.isOp(",") || this.isOp(close) ? sym("") : this.expr(0));
+    const arg = () => (this.isOp(",") || ends() ? sym("") : this.expr(0));
     args.push(arg());
     while (this.isOp(",")) {
       this.next();
       args.push(arg());
     }
-    this.eat(close);
+    this.eat(this.isOp(or) ? or : close);
     return args;
   }
 
@@ -612,20 +618,29 @@ class Parser {
     throw new ParseError(this.tok.t === "end" ? "unexpected end" : "unexpected input");
   }
 
-  /** [[1,2][3,4]] or [[1,2],[3,4]] (matrix), [1,2,3] (row vector). */
+  /**
+   * [[1,2][3,4]], [[1,2],[3,4]] or [1,2;3,4] (matrix), [1,2,3] (row vector).
+   * The two ways of writing rows don't mix ([[1,2;3,4]]), and typed rows are
+   * all as long as each other with nothing left empty: anything else is a
+   * Syntax error (checked on a real CX II CAS).
+   */
   private matrix(): Ast {
     this.eat("[");
+    const rows: Ast[][] = [];
     if (this.isOp("[")) {
-      const rows: Ast[][] = [];
       while (this.isOp("[")) {
         this.next();
         rows.push(this.args("]"));
         if (this.isOp(",")) this.next();
       }
       this.eat("]");
-      return { k: "mat", rows };
+    } else {
+      rows.push(this.args("]", ";"));
+      while (this.isOp(";", this.toks[this.i - 1])) rows.push(this.args("]", ";"));
     }
-    return { k: "mat", rows: [this.args("]")] };
+    if (this.typed && rows.some((r) => !r.length || r.length !== rows[0]!.length || r.some((x) => x.k === "sym" && !x.name)))
+      throw new ParseError("rows of a matrix must match");
+    return { k: "mat", rows };
   }
 }
 

@@ -1104,7 +1104,7 @@ async function evaluateCore(
  * 16^(1/4) is 2, e^(ln(81)/4) is 3, 2√3/2 is √3.
  */
 async function rectangular(cmd: string, giac: Giac, raw: string, poly?: { p: string; v: string }): Promise<string> {
-  const parts = await giac(`map(${cmd},s_->[re(s_),im(s_),evalf(re(s_)),evalf(im(s_))])`);
+  const parts = await giac(`map(${cmd},S_->[re(S_),im(S_),evalf(re(S_)),evalf(im(S_))])`);
   const rows = splitTop(parts.replace(/^\[|\]$/g, "")).map((r) => splitTop(r.replace(/^\[|\]$/g, "")));
   if (!rows.length || rows.some((r) => r.length !== 4)) return raw;
   const keyed = rows.map(([re, im, reN, imN]) => ({ re: re!, im: im!, reN: Number(reN), imN: Number(imN) }));
@@ -1710,7 +1710,7 @@ const RECURSION_LIMIT = 1000;
  * piecewise works out every branch whatever the test says, so neither
  * happens: piecewise becomes a chain of when (which works out only the
  * branch its test picks), and the body goes to a helper that counts its
- * depth, fa_r_(d_,n). Past RECURSION_LIMIT it stops with the handheld's
+ * depth, fa_r_(Dd_,n). Past RECURSION_LIMIT it stops with the handheld's
  * an error ("Too many nested calls"), which is what a function with no base case
  * (Define fb(n)=n*fb(n-1)) gives instead of running forever.
  */
@@ -1735,9 +1735,9 @@ function recursiveDefinition(input: Ast, s: Settings): { helper: string; main: s
   const params = parts.head.slice(fn.length + 1, -1);
   const back = parts.body
     .replace(/\b([A-Za-z]\w*_q_)\b/g, (m) => parts.names[m] ?? m)
-    .replace(new RegExp(`\\b${fn}\\(`, "g"), `${fn}_r_(d_+1,`);
+    .replace(new RegExp(`\\b${fn}\\(`, "g"), `${fn}_r_(Dd_+1,`);
   return {
-    helper: `${fn}_r_(d_,${params}):=ifte(d_<${RECURSION_LIMIT},${back},error("Too many nested calls"))`,
+    helper: `${fn}_r_(Dd_,${params}):=ifte(Dd_<${RECURSION_LIMIT},${back},error("Too many nested calls"))`,
     main: `${parts.head}:=${fn}_r_(0,${params})`,
   };
 }
@@ -1772,7 +1772,7 @@ async function listCalls(a: Ast, giac: Giac): Promise<Ast> {
     if (/->/.test(body) && !WHOLE_LIST.test(body)) maps.add(f);
   }
   if (!maps.size) return a;
-  const k = sym("k_m_");
+  const k = sym("K_m_");
   return mapAst(a, (y) => {
     if (y.k !== "call" || !maps.has(y.f) || !y.args.some(isList)) return y;
     const first = y.args.find(isList)!;
@@ -2724,12 +2724,12 @@ async function riskyPoly(expr: Ast, name: string, giac: Giac, settings: Settings
   const X = RENAME_IN[name] ?? name;
   const raw = (
     await giac(
-      `ifte(lvar(${E})==[${X}],(L_->[seq([degree(L_[2*k_],${X}),size(select(c_->c_!=0,coeff(L_[2*k_],${X}))),normal(L_[2*k_]-subst(L_[2*k_],${X},-${X}))==0],k_,0,size(L_)/2-1)])(factors(${E})),[])`,
+      `ifte(lvar(${E})==[${X}],(L_->[seq([degree(L_[2*K_],${X}),size(select(C_->C_!=0,coeff(L_[2*K_],${X}))),normal(L_[2*K_]-subst(L_[2*K_],${X},-${X}))==0],K_,0,size(L_)/2-1)])(factors(${E})),[])`,
     )
   ).replace(/\s/g, "");
   const facts = [...raw.matchAll(/\[(\d+),(\d+),(true|false|1|0)\]/g)].map((m) => ({ d: Number(m[1]), terms: Number(m[2]), even: m[3] === "true" || m[3] === "1" }));
   // z⁷=1 (two terms in all) stays exact even though z⁶+z⁵+…+1 is irreducible: its roots are ℯ^(2kπi/7).
-  const terms = Number((await giac(`size(select(c_->c_!=0,coeff(${E},${X})))`)).trim());
+  const terms = Number((await giac(`size(select(C_->C_!=0,coeff(${E},${X})))`)).trim());
   if (terms === 2) return false;
   // Nor is c·(x−s)ⁿ+k, two terms once shifted: 5000·(1+r/1200)⁶⁰=6500 has the roots
   // 1200·(±1.3^(1/60))−1200, which Giac's exact solver finds and proot, at degree 60, doesn't
@@ -2739,7 +2739,7 @@ async function riskyPoly(expr: Ast, name: string, giac: Giac, settings: Settings
       (
         await giac(
           // A polynomial only: coeff of a fraction (8t/(240+5t⁴)'s derivative) throws, uncatchably.
-          `ifte(lvar(${E})==[${X}],ifte(degree(denom(normal(${E})),${X})==0,(n_->size(select(c_->c_!=0,coeff(normal(subst(${E},${X},${X}-coeff(${E},${X},n_-1)/(n_*coeff(${E},${X},n_)))),${X}))))(degree(${E},${X})),0),0)`,
+          `ifte(lvar(${E})==[${X}],ifte(degree(denom(normal(${E})),${X})==0,(N_->size(select(C_->C_!=0,coeff(normal(subst(${E},${X},${X}-coeff(${E},${X},N_-1)/(N_*coeff(${E},${X},N_)))),${X}))))(degree(${E},${X})),0),0)`,
         )
       ).trim(),
     );
@@ -2753,8 +2753,8 @@ async function inDomain(out: Ast, cond: Ast, v: string, giac: Giac, settings: Se
   const ineq = (c: Ast): boolean => c.k === "bin" && (["<", ">", "≤", "≥", "≠"].includes(c.op) || (c.op === "and" && ineq(c.a) && ineq(c.b)));
   if (!ineq(cond)) return out;
   // On a fresh name: x itself still carries the assumption the "|" made, under which 0≤x is just true.
-  const C = translate(mapAst(cond, (y) => (y.k === "sym" && y.name === v ? sym("dom_") : y)), settings).giac;
-  const X = "dom_";
+  const C = translate(mapAst(cond, (y) => (y.k === "sym" && y.name === v ? sym("Dom_") : y)), settings).giac;
+  const X = "Dom_";
   const keep = async (s: Ast): Promise<boolean> => {
     if (!(s.k === "bin" && s.op === "=" && s.a.k === "sym" && s.a.name === v)) return true;
     // Only decimals: exact answers came through Giac's own assumption.
@@ -2796,7 +2796,7 @@ async function nSolveRange(a: Ast, giac: Giac, settings: Settings): Promise<stri
   if (!eq || v?.k !== "sym" || !lo || !hi) return null;
   const [L, R] = eq.k === "bin" && eq.op === "=" ? [eq.a, eq.b] : [eq, { k: "num" as const, v: "0" }];
   const X = RENAME_IN[v.name] ?? v.name;
-  const t = (x: Ast) => `subst(${translate(x, settings).giac},${X},x_)`;
+  const t = (x: Ast) => `subst(${translate(x, settings).giac},${X},X_)`;
   const [a0, b0] = [Number(await giac(`evalf(${translate(lo, settings).giac})`)), Number(await giac(`evalf(${translate(hi, settings).giac})`))];
   if (!Number.isFinite(a0) || !Number.isFinite(b0)) return null;
   const x = await rootIn(giac, `${t(L)}=${t(R)}`, a0, b0);
@@ -3484,7 +3484,7 @@ async function cleanSolutions(output: Ast, a: Ast, giac: Giac, settings: Setting
   if (dom?.lo && dom.hi && (general || !kept.length || numeric) && eqs.every((e) => e.k === "bin" && e.op === "=")) {
     const [lo, hi] = [Number((await giac(`evalf(${dom.lo.v})`)).trim()), Number((await giac(`evalf(${dom.hi.v})`)).trim())];
     const X = RENAME_IN[name] ?? name;
-    const at = (x: Ast) => `subst(${translate(x, settings).giac},${X},x_)`;
+    const at = (x: Ast) => `subst(${translate(x, settings).giac},${X},X_)`;
     if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) {
       const [ea, eb] = [(eq as Extract<Ast, { k: "bin" }>).a, (eq as Extract<Ast, { k: "bin" }>).b];
       const all = await rootsIn(giac, `${at(ea)}=${at(eb)}`, lo, hi);
@@ -3608,22 +3608,22 @@ async function separable(input: Ast, giac: Giac, settings: Settings, approx: boo
   const cond = conds[0];
   if (cond && !(cond.k === "bin" && cond.op === "=" && cond.a.k === "call" && cond.a.f === yv.name && cond.a.args.length === 1)) return null;
   // y′ as a plain unknown; y″ or y′ of anything else isn't first order in y.
-  const flat = mapAst(ode, (z) => (z.k === "post" && z.op === "'" && z.a.k === "sym" && z.a.name === yv.name ? sym("yp_") : z));
+  const flat = mapAst(ode, (z) => (z.k === "post" && z.op === "'" && z.a.k === "sym" && z.a.name === yv.name ? sym("Yp_") : z));
   if (primes(flat) || flat.k !== "bin") return null;
   const [x, y] = [G(xv), G(yv)];
   const E = G({ k: "bin", op: "-", a: flat.a, b: flat.b });
-  const coef = (await giac(`normal(diff(${E},yp_))`)).trim();
-  if (/yp_|error|undef/i.test(coef) || coef === "0") return null;
+  const coef = (await giac(`normal(diff(${E},Yp_))`)).trim();
+  if (/Yp_|error|undef/i.test(coef) || coef === "0") return null;
   // The equation as y′=f, f split into factors in x (and numbers) and factors in y.
-  const [g, m, n] = ["L_[2*j_]", "L_[2*j_+1]", "size(L_)/2-1"];
+  const [g, m, n] = ["L_[2*J_]", "L_[2*J_+1]", "size(L_)/2-1"];
   const lead = `when(has(${g},${y}) and diff(${g},${y},degree(${g},${y})+1)==0,lcoeff(${g},${y}),1)`;
   // ℯ^(2x) was split into the factor ℯ^x twice: put back as ℯ^(2x), not (ℯ^x)².
   const pow = (b: string) => `when(sommet(${b})=='exp',exp((${m})*op(${b})),(${b})^(${m}))`;
-  const P = `product(seq(${pow(`when(has(${g},${y}),${lead},${g})`)},j_,0,${n}))`;
-  const Q = `product(seq(${pow(`when(has(${g},${y}),${g}/${lead},1)`)},j_,0,${n}))`;
-  const mixed = `sum(seq(when(has(${g},${y}) and has(${g},${x}),1,0),j_,0,${n}))`;
-  const split = `(L_->[${P},${Q},${mixed}])(factors(expexpand(-subst(${E},yp_=0)/(${coef}))))`;
-  const check = (await giac(`(s_->[s_[2],has(s_[1],${y})])(${split})`)).replace(/\s/g, "");
+  const P = `product(seq(${pow(`when(has(${g},${y}),${lead},${g})`)},J_,0,${n}))`;
+  const Q = `product(seq(${pow(`when(has(${g},${y}),${g}/${lead},1)`)},J_,0,${n}))`;
+  const mixed = `sum(seq(when(has(${g},${y}) and has(${g},${x}),1,0),J_,0,${n}))`;
+  const split = `(L_->[${P},${Q},${mixed}])(factors(expexpand(-subst(${E},Yp_=0)/(${coef}))))`;
+  const check = (await giac(`(S_->[S_[2],has(S_[1],${y})])(${split})`)).replace(/\s/g, "");
   if (!/^\[0,(1|true)\]$/.test(check)) return null;
   // q(y)=yⁿ with n>2: y′=x²·y³ and y(1)=3 is 1/18−1/(2·y²)=x³/3−1/3 on the handheld
   // (VCE Specialist 2025 Exam 2), where Giac gives y=√(6)·√(…)/(…).
@@ -3974,7 +3974,7 @@ async function nSolveForms(call: Extract<Ast, { k: "call" }>, giac: Giac, settin
     const first = Number((await giac(`fsolve(${G0}=0,${X0})`)).trim().replace(/^(list)?\[|\]$/g, "").split(",")[0]);
     if (Number.isFinite(first) && (await check(first))) return null;
     for (const span of [10, 100, 1000]) {
-      const roots = await rootsIn(giac, `subst(${G0},${X0},x_)=0`, -span, span);
+      const roots = await rootsIn(giac, `subst(${G0},${X0},X_)=0`, -span, span);
       if (roots.length) {
         // Nearest 0, a tie going to the positive root, as format.ts does.
         const best = roots.reduce((p, q) => (Math.abs(q) < Math.abs(p) - 1e-12 || (Math.abs(Math.abs(q) - Math.abs(p)) <= 1e-12 && q > p) ? q : p));
@@ -3985,7 +3985,7 @@ async function nSolveForms(call: Extract<Ast, { k: "call" }>, giac: Giac, settin
   }
   const X = X0;
   const G = diff(eq);
-  const at = `subst(${G},${X},x_)=0`;
+  const at = `subst(${G},${X},X_)=0`;
   if (loA) {
     const lo = await num(loA);
     if (!Number.isFinite(lo)) return { ok: false, error: "Error: Argument error" };
@@ -4274,7 +4274,7 @@ async function piecewiseBoundSolve(a: Ast, giac: Giac, settings: Settings, back?
       continue;
     }
     let found: number[];
-    if (Number.isFinite(L) && Number.isFinite(H)) found = await rootsIn(giac, `subst(${d},${X},x_)=0`, L, H);
+    if (Number.isFinite(L) && Number.isFinite(H)) found = await rootsIn(giac, `subst(${d},${X},X_)=0`, L, H);
     else {
       found = splitTop((await giac(`evalf(solve(${d}=0,${X}))`)).trim().replace(/^(list)?\[|\]$/g, ""))
         .filter((s) => s.trim())

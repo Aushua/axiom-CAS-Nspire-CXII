@@ -329,4 +329,23 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText(/^solve\(x\^\(?2\)?\+2[·*]?x=3,x\)\. Result: x=-3 or x=1$/);
   });
+  test("reads [1,2;3,4] as a matrix with a row after the semicolon", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "[1,2;3,4]") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("[1,2;3,4]. Result: [[1,2][3,4]]");
+  });
+
+  test("refuses rows of different lengths, [1,2;3], as a Syntax error", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "[1,2;3]") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("alertdialog", "Error")).toContainText("Syntax");
+  });
 });

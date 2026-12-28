@@ -78,7 +78,7 @@ import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { graph3dDone, graph3dView, graph3dWizard, turn3d } from "./graphs/view3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
-import { seqDefinition } from "./graphs/sequence";
+import { seqDefinition, seqFaulty } from "./graphs/sequence";
 import { autoScale, fitLastX, fitWindow, fnName, isPar, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
@@ -1615,9 +1615,10 @@ export function CasApp() {
         let range: number[];
         try {
           const [xText, yText] = xy ?? [texts[0]!, texts[1]!];
+          const v = polar ? "theta" : "t";
           defs = [
-            `${parNames(p.id, n, polar)[0]}(t):=${translate(parse(xText), settings).giac}`,
-            `${parNames(p.id, n, polar)[1]}(t):=${translate(parse(yText), settings).giac}`,
+            `${parNames(p.id, n, polar)[0]}(${v}):=${translate(parse(xText), settings).giac}`,
+            `${parNames(p.id, n, polar)[1]}(${v}):=${translate(parse(yText), settings).giac}`,
           ];
           range = [];
           for (const t of texts.slice(polar ? 1 : 2))
@@ -1740,17 +1741,26 @@ export function CasApp() {
           return;
         }
         const [nmin, nmax, nstep] = range as [number, number, number];
-        if (![nmin, nmax, nstep].every(Number.isInteger) || nmax < nmin || nstep < 1) return fail("Error: Invalid n range");
+        // n starts at 0 or later on the handheld, whatever the sequence (checked on a real CX II CAS). One saved with an
+        // earlier start still draws, and is asked for a new one when it's next entered.
+        if (![nmin, nmax, nstep].every(Number.isInteger) || nmin < 0 || nmax < nmin || nstep < 1) return fail("Error: Invalid n range");
         if (init.length < def.depth) return fail(`Error: Needs ${def.depth} initial term${def.depth === 1 ? "" : "s"}`);
         if (init.some((v) => !Number.isFinite(v))) return fail("Error: Initial terms must be numbers");
         if (/error/i.test(await e.giac(def.def))) return fail("Error: Invalid expression");
+        const typed = { n, rhs: texts[0]!, initValues: init, nmin };
+        if (init.length && (await seqFaulty(e.giac, p.id, [...(p.sequences ?? []).filter((s) => s.n !== n), typed], typed))) {
+          // The sequence it would have replaced is as it was.
+          const kept = (p.sequences ?? []).find((s) => s.n === n);
+          if (kept) await e.giac(seqDefinition(p.id, n, kept.rhs, settings).def);
+          return fail("Error: Uses a term from before a sequence starts");
+        }
         e.remember(def.def);
         say(`Plotted u${n}(n)=${texts[0]}`);
         setGraphs((g) => {
           const rest = (g.sequences ?? []).filter((s) => s.n !== n);
           const { hidden: _hidden, ...look } = (g.sequences ?? []).find((s) => s.n === n) ?? {};
           const s = { ...look, n, rhs: texts[0]!, row: rowOf(texts[0]!), init: texts[1] ?? "", initValues: init, depth: def.depth, nmin, nmax, nstep };
-          return { ...g, sequences: [...rest, s].sort((a, b) => a.n - b.n) };
+          return showLabel({ ...g, sequences: [...rest, s].sort((a, b) => a.n - b.n) }, { kind: "seq", n });
         });
       } else if ("de" in effect) {
         // d1: y1′ = f(x, y1), with (x0, y10) optional: the field always, the solution through it when given.
@@ -3206,13 +3216,13 @@ export function CasApp() {
     if (!e || !g) return;
     for (const r of g.relations ?? []) {
       if (r.hidden || r.op !== "=") continue;
-      const P = `expand(${relName(g.id, r.n)}(x_,y_))`;
+      const P = `expand(${relName(g.id, r.n)}(X_,Y_))`;
       // Ax²+Bxy+Cy²+Dx+Ey+F from the derivatives at the origin.
-      const at0 = (d: string) => `subst(${d},[x_,y_],[0,0])`;
-      const terms = [at0("diff(P_,x_,2)/2"), at0("diff(diff(P_,x_),y_)"), at0("diff(P_,y_,2)/2"), at0("diff(P_,x_)"), at0("diff(P_,y_)"), at0("P_")];
+      const at0 = (d: string) => `subst(${d},[X_,Y_],[0,0])`;
+      const terms = [at0("diff(P_,X_,2)/2"), at0("diff(diff(P_,X_),Y_)"), at0("diff(P_,Y_,2)/2"), at0("diff(P_,X_)"), at0("diff(P_,Y_)"), at0("P_")];
       await e.giac(`P_:=${P}`);
       // Second degree in x and y together, or it isn't a conic.
-      const degree = Number((await e.giac("degree(subst(P_,[x_,y_],[t_*x_,t_*y_]),t_)")).trim());
+      const degree = Number((await e.giac("degree(subst(P_,[X_,Y_],[T_*X_,T_*Y_]),T_)")).trim());
       const raw = degree === 2 ? await e.giac(`evalf([${terms.join(",")}])`) : "";
       await e.giac("purge(P_)");
       const coeffs = raw.trim().replace(/^\[|\]$/g, "").split(",").map(Number);

@@ -21,7 +21,7 @@ describe("translation to Giac", () => {
   });
   it("pivots ref on the largest entry, keeping Giac's ref for a matrix with names", () => {
     const out = giac("ref([[1,2][3,4]])");
-    expect(out).toContain("abs(evalf(M_[k_,j_]))>abs(evalf(M_[p_,j_]))");
+    expect(out).toContain("abs(evalf(M_[K_,J_]))>abs(evalf(M_[P_,J_]))");
     expect(out).toContain("size(lname([[1,2],[3,4]]))>0,ref([[1,2],[3,4]])");
   });
 });
@@ -43,7 +43,7 @@ describe("& between strings", () => {
   // Giac's + would also join a number ("ab"+3 is "ab3"); the handheld refuses anything but two strings.
   it("joins two strings and refuses anything else as Giac's error", () => {
     const out = giac('"ab"&s');
-    expect(out).toContain('type(p_)==DOM_STRING and type(q_)==DOM_STRING,p_+q_,error("Wrong kind of input")');
+    expect(out).toContain('type(P_)==DOM_STRING and type(Q_)==DOM_STRING,P_+Q_,error("Wrong kind of input")');
     expect(out).toContain('("ab",s)');
   });
 });

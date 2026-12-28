@@ -71,3 +71,24 @@ describe("& between strings", () => {
     expect(print(parse('"a"&("b"+"c")'))).toBe('"a"&("b"+"c")');
   });
 });
+
+describe("a matrix with its rows after semicolons", () => {
+  // All checked on a real CX II CAS.
+  it.each([
+    ["[1,2;3,4]", "[[1,2][3,4]]"],
+    ["[1;2;3]", "[[1][2][3]]"],
+    ["[x^2+1,sin(y);{1}[1],-2]", "[[x^2+1,sin(y)][{1}[1],-2]]"],
+    ["det([1,2;3,4])+1", "det([[1,2][3,4]])+1"],
+    ["[1,2;3,4]→m", "[[1,2][3,4]]→m"],
+    ["f(a):=[a,1;0,a]", "f(a):=[[a,1][0,a]]"],
+    ["m*[1;2]", "m*[[1][2]]"],
+  ])("%s is %s", (typed, rows) => expect(parse(typed)).toEqual(parse(rows)));
+  it.each(["[1,2;3]", "[1,2;]", "[;]", "[]", "[1,,2]", "[1,;2,3]", "[[1,2;3,4]]", "[[1;2],[3;4]]", "[[1,2][3]]", "{1;2}", "(1;2)", "f(1;2)", "1;2"])(
+    "%s is a syntax error",
+    (s) => expect(() => parse(s)).toThrow(ParseError),
+  );
+  it("takes Giac's own answers as they come", () => {
+    expect(parse("[]", { giac: true })).toEqual({ k: "mat", rows: [[]] });
+    expect(parse("[[1,2],[3]]", { giac: true })).toMatchObject({ k: "mat" });
+  });
+});

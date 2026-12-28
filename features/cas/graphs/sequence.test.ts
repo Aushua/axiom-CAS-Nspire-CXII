@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+/**
+ * Sequences that use each other. The second half works them out on the real
+ * engine, against what a real CX II CAS draws:
+ *
+ *   AXIOM_BENCH=1 npx vitest run features/cas/graphs/sequence
+ */
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { DEFAULT_SETTINGS, type Giac } from "../engine/evaluate";
+import { seqDefinition, seqFaulty, seqTerms, type SeqTerms } from "./sequence";
+
+const def = (n: number, rhs: string) => seqDefinition(1, n, rhs, DEFAULT_SETTINGS);
+const seq = (n: number, rhs: string, initValues: number[] = [], nmin = 1): SeqTerms => ({ n, rhs, initValues, nmin });
+
+describe("A sequence's definition", () => {
+  it("counts the initial terms its own earlier terms need, not another's", () => {
+    expect(def(1, "u1(n-1)+u1(n-2)").depth).toBe(2);
+    expect(def(2, "u1(n-3)+u2(n-1)").depth).toBe(1);
+    expect(def(2, "u1(n)+1").depth).toBe(0);
+    expect(def(2, "u2(1)-n").depth).toBe(0);
+  });
+
+  it("refuses its own term at n or later", () => {
+    expect(() => def(1, "u1(n)+1")).toThrow("earlier terms");
+    expect(() => def(1, "u1(n+1)")).toThrow("earlier terms");
+    expect(() => def(1, "u2(n+1)")).not.toThrow();
+  });
+
+  it("names nothing a student can", async () => {
+    const sent: string[] = [];
+    await seqTerms(async (c) => (sent.push(c), "[]"), 1, [seq(1, "2", [1]), seq(2, "u9(n)")], () => [1, 5]);
+    const giacs = new Set("ifte evalf undef local if type return round abs or and while size append member for".split(" "));
+    const words = new Set(sent.join(" ").replace(/\d+e-\d+/g, "0").match(/[A-Za-z_]\w*/g) ?? []);
+    expect([...words].filter((w) => !/[A-Z]/.test(w) && !/^g1u\d_$/.test(w) && !giacs.has(w))).toEqual(["u9"]);
+  });
+});
+
+const on = import.meta.env.MODE === "bench" || process.env.AXIOM_BENCH === "1";
+describe.skipIf(!on)("…on the real engine", () => {
+  let giac: Giac;
+  let restart: () => Promise<void>;
+  beforeAll(async () => ({ giac, restart } = await (await import("../../../scripts/node-engine")).nodeEngine()), 60_000);
+  beforeEach(() => restart());
+
+  /** The first `count` terms of the last sequence, from its first n; _ for an undefined one. */
+  const terms = async (seqs: SeqTerms[], count = 6) => {
+    for (const s of seqs) await giac(def(s.n, s.rhs).def);
+    const out = await seqTerms(giac, 1, seqs, (s) => [s.nmin, s.nmin + count - 1]);
+    return out.get(seqs.at(-1)!.n)!.map((v) => (Number.isFinite(v) ? Number(v.toFixed(6)) : "_")).join(" ");
+  };
+
+  it("uses another's term at n, before, after and anywhere", async () => {
+    const u1 = seq(1, "u1(n-1)+1", [-3]);
+    expect(await terms([u1, seq(2, "u1(n)+1")])).toBe("-2 -1 0 1 2 3");
+    expect(await terms([u1, seq(3, "u1(n-1)+u3(n-1)", [2])], 9)).toBe("2 -1 -3 -4 -4 -3 -1 2 6");
+    expect(await terms([u1, seq(2, "u1(n+1)")])).toBe("-2 -1 0 1 2 3");
+    expect(await terms([u1, seq(2, "u1(2*n)")])).toBe("-2 0 2 4 6 8");
+    expect(await terms([u1, seq(2, "u1(3)+n")])).toBe("0 1 2 3 4 5");
+    expect(await terms([seq(6, "u6(1)-n", [2])])).toBe("2 0 -1 -2 -3 -4");
+  });
+
+  it("follows a chain, whatever order they come in, and two that use each other", async () => {
+    expect(await terms([seq(4, "u3(n)*2"), seq(3, "u2(n)+1"), seq(1, "n^2"), seq(2, "u1(n)-n")])).toBe("0 2 6 12 20 30");
+    expect(await terms([seq(1, "n^2"), seq(2, "u1(n)-n"), seq(3, "u2(n)+1"), seq(4, "u3(n)*2")])).toBe("2 6 14 26 42 62");
+    expect(await terms([seq(5, "u6(n-1)+1", [5]), seq(6, "u5(n-1)-2", [4])], 9)).toBe("4 3 3 2 2 1 1 0 0");
+    expect(await terms([seq(6, "u5(n-1)-2", [4]), seq(5, "u6(n-1)+1", [5])], 9)).toBe("5 5 4 4 3 3 2 2 1");
+  });
+
+  it("leaves a gap at a term that isn't there, and goes on after it", async () => {
+    const u1 = seq(1, "u1(n-1)+1", [3]);
+    expect(await terms([seq(7, "1/(n-3)-4")])).toBe("-4.5 -5 _ -3 -3.5 -3.666667");
+    // u1(0) and u1(1/2): neither is a term of a sequence that starts at n=1.
+    expect(await terms([u1, seq(8, "u1(abs(n-5))-8")], 7)).toBe("-2 -3 -4 -5 _ -5 -4");
+    expect(await terms([u1, seq(8, "u1(n/2)")])).toBe("_ 3 _ 4 _ 5");
+    // One in n alone has a value before its first term too.
+    expect(await terms([seq(1, "n/2", [], 5), seq(2, "u1(n)+1")])).toBe("1.5 2 2.5 3 3.5 4");
+  });
+
+  it("draws nothing worked out when the first term needs one from before another starts", async () => {
+    const u1 = seq(1, "u1(n-1)+1", [3]);
+    expect(await terms([u1, seq(2, "u1(n-1)")])).toBe("");
+    expect(await terms([seq(1, "u1(n-1)+1", [3], 0), seq(2, "u1(n-1)")])).toBe("3 4 5 6 7 8");
+    expect(await terms([u1, seq(2, "u1(n-1)"), seq(3, "u2(n)-3")])).toBe("");
+    expect(await terms([seq(1, "n/2", [], 5), seq(3, "u1(n+2)+2")])).toBe("");
+    // Two that need each other at the same n.
+    expect(await terms([seq(1, "u2(n)"), seq(2, "u1(n)")])).toBe("");
+    // With initial terms the handheld won't take it at all.
+    const [short, long] = [seq(4, "u4(n-1)+u1(n-3)", [6]), seq(4, "u4(n-1)+u1(n-3)", [6, 5, 4])];
+    await giac(def(4, short.rhs).def);
+    expect([await seqFaulty(giac, 1, [u1, short], short), await seqFaulty(giac, 1, [u1, long], long)]).toEqual([true, false]);
+  });
+
+  it("waits for one that isn't there yet, and takes a function of the student's own", async () => {
+    expect(await terms([seq(5, "u6(n-1)+1", [5])], 3)).toBe("5 _ _");
+    await giac("u6(x):=x^2");
+    expect(await terms([seq(5, "u6(n-1)+1", [5])], 4)).toBe("5 2 5 10");
+  });
+
+  it("isn't fooled by a stored variable with a name the working once used", async () => {
+    for (const name of ["k", "j", "a", "d", "l", "n0", "a1_", "k_"]) {
+      await restart();
+      await giac(`${name}:=0.5`);
+      expect([name, await terms([seq(1, `${name}*u1(n-1)+1`, [4])], 5)]).toEqual([name, "4 3 2.5 2.25 2.125"]);
+    }
+  });
+
+  it("reaches u1(198) without nesting that deep", async () => {
+    const out = await terms([seq(1, "u1(n-1)+1", [1]), seq(2, "u1(2*n)")], 99);
+    expect(out.split(" ").at(-1)).toBe("198");
+  });
+});

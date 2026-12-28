@@ -34,8 +34,8 @@ import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, t
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
 import { autoScale, deName, endNumber, fmt3, fnName, isPar, isStandardWindow, pageDigits, parNames, placePointLabels, relName, stopAt, wheelZoom, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
-import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphRef, type GraphTarget } from "./targets";
-import { parseTerms, SEQ_TERMS, seqName, seqTermsCommand } from "./sequence";
+import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphTarget, type Labelled } from "./targets";
+import { seqTerms, type SeqTerms } from "./sequence";
 import type { Highlight } from "../screen/highlights";
 import { FlagBadge, flagHex } from "../screen/flag";
 import { RENAME_IN } from "../engine/translate";
@@ -67,6 +67,9 @@ const seqColour = (page: GraphsPage, n: number) =>
 const deColour = (page: GraphsPage, n: number) =>
   ownColour(page.des?.find((d) => d.n === n)?.colour) ??
   curveColour(page.functions.length + (page.relations?.length ?? 0) + (page.parametrics?.length ?? 0) + n);
+
+/** A Custom plot's, unless it has its own. */
+const customColour = (page: GraphsPage, n: number) => ownColour(page.customPlots?.find((c) => c.n === n)?.colour) ?? curveColour(n + 4);
 
 /** A Custom plot draws its sequences' terms from n=1 to this one, as the handheld's does each time a document opens. */
 const CUSTOM_LAST = 99;
@@ -291,13 +294,11 @@ export function GraphsApp({
     if (!giac || !ready || (!sequences.length && !customs.length)) return setSeqPts([]);
     let cancelled = false;
     void (async () => {
-      await giac(SEQ_TERMS);
-      const terms = new Map<number, number[]>();
       // A Custom plot has its own n range, whatever its sequences': only the terms before a recursive
       // one's first are missing, so one in n alone is worked out from n=1 (checked on a real CX II CAS).
-      const first = (s: (typeof sequences)[number]) => (customs.length && !s.initValues.length ? Math.min(1, s.nmin) : s.nmin);
-      const last = (s: (typeof sequences)[number]) => (customs.length ? Math.max(s.nmax, CUSTOM_LAST) : s.nmax);
-      for (const s of sequences) terms.set(s.n, parseTerms(await giac(seqTermsCommand(seqName(page.id, s.n), s.depth, s.initValues, first(s), last(s)))));
+      const first = (s: SeqTerms) => (customs.length && !s.initValues.length ? Math.min(1, s.nmin) : s.nmin);
+      const last = (nmax: number) => (customs.length ? Math.max(nmax, CUSTOM_LAST) : nmax);
+      const terms = await seqTerms(giac, page.id, sequences, (s) => [first(s), last(sequences.find((q) => q.n === s.n)!.nmax)]);
       const out: { n: number; custom?: boolean; pts: [number, number][] }[] = [];
       for (const s of sequences) {
         if (s.hidden) continue;
@@ -852,7 +853,7 @@ export function GraphsApp({
     const Y = (y: number) => ((ww.ymax - y) / (ww.ymax - ww.ymin)) * size.h;
     for (const s of seqPts) {
       const custom = page.customPlots?.find((c) => c.n === s.n);
-      g.fillStyle = g.strokeStyle = s.custom ? (ownColour(custom?.colour) ?? curveColour(s.n + 4)) : seqColour(page, s.n);
+      g.fillStyle = g.strokeStyle = s.custom ? customColour(page, s.n) : seqColour(page, s.n);
       const r = Math.max(2, size.w * 0.005);
       if ((s.custom ? custom : page.sequences?.find((q) => q.n === s.n))?.joined) {
         g.lineWidth = Math.max(1, size.w * 0.003);
@@ -959,7 +960,7 @@ export function GraphsApp({
   const showLabels = !page.hideAnalytic && !page.gsettings?.hideLabels;
   // A selected label or text, or the one under the pointer, is lit, as the handheld shades it.
   const lit = (key: string) => (page.picked ?? []).includes(key) || (hoverT && isObj(hoverT.t) && objKey(hoverT.t) === key);
-  const labelLit = (g: GraphRef) => (lit(objKey({ kind: "label", of: g })) ? "bg-casSelectSoft" : undefined);
+  const labelLit = (g: Labelled) => (lit(objKey({ kind: "label", of: g })) ? "bg-casSelectSoft" : undefined);
   const textLit = (i: number) => (lit(objKey({ kind: "text", i })) ? "bg-casSelectSoft" : undefined);
   const fnBoxes = showLabels ? fnLabels.map((l) => ({ left: l.left, top: l.top, ...(labelSize[`f${l.f.n}`] ?? { w: fs * 0.6 * (6 + l.f.text.length), h: fs * 1.6 }) })) : [];
   const pointAt = new Map(placePointLabels(points, size.w, size.h, Math.max(2.5, size.sw * 0.007), [...axisBoxes, ...fnBoxes]).map((at, k) => [points[k]!.i, at]));
@@ -1101,20 +1102,52 @@ export function GraphsApp({
           .filter((s) => !s.custom)
           .map((s, k) => {
             const seq = sequences.find((q) => q.n === s.n);
-            if (!seq) return null;
+            // One with nothing to draw (u2(n)=u1(n−1), both from n=1) has no label either, as on the handheld.
+            if (!seq || !s.pts.some(([, y]) => Number.isFinite(y))) return null;
             const at = parLabelAt(s, w, size.w, size.h, fs, k + relations.length + parametrics.length);
             return (
               <div
                 key={`seq${s.n}`}
                 title={tips ? "Double-click to edit" : undefined}
-                hidden={!showLabels}
+                hidden={!showLabels || labelHidden(page, { kind: "seq", n: s.n })}
+                data-gobj={objKey({ kind: "label", of: { kind: "seq", n: s.n } })}
                 onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onPick?.({ kind: "label", of: { kind: "seq", n: s.n } })}
                 onDoubleClick={() => onEditSeq?.(s.n)}
-                className={cn("absolute inline-flex cursor-pointer items-center whitespace-nowrap", passThrough)}
+                className={cn("absolute inline-flex cursor-pointer items-center whitespace-nowrap", labelLit({ kind: "seq", n: s.n }), passThrough)}
                 style={{ left: at.left, top: at.top, color: seqColour(page, s.n), fontSize: fs }}
               >
                 <b className="font-casmath">u{s.n}</b>
                 <MathView row={[...chars("(n)="), ...seq.row]} />
+              </div>
+            );
+          })}
+        {/* A Custom plot's label, p1:(u1(n),u2(n)), just under its first point on screen, as the handheld's (checked on a real CX II CAS). */}
+        {seqPts
+          .filter((s) => s.custom)
+          .map((s) => {
+            const c = customs.find((q) => q.n === s.n);
+            const first = s.pts.find(([x, y]) => x >= w.xmin && x <= w.xmax && y >= w.ymin && y <= w.ymax);
+            if (!c || !first) return null;
+            const left = ((first[0] - w.xmin) / (w.xmax - w.xmin)) * size.w;
+            const top = ((w.ymax - first[1]) / (w.ymax - w.ymin)) * size.h + fs * 0.2;
+            return (
+              <div
+                key={`custom${s.n}`}
+                hidden={!showLabels || labelHidden(page, { kind: "custom", n: s.n })}
+                data-gobj={objKey({ kind: "label", of: { kind: "custom", n: s.n } })}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onPick?.({ kind: "label", of: { kind: "custom", n: s.n } })}
+                className={cn("absolute inline-flex cursor-pointer items-center whitespace-nowrap", labelLit({ kind: "custom", n: s.n }), passThrough)}
+                // Kept on screen: a first point near the right or bottom edge would leave nothing to read.
+                style={{ left: Math.max(0, Math.min(left, size.w - fs * 9)), top: Math.min(top, size.h - fs * 1.6), color: customColour(page, s.n), fontSize: fs }}
+              >
+                <i className="font-casmath">p{s.n}</i>
+                <MathView row={chars(":(")} />
+                <b className="font-casmath">u{c.x}</b>
+                <MathView row={chars("(n),")} />
+                <b className="font-casmath">u{c.y}</b>
+                <MathView row={chars("(n))")} />
               </div>
             );
           })}

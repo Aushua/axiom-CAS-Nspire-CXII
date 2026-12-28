@@ -122,7 +122,7 @@ export function Graph3D({
       const out: Surface[] = [];
       // fn over an nx × ny grid of a ≤ first ≤ b, c ≤ second ≤ d.
       const grid = async (fn: string, a: number, b: number, c: number, d: number, nx: number, ny: number) => {
-        const raw = await giac(`evalf(seq(seq(${fn}(${a}+i_*${(b - a) / nx},${c}+j_*${(d - c) / ny}),j_,0,${ny}),i_,0,${nx}))`);
+        const raw = await giac(`evalf(seq(seq(${fn}(${a}+Ii_*${(b - a) / nx},${c}+J_*${(d - c) / ny}),J_,0,${ny}),Ii_,0,${nx}))`);
         return raw
           .trim()
           .replace(/^\[\[|\]\]$/g, "")

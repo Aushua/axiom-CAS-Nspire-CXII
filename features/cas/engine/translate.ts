@@ -140,8 +140,8 @@ export const giacName = (name: string): string => RENAME_IN[name] ?? (name.inclu
 export const userName = (name: string): string => RENAME_OUT[name] ?? groupFromGiac(name) ?? name;
 
 // ans with no answer yet to stand for: Giac's Ans (its own ans is a function).
-// ? is the element under test in a countIf or sumIf criterion (the bound q_ there).
-const SYMS: Record<string, string> = { "π": "pi", "ℯ": "e", "∞": "inf", i: "i", ans: "Ans", "?": "q_" };
+// ? is the element under test in a countIf or sumIf criterion (the bound Q_ there).
+const SYMS: Record<string, string> = { "π": "pi", "ℯ": "e", "∞": "inf", i: "i", ans: "Ans", "?": "Q_" };
 
 /** Straight renames: our name → Giac name, same arguments. */
 const RENAME_FN: Record<string, string> = {
@@ -350,7 +350,7 @@ export function translate(input: Ast, settings: Ctx): Translation {
         const F = toGiac(fx, settings);
         const X = toGiac(xv, settings);
         const sign = core.f === "fMax" ? "<" : ">";
-        const fallback = `select(t_->subst(diff(${F},${X},2),${X}=t_)${sign}0,solve(diff(${F},${X})=0,${X}))`;
+        const fallback = `select(T_->subst(diff(${F},${X},2),${X}=T_)${sign}0,solve(diff(${F},${X})=0,${X}))`;
         return { giac: toGiac(ast, settings), hint, vars, fallback, ...flags };
       }
     } else if (core.f === "nfMin" || core.f === "nfMax") hint = "nsolve";
@@ -369,7 +369,7 @@ export function translate(input: Ast, settings: Ctx): Translation {
             ? `,fsolve(${toGiac(core.args[0], settings)},${v}=${toGiac(c.a.a, settings)}..${toGiac(c.b, settings)})`
             : "";
         const roots = `flatten([${toGiac(core, settings)}${within}])`;
-        return { giac: `select(t_->evalb(subst(${cond},${v}=t_)),${roots})`, hint, vars, ...flags };
+        return { giac: `select(T_->evalb(subst(${cond},${v}=T_)),${roots})`, hint, vars, ...flags };
       }
     } else if (core.f === "completeSquare" && core.args[0]?.k === "bin" && core.args[0].op === "=") {
       const eq = core.args[0];
@@ -401,11 +401,11 @@ export function translate(input: Ast, settings: Ctx): Translation {
     const neq = conds.filter((c) => c.k === "bin" && c.op === "≠");
     const others = conds.filter((c) => !(c.k === "bin" && c.op === "≠"));
     if (neq.length) {
-      // Built on t_ itself: Giac decides x≠1 as true before any substitution.
-      const onT = (c: Ast) => mapAst(c, (x) => (x.k === "sym" && x.name === unknown ? sym("t_") : x));
+      // Built on T_ itself: Giac decides x≠1 as true before any substitution.
+      const onT = (c: Ast) => mapAst(c, (x) => (x.k === "sym" && x.name === unknown ? sym("T_") : x));
       const test = neq.map((c) => `(${toGiac(onT(c), settings)})`).join(" and ");
       const inner = others.length ? toGiac({ k: "bin", op: "|", a: core, b: andAll(others) }, settings) : toGiac(core, settings);
-      return { giac: `select(t_->${test},${inner})`, hint, vars, ...flags };
+      return { giac: `select(T_->${test},${inner})`, hint, vars, ...flags };
     }
   }
   if (
@@ -500,7 +500,7 @@ function realPower(base: Ast, exponent: Ast, s: Ctx): string | null {
   // A list's power is each element's: Giac's ^ on a list is a dot product ({1,8,27}^2 is 794).
   // regroup evaluates the roots its surd leaves in a list: {−8,8,27}^(2/3) is {4,4,9}.
   if (base.k === "list") return g("regroup", `[${base.items.map((x) => toGiac({ k: "bin", op: "^", a: x, b: exponent }, s)).join(",")}]`);
-  if (listy(base, s)) return `map(${toGiac(base, s)},t_->regroup(${realPower(sym("t_"), exponent, s)}))`;
+  if (listy(base, s)) return `map(${toGiac(base, s)},T_->regroup(${realPower(sym("T_"), exponent, s)}))`;
   // x^(1/3) has always been surd(x,3), whatever the base.
   if (f.p === 1) return g("surd", toGiac(base, s), String(f.q));
   if (positiveConstant(base)) return null;
@@ -769,7 +769,7 @@ function rowMatrix(a: Ast, s: Ctx): boolean {
 function vectorCall(a: Ast | undefined, s: Ctx): boolean {
   return a?.k === "call" && !!s.vectorFns?.has(RENAME_IN[a.f] ?? a.f);
 }
-const asRow = (v: string) => `(v_->ifte(type(v_[0])==DOM_LIST,v_,[v_]))(${v})`;
+const asRow = (v: string) => `(V_->ifte(type(V_[0])==DOM_LIST,V_,[V_]))(${v})`;
 
 /** True if the expression is a list on the handheld. */
 function listy(a: Ast, s: Ctx): boolean {
@@ -829,7 +829,7 @@ export function toGiac(a: Ast, s: Ctx): string {
       // name with nothing stored) is refused, as on the handheld; Giac's + would join "ab"&3.
       // Raised as Giac's error, so it stops the whole entry ("a"&x=2 too).
       if (a.op === "&")
-        return `((p_,q_)->ifte(type(p_)==DOM_STRING and type(q_)==DOM_STRING,p_+q_,error("Wrong kind of input")))(${t(a.a)},${t(a.b)})`;
+        return `((P_,Q_)->ifte(type(P_)==DOM_STRING and type(Q_)==DOM_STRING,P_+Q_,error("Wrong kind of input")))(${t(a.a)},${t(a.b)})`;
       // r∠θ is r·ℯ^(iθ), θ in the current angle unit.
       if (a.op === "∠") return `((${t(a.a)})*exp(i*(${t(a.b)})${s.angle === "deg" ? `*${DEG}` : s.angle === "grad" ? "*pi/200" : ""}))`;
       if (a.op === "^" && a.a.k === "sym" && a.a.name === "ℯ") return g("exp", t(a.b));
@@ -914,7 +914,7 @@ export function toGiac(a: Ast, s: Ctx): string {
         }
       }
       // {0,2}^x: each element to the power, as the handheld does ({undef,2^x}); Giac's .^ makes the list undef.
-      if (a.op === "^" && listy(a.a, s) && !listy(a.b, s) && a.a.k !== "mat") return `map(${t(a.a)},e_->e_^(${t(a.b)}))`;
+      if (a.op === "^" && listy(a.a, s) && !listy(a.b, s) && a.a.k !== "mat") return `map(${t(a.a)},T_->T_^(${t(a.b)}))`;
       // With a list on either side, arithmetic is element by element: 15−{10,15,20}.
       if (POINTWISE.has(a.op) && (listy(a.a, s) || listy(a.b, s)) && a.a.k !== "mat" && a.b.k !== "mat") {
         return `${paren(a.a)} .${a.op} ${paren(a.b)}`;
@@ -1172,17 +1172,17 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       // Element by element on matrices; symbolic n with a whole k is the
       // product n·(n−1)…, and both symbolic is the factorial form.
       const [n, k] = args;
-      if (n?.k === "mat" || k?.k === "mat") return elementwise(`(a_,b_)->${f}(a_,b_)`, args, A);
+      if (n?.k === "mat" || k?.k === "mat") return elementwise(`(A_,B_)->${f}(A_,B_)`, args, A);
       const whole = k?.k === "num" && /^\d+$/.test(k.v) ? Number(k.v) : k?.k === "neg" && k.a.k === "num" && /^\d+$/.test(k.a.v) ? -Number(k.a.v) : null;
       if (n && containsSym(n) && whole !== null) {
-        const falling = whole >= 0 ? (whole ? g("factor", `product((${a0})-k_,k_,0,${whole - 1})`) : "1") : `1/${g("factor", `product((${a0})+k_,k_,1,${-whole})`)}`;
+        const falling = whole >= 0 ? (whole ? g("factor", `product((${a0})-K_,K_,0,${whole - 1})`) : "1") : `1/${g("factor", `product((${a0})+K_,K_,1,${-whole})`)}`;
         return f === "nPr" ? falling : `${falling}/${g("factorial", String(Math.abs(whole)))}`;
       }
       if (n && k && containsSym(n) && containsSym(k)) return f === "nPr" ? `(${a0})!/((${a0})-(${a1}))!` : `(${a0})!/((${a1})!*((${a0})-(${a1}))!)`;
       return g(f, ...A);
     }
     case "gcd":
-      return args.some((x) => x.k === "mat") ? elementwise("(a_,b_)->gcd(a_,b_)", args, A) : g("gcd", ...A);
+      return args.some((x) => x.k === "mat") ? elementwise("(A_,B_)->gcd(A_,B_)", args, A) : g("gcd", ...A);
     case "tExpand":
       // Like terms combined: tExpand(cos(x−y)−cos(x+y)) is 2·sin(x)·sin(y).
       return g("regroup", g("texpand", ...A));
@@ -1214,12 +1214,12 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       const v = a1 ?? "x";
       // A list is the coefficients, highest power first: cPolyRoots({1,0,1}) is x²+1's roots.
       const p = !a1 && args[0] && listy(args[0], s) ? g("poly2symb", a0!, "x") : a0!;
-      const roots = `flatten(map(roots(${p},${v}),r_->seq(r_[0],k_,1,r_[1])))`;
-      if (f === "polyRoots") return `select(r_->im(r_)==0,sort(${roots}))`;
+      const roots = `flatten(map(roots(${p},${v}),R_->seq(R_[0],K_,1,R_[1])))`;
+      if (f === "polyRoots") return `select(R_->im(R_)==0,sort(${roots}))`;
       // By real part, then the size of the imaginary part, then its sign, as the handheld
       // lists them: {0,−i,i}, {−1,−i,i,1}, {−1/2−√3/2·i,−1/2+√3/2·i,1}.
       const less = (x: string) => `abs(evalf(${x}))<=1e-9`;
-      return `sort(${roots},(a_,b_)->evalf(re(a_)-re(b_))< -1e-9 or (${less("re(a_)-re(b_)")} and (evalf(abs(im(a_))-abs(im(b_)))< -1e-9 or (${less("abs(im(a_))-abs(im(b_))")} and evalf(im(a_)-im(b_))<0))))`;
+      return `sort(${roots},(A_,B_)->evalf(re(A_)-re(B_))< -1e-9 or (${less("re(A_)-re(B_)")} and (evalf(abs(im(A_))-abs(im(B_)))< -1e-9 or (${less("abs(im(A_))-abs(im(B_))")} and evalf(im(A_)-im(B_))<0))))`;
     }
     case "intDiv": {
       // The quotient cut toward zero, as the handheld does (intDiv(−7,2) is −3); a decimal keeps its point (3.).
@@ -1307,7 +1307,7 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       if (!(args[0] && listy(args[0], s)))
         return listData(args[0], a0!, args[0] && !hasDecimal(args[0]) ? g("exact", g("median", ...A)) : g("median", ...A));
       {
-        const L = a1 ? `flatten(seq(seq((${a0})[k_],j_,1,(${a1})[k_]),k_,0,size(${a0})-1))` : a0!;
+        const L = a1 ? `flatten(seq(seq((${a0})[K_],J_,1,(${a1})[K_]),K_,0,size(${a0})-1))` : a0!;
         return freqSized(A, `(L_->(sort(L_)[floor((size(L_)-1)/2)]+sort(L_)[ceil((size(L_)-1)/2)])/2)(${L})`);
       }
     case "root":
@@ -1315,9 +1315,9 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       return g("simplify", g("surd", a0!, a1 ?? "2"));
     // mod(x,0) and remain(x,0) are x; lists and matrices go element by element.
     case "mod":
-      return elementwise("(a_,b_)->when(b_==0,a_,a_-b_*floor(a_/b_))", args, A);
+      return elementwise("(A_,B_)->when(B_==0,A_,A_-B_*floor(A_/B_))", args, A);
     case "remain":
-      return elementwise("(a_,b_)->when(b_==0,a_,a_-b_*trunc(a_/b_))", args, A);
+      return elementwise("(A_,B_)->when(B_==0,A_,A_-B_*trunc(A_/B_))", args, A);
     case "lcm":
       return g("abs", g("lcm", ...A));
     case "sum":
@@ -1472,7 +1472,7 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         };
         const x = args[0];
         const matrix = x && (x.k === "mat" || (x.k === "sym" && s.matrices?.has(RENAME_IN[x.name] ?? x.name)));
-        const r = matrix ? `map(${a0},r_->map(r_,t_->${one("t_")}))` : x && listy(x, s) ? `map(${a0},t_->${one("t_")})` : one(a0!);
+        const r = matrix ? `map(${a0},R_->map(R_,T_->${one("T_")}))` : x && listy(x, s) ? `map(${a0},T_->${one("T_")})` : one(a0!);
         return a1 ? `evalf(${r})` : r;
       }
     case "cumulativeSum":
@@ -1485,13 +1485,13 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
     case "sumIf": {
       if (args.length < 2 || args.length > (f === "countIf" ? 2 : 3)) break;
       const crit = args[1]!;
-      const test = mentionsElement(crit) ? a1! : `q_==(${a1})`;
+      const test = mentionsElement(crit) ? a1! : `Q_==(${a1})`;
       // evalb leaves an undecided test as it is, so only a true one counts. A string
       // against an order test ("abc"<5) is skipped before Giac compares them, which crashes it.
-      const met = (then: string) => `ifte(type(q_)==DOM_STRING and ${mentionsElement(crit) ? 1 : 0},0,ifte(evalb(${test})==1,${then},0))`;
-      if (f === "countIf") return `sum(map(${a0},q_->${met("1")}))`;
-      if (!a2) return `normal(sum(map(${a0},q_->${met("q_")})))`;
-      return `ifte(size(${a0})==size(${a2}),normal(sum(zip((q_,w_)->${met("w_")},${a0},${a2}))),"Error: Sizes do not match")`;
+      const met = (then: string) => `ifte(type(Q_)==DOM_STRING and ${mentionsElement(crit) ? 1 : 0},0,ifte(evalb(${test})==1,${then},0))`;
+      if (f === "countIf") return `sum(map(${a0},Q_->${met("1")}))`;
+      if (!a2) return `normal(sum(map(${a0},Q_->${met("Q_")})))`;
+      return `ifte(size(${a0})==size(${a2}),normal(sum(zip((Q_,W_)->${met("W_")},${a0},${a2}))),"Error: Sizes do not match")`;
     }
     // seqGen(expr, n, u, {n0, nMax}, {first terms}, step): the terms for n = n0, n0+step, … nMax,
     // the first ones given and each after from expr, where u(n−1) is the term before. One Giac
@@ -1519,7 +1519,7 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       const body = at.reduceRight((text, code, k) => text.replaceAll(`seqat${k}_`, code), t(term));
       const n = t(v);
       const last = `((${t(nMax)})-(${t(n0)}))/(${t(by)})`;
-      return `((L_)->{local k_,${n}; for(k_:=size(L_);k_<=${last};k_++){${n}:=(${t(n0)})+k_*(${t(by)}); L_:=append(L_,${body});} return L_;})(${first ? t(first) : "[]"})`;
+      return `((L_)->{local K_,${n}; for(K_:=size(L_);K_<=${last};K_++){${n}:=(${t(n0)})+K_*(${t(by)}); L_:=append(L_,${body});} return L_;})(${first ? t(first) : "[]"})`;
     }
     case "ΔList":
     case "deltaList":
@@ -1552,10 +1552,10 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       // non-zero entry. A matrix with names in it keeps Giac's ref: there's no size to compare.
       return (
         `ifte(type(${a0})!=DOM_LIST,ref(${a0}),ifte(type((${a0})[0])!=DOM_LIST or size(lname(${a0}))>0,ref(${a0}),` +
-        `((M_)->{local r_,c_,i_,j_,k_,p_; r_:=rowdim(M_); c_:=coldim(M_); i_:=0; ` +
-        `for(j_:=0;j_<c_ and i_<r_;j_++){ p_:=i_; for(k_:=i_+1;k_<r_;k_++){ if(abs(evalf(M_[k_,j_]))>abs(evalf(M_[p_,j_]))) p_:=k_; } ` +
-        `if(M_[p_,j_]!=0){ if(p_!=i_) M_:=rowSwap(M_,i_,p_); M_[i_]:=normal(M_[i_]/M_[i_,j_]); ` +
-        `for(k_:=i_+1;k_<r_;k_++){ M_[k_]:=normal(M_[k_]-M_[k_,j_]*M_[i_]); } i_:=i_+1; } } return M_; })(${a0})))`
+        `((M_)->{local R_,C_,Ii_,J_,K_,P_; R_:=rowdim(M_); C_:=coldim(M_); Ii_:=0; ` +
+        `for(J_:=0;J_<C_ and Ii_<R_;J_++){ P_:=Ii_; for(K_:=Ii_+1;K_<R_;K_++){ if(abs(evalf(M_[K_,J_]))>abs(evalf(M_[P_,J_]))) P_:=K_; } ` +
+        `if(M_[P_,J_]!=0){ if(P_!=Ii_) M_:=rowSwap(M_,Ii_,P_); M_[Ii_]:=normal(M_[Ii_]/M_[Ii_,J_]); ` +
+        `for(K_:=Ii_+1;K_<R_;K_++){ M_[K_]:=normal(M_[K_]-M_[K_,J_]*M_[Ii_]); } Ii_:=Ii_+1; } } return M_; })(${a0})))`
       );
     case "det":
       if (A.length !== 1) break;
@@ -1664,8 +1664,8 @@ function elementwise(fn: string, args: Ast[], A: string[]): string {
   const [a, b] = A;
   const many = (t?: Ast) => t?.k === "list" || t?.k === "mat";
   if (many(x) && many(y)) return `zip(${fn},${a},${b})`;
-  if (many(x)) return `map(${a},t_->(${fn})(t_,${b}))`;
-  if (many(y)) return `map(${b},t_->(${fn})(${a},t_))`;
+  if (many(x)) return `map(${a},T_->(${fn})(T_,${b}))`;
+  if (many(y)) return `map(${b},T_->(${fn})(${a},T_))`;
   return `(${fn})(${a},${b})`;
 }
 

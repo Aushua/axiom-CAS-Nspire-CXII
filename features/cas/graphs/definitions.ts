@@ -49,7 +49,8 @@ export function pageDefinitions(page: GraphsPage, settings: Settings): string[] 
     try {
       const [xn, yn] = parNames(page.id, c.n, c.polar);
       const [x, y] = c.polar ? polarXY(c.x) : [c.x, c.y];
-      out.push(`${xn}(t):=${t(x)}`, `${yn}(t):=${t(y)}`);
+      const v = c.polar ? "theta" : "t";
+      out.push(`${xn}(${v}):=${t(x)}`, `${yn}(${v}):=${t(y)}`);
     } catch {
       // As above.
     }
@@ -85,10 +86,9 @@ export function pageDefinitions(page: GraphsPage, settings: Settings): string[] 
   return out;
 }
 
-/** A polar curve's r(θ) as the parametric pair it's drawn with: x = r·cos θ, y = r·sin θ, in t. */
+/** A polar curve's r(θ) as the pair it's drawn with: x = r·cos θ, y = r·sin θ, functions of θ (theta to Giac), so a t in r is the student's own. */
 export function polarXY(r: string): [string, string] {
-  const inT = print(mapAst(parse(r), (a) => (a.k === "sym" && a.name === "θ" ? sym("t") : a)));
-  return [`(${inT})*cos(t)`, `(${inT})*sin(t)`];
+  return [`(${r})*cos(θ)`, `(${r})*sin(θ)`];
 }
 
 /** d1: y1′ = x·y1 becomes the slope function g…d1_(x,y) = x·y. */
