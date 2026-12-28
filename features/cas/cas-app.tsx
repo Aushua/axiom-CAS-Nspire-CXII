@@ -178,6 +178,7 @@ import { bugReportUrl, Footer } from "./screen/footer";
 import { APP_VERSION, bundledReleases } from "./screen/changelog";
 import { connected as connectedHandheld, disconnect as disconnectHandheld, linkState, pickHandheld, subscribe as subscribeLink } from "./link/manager";
 import { baseName as handheldName } from "./link/handheld";
+import { changedThere, replaceQuestion } from "./link/seen";
 import { docDefaults, isPhone, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
 import { KeypadChoice } from "./screen/keypad-choice";
 import { PythonPrompt, pythonOn } from "./python/enable";
@@ -2617,8 +2618,28 @@ export function CasApp() {
     }
     const id = toast.loading(`Saving ${name} on the handheld…`);
     try {
+      if (await changedThere(h, rec)) {
+        // Marked before it's asked, so Sync knows whatever closes the question.
+        await files.patch(path, { calcPending: true });
+        toast(`${name} has changed on the handheld too.`, { id });
+        const replace = await new Promise<boolean>((resolve) =>
+          setConfirm({
+            title: "Save to Handheld",
+            lines: [`${name} has changed on the handheld since this copy was made. Replace it and lose those changes?`, "", "Your own changes are saved in My Documents either way."],
+            ok: () => resolve(false),
+            buttons: [
+              { label: "Don't Replace", run: () => resolve(false) },
+              { label: "Replace", run: () => resolve(true) },
+            ],
+          }),
+        );
+        if (!replace) {
+          toast(`Saved in My Documents. ${name} on the handheld wasn't changed.`, { id });
+          return;
+        }
+      }
       await h.write(rec.calc, r.bytes, (done, total) => toast.loading(`Saving ${name} on the handheld… ${Math.round((done / total) * 100)}%`, { id }));
-      if (await files.savedToDisk(path, r.bytes, rec.modified)) await files.patch(path, { calcPending: false });
+      await files.savedToHandheld(h, rec, r.bytes);
       toast.success(`Saved ${name} on the handheld`, { id });
       const warn = droppedMessage(r);
       if (warn) toast(warn);
@@ -4031,7 +4052,7 @@ export function CasApp() {
               return;
             }
             // A copy is its own file: Save doesn't write it over the computer's file the original came from.
-            const { handle: _handle, disk: _disk, calc: _calc, calcPending: _pending, ...copy } = rec;
+            const { handle: _handle, disk: _disk, calc: _calc, calcPending: _pending, calcSeen: _seen, ...copy } = rec;
             await files.put({ ...copy, path: files.join(folder, name), modified: Date.now() });
             await refreshFiles();
             toast.success(`Pasted ${name}`);
@@ -4065,19 +4086,20 @@ export function CasApp() {
             const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? tnsOf(rec.doc, lost) : null;
             if (!bytes) return;
             const name = /\.\w+$/.test(r.name) ? r.name : `${r.name}.${h.info.ext.file || "tns"}`;
-            const there = (await h.list("/")).some((e) => !e.dir && e.name.toLowerCase() === name.toLowerCase());
+            const ask = await replaceQuestion(h, `/${name}`, await files.all());
             const go = async () => {
               const id = toast.loading(`Sending ${name}…`);
               try {
                 await h.write(`/${name}`, bytes, (done, total) => toast.loading(`Sending ${name}… ${Math.round((done / total) * 100)}%`, { id }));
-                toast.success(`Sent ${name} to the handheld`, { id });
                 const warn = droppedMessage(lost);
+                if (!warn) await files.sentToHandheld(h, r.path, `/${name}`, bytes);
+                toast.success(`Sent ${name} to the handheld`, { id });
                 if (warn) toast(warn);
               } catch (err) {
                 toast.error((err as Error).message, { id });
               }
             };
-            if (there) setConfirm({ title: "Send to Handheld", lines: [`${name} is already on the handheld. Replace it?`], ok: () => undefined, buttons: [{ label: "Replace", run: () => void go() }, { label: "Cancel", run: () => undefined }] });
+            if (ask) setConfirm({ title: "Send to Handheld", lines: [ask], ok: () => undefined, buttons: [{ label: "Replace", run: () => void go() }, { label: "Cancel", run: () => undefined }] });
             else await go();
           })().catch((err: unknown) => toast.error((err as Error).message));
         } else if (action.id === "browseSortName") setBrowse((b) => ({ ...b, sort: "name" }));
@@ -6937,15 +6959,20 @@ export function CasApp() {
   }, [commandsOpen, menu, wizard, finance, catalog, confirm, error, warning, sliderPrompt, palette, palettePrefs, buildCommands]);
 
   /** A document from the handheld: into My Documents/Handheld, linked so Save writes it back. */
-  const openFromHandheld = async (devPath: string, bytes: Uint8Array) => {
-    const path = files.join(files.join(files.ROOT, "Handheld"), devPath.replace(/^\/+/, ""));
+  const openFromHandheld = async (devPath: string, bytes: Uint8Array, date?: number) => {
+    let path = files.join(files.join(files.ROOT, "Handheld"), devPath.replace(/^\/+/, ""));
+    // A document of the student's own with that name stays; the handheld's goes beside it, or where its copy already is.
+    if ((await files.getFile(path))?.calc !== devPath) {
+      const copy = (await files.all()).find((r) => r.calc === devPath);
+      path = copy?.path ?? files.join(files.parentOf(path), await files.freeName(files.parentOf(path), files.nameOf(path)));
+    }
     if (!current.current.isScratch && current.current.openPath === path) {
       toast("That document is already open.");
       return;
     }
     const there = await files.getFile(path);
     if (there && (there.calcPending || there.edited)) toast(`Opened your copy: it has changes that aren't on the handheld${there.disk === "no" ? "" : " yet. Save to send them"}.`);
-    else await files.replaceBytes(path, bytes, devPath);
+    else await files.replaceBytes(path, bytes, devPath, date);
     await refreshFiles();
     await openFile(path);
   };
@@ -6957,7 +6984,7 @@ export function CasApp() {
   const currentOutgoing = (): Outgoing | null => {
     if (view !== "doc") return null;
     const r = exportTns(doc, settings, engineDefs());
-    return { name: isScratch ? "Scratchpad" : doc.title, bytes: r.bytes, warn: droppedMessage(r) };
+    return { name: isScratch ? "Scratchpad" : doc.title, bytes: r.bytes, warn: droppedMessage(r), ...(!isScratch && openPath && !dirty ? { path: openPath } : {}) };
   };
   const dialogNow = (): AgentDialog | null => {
     if (confirm) return { kind: "message", title: confirm.title, lines: confirm.lines, ...(confirm.buttons ? { buttons: confirm.buttons.map((b) => b.label) } : {}) };

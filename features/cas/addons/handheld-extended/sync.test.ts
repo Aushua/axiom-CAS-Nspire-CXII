@@ -11,8 +11,8 @@ import type { Saved } from "../../state/persist";
 import { decodeTns } from "../../tns/decode";
 import { exportTns } from "../../tns/export";
 import type { HandheldLink } from "../api";
-import { localCopy, planSync } from "./logic";
-import { fetchCopy, sendCopy } from "./sync";
+import { changedThere, replaceQuestion } from "../../link/seen";
+import { compare, compareBackup, fetchCopy, sendCopy } from "./sync";
 
 const idb = vi.hoisted(() => new Map<string, unknown>());
 vi.mock("idb-keyval", () => ({
@@ -60,10 +60,26 @@ async function opened(text: string, after = 0) {
   await files.cacheImport(PATH, saying(text));
 }
 /** Sync's one row, both sides read as they are. */
-async function row() {
-  const here = (await files.all()).filter((r) => r.calc).map(localCopy);
-  const there = (await link.list("/")).filter((e) => !e.dir).map((e) => ({ path: `/${e.name}`, size: e.size, date: e.date }));
-  return planSync(here, there)[0]!;
+const row = async () => (await compare(link))[0]!;
+/** A document saved on the handheld itself: other words, as many bytes, dated whenever its clock says. */
+function savedThere(date = DATED / 1000 + 600) {
+  const was = calc.files.get(CALC)!;
+  const now = Uint8Array.from(was);
+  now[now.length - 1]! ^= 1;
+  calc.files.set(CALC, now);
+  calc.dates.set(CALC, date);
+  return now;
+}
+/** The paths read from the handheld from now on. */
+function reads() {
+  const paths: string[] = [];
+  const read = link.read.bind(link);
+  link.read = (p, ...a) => (paths.push(p), read(p, ...a));
+  return paths;
+}
+/** The document changed and saved here. */
+async function edited(text = "changes") {
+  await files.saveDoc(PATH, saying(text));
 }
 const closed = () => [];
 
@@ -152,5 +168,113 @@ describe("sending the copy here", () => {
   it("isn't offered for a copy that hasn't changed since it was opened", async () => {
     await opened("monday", DAY);
     expect((await row()).action).toBe("same");
+  });
+
+  it("reads as the same afterwards, though the handheld dates the file later, without reading it back", async () => {
+    await opened("monday");
+    await edited();
+    calc.now = DATED / 1000 + 9;
+    await sendCopy(link, await row());
+
+    const read = reads();
+    expect((await row()).action).toBe("same");
+    expect(read).toEqual([]);
+  });
+
+  it("is refused when the handheld's file changed to one of the same size with an older date", async () => {
+    await opened("monday");
+    await edited();
+    expect((await row()).action).toBe("send");
+    const theirs = savedThere(DATED / 1000 - 86_400);
+
+    expect((await row()).action).toBe("both");
+    expect(calc.files.get(CALC)).toEqual(theirs);
+  });
+
+  it("stops when the handheld's file is changed after the two were compared, whatever its listing says", async () => {
+    await opened("monday");
+    await row();
+    await edited();
+    const compared = await row();
+    const theirs = savedThere(DATED / 1000);
+
+    await expect(sendCopy(link, compared)).rejects.toThrow(/changed on both sides/);
+    expect(calc.files.get(CALC)).toEqual(theirs);
+    expect((await row()).action).toBe("both");
+  });
+
+  it("stops when a file of that name turned up on the handheld after the two were compared", async () => {
+    await opened("monday");
+    const was = calc.files.get(CALC)!;
+    calc.files.delete(CALC);
+    const compared = await row();
+    expect(compared.action).toBe("send");
+    calc.files.set(CALC, was);
+    const theirs = savedThere();
+
+    await expect(sendCopy(link, compared)).rejects.toThrow(/changed on both sides/);
+    expect(calc.files.get(CALC)).toEqual(theirs);
+  });
+});
+
+describe("comparing", () => {
+  it("reads a file whose date is new once, and believes its listing from then on", async () => {
+    await opened("monday");
+    calc.dates.set(CALC, DATED / 1000 + 5);
+    const read = reads();
+
+    expect([(await row()).action, (await row()).action]).toEqual(["same", "same"]);
+    expect(read).toEqual([CALC]);
+  });
+
+  it("finds the handheld's copy changed when it's the same size", async () => {
+    await opened("monday");
+    savedThere();
+    expect((await row()).action).toBe("fetch");
+  });
+});
+
+describe("before anything goes over a file on the handheld", () => {
+  it("says whether it has changed since the copy here was made", async () => {
+    await opened("monday");
+    const rec = (await files.getFile(PATH))!;
+    expect(await changedThere(link, rec)).toBe(false);
+    savedThere();
+    expect(await changedThere(link, rec)).toBe(true);
+    calc.files.delete(CALC);
+    expect(await changedThere(link, rec)).toBe(false);
+  });
+
+  it("asks nothing when the name is free, and says when changes would be lost", async () => {
+    await opened("monday");
+    const copies = await files.all();
+    expect(await replaceQuestion(link, "/Other.tns", copies)).toBeNull();
+    expect(await replaceQuestion(link, "/homework.tns", copies)).toMatch(/already on the handheld/);
+    savedThere();
+    expect(await replaceQuestion(link, CALC, copies)).toMatch(/has changed on the handheld/);
+  });
+
+  it("sending the document as it's saved here makes the two match", async () => {
+    await opened("monday");
+    await edited();
+    const bytes = tns(saying("changes"));
+    await link.write(CALC, bytes);
+    await files.sentToHandheld(link, PATH, CALC, bytes);
+    expect((await row()).action).toBe("same");
+  });
+
+  it("a backup leaves the files that are the same, and names the ones that aren't", async () => {
+    await opened("monday");
+    const was = calc.files.get(CALC)!;
+    const other = Uint8Array.of(1, 2, 3);
+    calc.files.set("/Same.tns", other);
+    savedThere();
+    const backup = [
+      { path: CALC, bytes: was },
+      { path: "/Same.tns", bytes: other },
+      { path: "/Gone.tns", bytes: other },
+    ];
+    const plan = await compareBackup(link, backup);
+    expect([plan.missing.map((f) => f.path), plan.different.map((f) => f.path)]).toEqual([["/Gone.tns"], [CALC]]);
   });
 });

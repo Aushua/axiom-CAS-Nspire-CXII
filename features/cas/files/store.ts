@@ -9,6 +9,7 @@ import { createStore, del, delMany, entries, get, set, setMany } from "idb-keyva
 import { strToU8, zipSync } from "fflate";
 import type { Saved } from "../state/persist";
 import { PTT } from "../state/ptt";
+import { fileAt, seenAs, type Seen, type SeenLink } from "../link/seen";
 import { backupItems, zipMembers } from "./backup-plan";
 
 export const ROOT = "My Documents";
@@ -37,6 +38,8 @@ export type FileRecord = {
   calc?: string;
   /** Saved here while the handheld wasn't connected: the handheld's copy is older. */
   calcPending?: boolean;
+  /** The handheld's file when it last matched this copy (link/seen.ts). */
+  calcSeen?: Seen;
 };
 
 // Press-to-Test keeps its own files, so the student's own are put away for the test (state/ptt.ts).
@@ -139,7 +142,7 @@ export async function saveDoc(path: string, doc: Saved): Promise<void> {
     doc,
     ...(old?.bytes ? { bytes: old.bytes, edited: true } : {}),
     ...(old?.handle ? { handle: old.handle } : {}),
-    ...(old?.calc ? { calc: old.calc, ...(old.calcPending ? { calcPending: true } : {}) } : {}),
+    ...(old?.calc ? { calc: old.calc, ...(old.calcPending ? { calcPending: true } : {}), ...(old.calcSeen ? { calcSeen: old.calcSeen } : {}) } : {}),
     ...(old?.disk ? { disk: old.disk } : {}),
     size: old?.bytes?.length ?? sizeOf(doc),
     modified: Date.now(),
@@ -147,7 +150,7 @@ export async function saveDoc(path: string, doc: Saved): Promise<void> {
 }
 
 /** Change some of a record's fields (the computer's file it came from), leaving its contents and date as they are. */
-export async function patch(path: string, fields: Partial<Pick<FileRecord, "handle" | "disk" | "calc" | "calcPending">>): Promise<void> {
+export async function patch(path: string, fields: Partial<Pick<FileRecord, "handle" | "disk" | "calc" | "calcPending" | "calcSeen">>): Promise<void> {
   const old = await getFile(path);
   if (old) await set(path, { ...old, ...fields }, store);
 }
@@ -165,15 +168,28 @@ export async function savedToDisk(path: string, bytes: Uint8Array, modified: num
   return same;
 }
 
+/** The same after they went to the record's file on the handheld, which dates it as it lands: what it lists now is what Sync compares with next time. */
+export async function savedToHandheld(link: SeenLink, rec: FileRecord, bytes: Uint8Array): Promise<void> {
+  const date = (await fileAt(link, rec.calc!).catch(() => undefined))?.date ?? 0;
+  const same = await savedToDisk(rec.path, bytes, rec.modified);
+  await patch(rec.path, { calcSeen: seenAs(bytes, date), ...(same ? { calcPending: false } : {}) });
+}
+
+/** A document sent just as it's saved here: when that was to the very file it came from, the two match again. */
+export async function sentToHandheld(link: SeenLink, path: string, target: string, bytes: Uint8Array): Promise<void> {
+  const rec = await getFile(path);
+  if (rec?.calc?.toLowerCase() === target.toLowerCase()) await savedToHandheld(link, rec, bytes);
+}
+
 /**
- * The handheld's file `calc` put at `path`, in place of an older copy of it. What was made from the older bytes
+ * The handheld's file `calc` (listed with this date) put at `path`, in place of an older copy of it. What was made from the older bytes
  * (the document, its edits) goes with them, so it opens as the new file; bytes that are the same leave it be.
  */
-export async function replaceBytes(path: string, bytes: Uint8Array, calc: string): Promise<void> {
+export async function replaceBytes(path: string, bytes: Uint8Array, calc: string, date = 0): Promise<void> {
   const old = await getFile(path);
   const same = old?.bytes?.length === bytes.length && old.bytes.every((b, i) => b === bytes[i]);
   const { doc, edited: _edited, calcPending: _pending, ...kept } = old ?? {};
-  await put({ ...kept, ...(same && doc ? { doc } : {}), path, type: "file", bytes, size: bytes.length, modified: Date.now(), calc });
+  await put({ ...kept, ...(same && doc ? { doc } : {}), path, type: "file", bytes, size: bytes.length, modified: Date.now(), calc, calcSeen: seenAs(bytes, date) });
 }
 
 /** Cache the imported form of an uploaded document without marking it edited. */
@@ -198,7 +214,11 @@ export async function rename(from: string, to: string): Promise<void> {
 
 /** A name in the folder not yet taken: "Untitled", "Untitled 2" … (keeping the extension). */
 export async function freeName(folder: string, want: string): Promise<string> {
-  const taken = new Set((await list(folder)).map((r) => nameOf(r.path).toLowerCase()));
+  return freeIn(new Set((await list(folder)).map((r) => nameOf(r.path).toLowerCase())), want);
+}
+
+/** The same among any names, given in lower case. */
+export function freeIn(taken: Set<string>, want: string): string {
   const dot = want.lastIndexOf(".");
   const [stem, ext] = dot > 0 ? [want.slice(0, dot), want.slice(dot)] : [want, ""];
   let name = want;

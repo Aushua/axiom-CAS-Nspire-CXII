@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { test, describe } from "@e2e-dev/web";
+import { expect, type App, type Browser, type Screen } from "e2e";
+
+// ?simcalc puts a simulated CX II on the cable (link/sim.ts), its files on the page as __fakeCalc.
+type Sim = { __fakeCalc: { files: Map<string, Uint8Array>; dates: Map<string, number> } };
+const DOC = "/Homework 4.tns";
+
+/** The document's bytes on the handheld. */
+const onHandheld = (doc: string) => [...(globalThis as unknown as Sim).__fakeCalc.files.get(doc)!].join();
+/** The handheld's own save: other bytes, as many of them, and an earlier date, its clock having been set back. */
+const saveOnHandheld = (doc: string) => {
+  const calc = (globalThis as unknown as Sim).__fakeCalc;
+  const theirs = Uint8Array.from(calc.files.get(doc)!);
+  theirs[theirs.length - 1]! ^= 1;
+  calc.files.set(doc, theirs);
+  calc.dates.set(doc, 1_600_000_000);
+  return [...theirs].join();
+};
+
+/** The handheld's Homework 4, opened, added to and saved back to it once. */
+async function savedBack(app: App, screen: Screen) {
+  await app.open("/?simcalc");
+  await screen.getByRole("button", "More").tap();
+  await screen.getByRole("menuitem", /^Handheld/).tap();
+  const dialog = screen.getByRole("dialog", "Handheld");
+  await dialog.getByRole("button", "Connect handheld").tap();
+  await dialog.getByRole("option", /^Homework 4/).tap();
+  await dialog.getByRole("button", "Open", { exact: true }).tap();
+  await dialog.waitFor({ state: "hidden" });
+  const calculator = screen.getByRole("application", "CAS calculator");
+  await add(screen, "2+3", "5");
+  await calculator.press("Control+s");
+  await screen.getByRole("alertdialog", "Save to Handheld").getByRole("button", "Yes").tap();
+  await screen.getByText(/^Saved Homework 4.tns on the handheld/).first().waitFor();
+  return calculator;
+}
+
+async function add(screen: Screen, sum: string, answer: string) {
+  const calculator = screen.getByRole("application", "CAS calculator");
+  for (const k of [...sum, "Enter"]) await calculator.press(k);
+  await screen.getByRole("status").filter({ hasText: `${sum}. Result: ${answer}` }).waitFor({ timeout: 60_000 });
+}
+
+/** Saved again here after the handheld changed its copy, up to the question. */
+async function saveOverTheirs(app: App, screen: Screen, browser: Browser) {
+  const calculator = await savedBack(app, screen);
+  const theirs = await browser.evaluate(saveOnHandheld, DOC);
+  await add(screen, "4+5", "9");
+  await calculator.press("Control+s");
+  const question = screen.getByRole("alertdialog", "Save to Handheld");
+  await question.getByText(/has changed on the handheld since/).waitFor();
+  return { theirs, question };
+}
+
+describe("saving to the handheld", () => {
+  test("a copy changed on the handheld is kept when the student doesn't replace it", async ({ app, screen, browser }) => {
+    const { theirs, question } = await saveOverTheirs(app, screen, browser);
+
+    await question.getByRole("button", "Don't Replace").tap();
+
+    await expect(screen.getByText(/Homework 4.tns on the handheld wasn't changed/).first()).toBeVisible();
+    expect(await browser.evaluate(onHandheld, DOC)).toBe(theirs);
+  });
+
+  test("a copy changed on the handheld is replaced once the student says so", async ({ app, screen, browser }) => {
+    const { theirs, question } = await saveOverTheirs(app, screen, browser);
+
+    await question.getByRole("button", "Replace", { exact: true }).tap();
+
+    await expect.poll(async () => (await browser.evaluate(onHandheld, DOC)) === theirs, { timeout: 20_000 }).toBe(false);
+  });
+});

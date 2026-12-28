@@ -15,32 +15,25 @@ import { Checkbox } from "@/components/motion/checkbox";
 import { cn } from "@/lib/utils";
 import { cue } from "../../sound";
 import { toast } from "../../toast";
-import * as files from "../../files/store";
 import type { HandheldApi, HandheldLink } from "../api";
-import { localCopy, planSync, size, type SyncRow } from "./logic";
-import { fetchCopy, sendCopy } from "./sync";
+import { parentPath, size, type SyncRow } from "./logic";
+import { compare, fetchCopy, sendCopy } from "./sync";
 import { MovingBar, useMoving } from "./files-view";
 
 const HOW: Record<SyncRow["action"], { label: string; tone: string; icon: typeof Check }> = {
   send: { label: "Newer here: send it", tone: "text-cyan-300", icon: ArrowUpFromLine },
   fetch: { label: "Newer on the handheld: bring it back", tone: "text-emerald-300", icon: ArrowDownToLine },
   same: { label: "The same on both", tone: "text-muted-foreground", icon: Check },
-  both: { label: "Changed on both: choose one by hand", tone: "text-amber-300", icon: GitCompareArrows },
+  both: { label: "Changed on both", tone: "text-amber-300", icon: GitCompareArrows },
 };
 
-/** Every document on the handheld, by path, however deep. */
-async function everything(link: HandheldLink, dir = "/", out: { path: string; size: number; date: number }[] = [], depth = 0) {
-  if (depth > 6) return out;
-  for (const e of await link.list(dir)) {
-    const p = `${dir === "/" ? "" : dir}/${e.name}`;
-    if (e.dir) await everything(link, p, out, depth + 1);
-    else if (/\.tns$/i.test(e.name)) out.push({ path: p, size: e.size, date: e.date });
-  }
-  return out;
-}
+/** What a row says: how the two sides differ, or which one hasn't got it. */
+const says = (r: SyncRow) => (r.action === "send" && !r.remote ? "Not on the handheld: send it" : r.action === "fetch" && !r.local ? "Only on the handheld: bring it here" : HOW[r.action].label);
 
 export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: HandheldApi; setBusy: (b: boolean) => void }) {
   const [rows, setRows] = useState<SyncRow[] | null>(null);
+  /** The documents read to compare them, and how many there are to read. */
+  const [reading, setReading] = useState<[number, number] | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const { moving, run, stop, start, stopped } = useMoving();
@@ -49,11 +42,10 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
 
   const scan = useCallback(async () => {
     setRows(null);
+    setReading(null);
     setError(null);
     try {
-      const [local, remote] = await Promise.all([files.all(), everything(link)]);
-      const here = local.filter((r) => r.type === "file" && r.calc && /\.tns$/i.test(r.calc)).map(localCopy);
-      const plan = planSync(here, remote);
+      const plan = await compare(link, (done, total) => setReading([done, total]));
       setRows(plan);
       setChosen(plan.filter((r) => (r.action === "send" && !r.local?.refused) || r.action === "fetch").map((r) => r.path));
       if (plan.length && plan.every((r) => r.action === "same")) cue("success", { emphasis: "subtle" });
@@ -108,7 +100,7 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
     return (
       <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
         <RefreshCw size={14} className="animate-spin" aria-hidden />
-        Comparing both sides…
+        {reading ? `Reading document ${reading[0] + 1} of ${reading[1]} to compare it…` : "Comparing both sides…"}
       </div>
     );
   }
@@ -154,8 +146,11 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
                   <span className="shrink-0 text-[12px] tabular-nums text-muted-foreground">{size(r.local?.size ?? r.remote?.size ?? 0)}</span>
                 </div>
                 <div className={cn("flex items-center gap-1 text-[12px]", how.tone)}>
-                  <how.icon size={11} aria-hidden />
-                  {how.label}
+                  <how.icon size={11} className="shrink-0" aria-hidden />
+                  <span className="min-w-0 truncate">
+                    {says(r)}
+                    {parentPath(r.path) !== "/" && <span className="text-muted-foreground"> · in {parentPath(r.path).slice(1)}</span>}
+                  </span>
                 </div>
               </div>
             </li>
@@ -174,6 +169,11 @@ export function SyncTab({ link, api, setBusy }: { link: HandheldLink; api: Handh
         >
           Make them agree
         </Button>
+        {rows.some((r) => r.action === "both") && (
+          <p className="text-[12px] leading-relaxed text-muted-foreground">
+            Changed on both sides? Open your copy and save it to replace the handheld&apos;s, or copy the handheld&apos;s to My Documents from Files to keep both.
+          </p>
+        )}
         <p className="text-[12px] leading-relaxed text-muted-foreground">
           Only documents that came from the handheld are touched. One open on the calculator can&apos;t be replaced while it&apos;s open there: close it first.
         </p>

@@ -64,7 +64,7 @@ export function Preview({
   path: string | null;
   link: HandheldLink;
   onClose: () => void;
-  onOpen: (path: string, bytes: Uint8Array) => void;
+  onOpen: (path: string, bytes: Uint8Array, date?: number) => void;
 }) {
   const [inside, setInside] = useState<Inside | null>(null);
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
@@ -153,7 +153,7 @@ export function Preview({
             <Button size="sm" variant="ghost" onClick={onClose}>
               Close
             </Button>
-            <Button size="sm" disabled={!bytes || Boolean(error)} onClick={() => path && bytes && onOpen(path, bytes)}>
+            <Button size="sm" disabled={!bytes || Boolean(error)} onClick={() => path && bytes && onOpen(path, bytes, entry?.date)}>
               Open it
             </Button>
           </div>
