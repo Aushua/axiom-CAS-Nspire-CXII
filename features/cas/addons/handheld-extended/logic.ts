@@ -8,6 +8,9 @@ import { unzipSync, zipSync } from "fflate";
 import type { FileRecord } from "../../files/store";
 import type { Entry } from "../../link/navnet";
 import { lastSeen, listedAsSeen, type Seen } from "../../link/seen";
+import { parse } from "../../math/ast";
+import { print } from "../../math/print";
+import { rowToLinear, type Row } from "../../math/tree";
 
 export { hashBytes } from "../../link/seen";
 
@@ -201,4 +204,14 @@ export const roomFor = (bytes: number) => bytes + 64 * 1024;
 export function warnRoom(free: number, bytes: number): string | null {
   if (free >= roomFor(bytes)) return null;
   return `There isn't room on the handheld for this: it needs ${size(roomFor(bytes))} and ${size(Math.max(0, free))} is free.`;
+}
+
+/** An entry on one line with only the brackets it needs (x^3), or as its file has it if it can't be read as maths. */
+export function onOneLine(input: Row): string {
+  const text = rowToLinear(input);
+  try {
+    return print(parse(text), { implicit: true });
+  } catch {
+    return text;
+  }
 }

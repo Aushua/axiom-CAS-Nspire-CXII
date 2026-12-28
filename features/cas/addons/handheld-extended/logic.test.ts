@@ -13,6 +13,7 @@ import {
   folderUse,
   hashBytes,
   hwName,
+  onOneLine,
   osNote,
   planSync,
   ticked,
@@ -22,6 +23,8 @@ import {
   warnRoom,
   type LocalCopy,
 } from "./logic";
+import { parse } from "../../math/ast";
+import { astToRow, chars } from "../../math/tree";
 
 describe("sizes and speeds", () => {
   it("reads sizes the way a person does", () => {
@@ -160,5 +163,15 @@ describe("the device in words", () => {
   it("leaves room over what's written", () => {
     expect(warnRoom(200_000, 100_000)).toBeNull();
     expect(warnRoom(100_000, 100_000)).toMatch(/room/);
+  });
+});
+
+describe("an entry in a look inside", () => {
+  it("has only the brackets it needs", () => {
+    for (const text of ["factor(x^3-7*x+6)", "expand((2*x-1)^4)", "x^(n+1)/3", "2^(-1)"]) expect(onOneLine(astToRow(parse(text)))).toBe(text);
+  });
+
+  it("that can't be read as maths is as it was typed", () => {
+    expect(onOneLine(chars("2+("))).toBe("2+(");
   });
 });

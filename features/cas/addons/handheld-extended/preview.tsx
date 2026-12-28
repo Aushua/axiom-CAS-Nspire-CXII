@@ -13,8 +13,7 @@ import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/c
 import { decodeTns } from "../../tns/decode";
 import { importTns } from "../../tns/import";
 import { pageLabel } from "../../state/document";
-import { rowToLinear } from "../../math/tree";
-import { baseName } from "./logic";
+import { baseName, onOneLine } from "./logic";
 import type { Entry } from "../../link/navnet";
 import type { HandheldLink } from "../api";
 
@@ -42,7 +41,7 @@ export function readInside(bytes: Uint8Array, name: string): Inside {
   const first = calc
     .flatMap((p) => (p.kind === "calculator" ? p.history : []))
     .slice(0, 4)
-    .map((h) => rowToLinear(h.input));
+    .map((h) => onOneLine(h.input));
   return {
     title: doc.title,
     problems: new Set(doc.pages.map((p) => p.problem ?? 1)).size,
