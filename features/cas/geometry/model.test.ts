@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withWindow } from "./geometry-app";
-import { addSpec, analyticFrame, click, describe as read, geoAngleOf, graphAngleOf, inFrame, redefinePoint, remove, resolve, transformWith, type GeoObj, type GeoSpec } from "./model";
+import { addSpec, analyticFrame, click, describe as read, geoAngleOf, graphAngleOf, inFrame, placeOn, redefinePoint, remove, resolve, settled, transformWith, type GeoObj, type GeoSpec, type Shape } from "./model";
 
 const build = (specs: GeoSpec[]) =>
   specs.reduce<GeoObj[]>((objs, s) => {
@@ -257,6 +257,105 @@ describe("loci", () => {
     expect(moved).toHaveLength(97);
     expect(moved[0]).toMatchObject({ x: expect.closeTo(1), y: expect.closeTo(3) });
     expect(moved[96]).toMatchObject({ x: expect.closeTo(3), y: expect.closeTo(3) });
+  });
+
+  /** k loci on one another, each driver (Bi, along its own segment) moving every path before its own; every read of the first midpoint is counted. */
+  const nested = (k: number, count: { n: number }, t = 0.4): GeoObj[] => {
+    const objs: GeoObj[] = [{ id: "A", kind: "point", x: -5, y: 0 }, { id: "c", kind: "circle", centre: "A", r: 3 }];
+    for (let i = 1; i < k; i++) {
+      objs.push({ id: `E${i}`, kind: "point", x: 2 * i, y: -7 }, { id: `F${i}`, kind: "point", x: 2 * i + 3, y: 7 - 2 * i }, { id: `s${i}`, kind: "segment", a: `E${i}`, b: `F${i}` });
+      objs.push({ id: `B${i}`, kind: "pointon", on: `s${i}`, t: 0.3 });
+      if (i > 1) objs.push({ id: `Z${i}`, kind: "midpoint", of: [i > 2 ? `Z${i - 1}` : "B1", `B${i}`] });
+    }
+    const end = k > 2 ? `Z${k - 1}` : "B1";
+    const mid = { id: "M", kind: "midpoint", of: ["D", end] } as GeoObj;
+    Object.defineProperty(mid, "of", {
+      enumerable: true,
+      get: () => {
+        if (++count.n > 50_000) throw new Error("the loci are worked out inside one another");
+        return ["D", end];
+      },
+    });
+    objs.push({ id: "D", kind: "pointon", on: "c", t: 0.5 }, mid, { id: "lo0", kind: "locus", of: "M", driver: "D" });
+    for (let i = 1; i < k; i++) objs.push({ id: `P${i}`, kind: "pointon", on: `lo${i - 1}`, t, driven: true }, { id: `lo${i}`, kind: "locus", of: `P${i}`, driver: `B${i}` });
+    return objs;
+  };
+
+  it("on loci on loci, six deep, still takes one look at the figure for each point drawn", () => {
+    const count = { n: 0 };
+    const shapes = resolve(nested(6, count));
+    // 97 places of each driver, one for each point on a path, and a few looks at how it's built: 97⁶ if each path were drawn inside the next.
+    expect(count.n).toBeLessThan(6 * 97 + 5 + 50);
+    for (let i = 0; i < 6; i++) {
+      const s = shapes.get(`lo${i}`);
+      expect(s?.t === "curve" && s.pieces[0]).toHaveLength(97);
+    }
+    // P5 keeps D's place, so B5 carries it half as far as it goes itself, and half again for M.
+    const s = shapes.get("lo5");
+    const [from, to] = s?.t === "curve" ? [s.pieces[0]![0]!, s.pieces[0]![96]!] : [];
+    expect(to!.x - from!.x).toBeCloseTo(3 / 4);
+    expect(to!.y - from!.y).toBeCloseTo((7 - 10 + 7) / 4);
+  });
+
+  /** D runs along a segment and M is its shadow from K on the line through B: M's steps aren't even, and B tilts them. */
+  const shadow = (b: number, p: { t: number; driven?: true }): GeoObj[] => [
+    ...([["K", 0, 6], ["E", -4, 3], ["F", 4, 3], ["U", -10, -1], ["V", -10, -6], ["W", 8, -3]] as const).map(([id, x, y]): GeoObj => ({ id, kind: "point", x, y })),
+    { id: "s", kind: "segment", a: "E", b: "F" },
+    { id: "sb", kind: "segment", a: "U", b: "V" },
+    { id: "B", kind: "pointon", on: "sb", t: b },
+    { id: "l", kind: "line", a: "B", b: "W" },
+    { id: "D", kind: "pointon", on: "s", t: 0.5 },
+    { id: "k", kind: "line", a: "K", b: "D" },
+    { id: "M", kind: "intersection", of: ["k", "l"], n: 0 },
+    { id: "lo", kind: "locus", of: "M", driver: "D" },
+    { id: "P", kind: "pointon", on: "lo", ...p },
+    { id: "lo2", kind: "locus", of: "P", driver: "B" },
+  ];
+  const at = (s: Shape | undefined) => (s?.t === "pt" ? s.p : { x: NaN, y: NaN });
+
+  it("keeps a point on one where its driver is, not how far along it is (checked on a real CX II CAS)", () => {
+    // The handheld's own: D's place 0.2381, M at (0, −3.988) with B carried down its segment.
+    const p = at(resolve(shadow(0.8446, { t: 0.2380924479167, driven: true })).get("P"));
+    expect([p.x, p.y]).toEqual([expect.closeTo(-7.635, 2), expect.closeTo(-4.932, 2)]);
+    // The path it takes with B passes through there: at B's end, to (−8.17, −5.70).
+    const s = resolve(shadow(0.1, { t: 0.2380924479167, driven: true })).get("lo2");
+    expect(s?.t === "curve" && s.pieces[0]![96]).toEqual({ x: expect.closeTo(-8.171, 2), y: expect.closeTo(-5.695, 2) });
+  });
+
+  it("opens an older document's point on one where it was, and keeps it by the driver from then on", () => {
+    const old = shadow(0.1, { t: 0.2 });
+    const p = at(resolve(old).get("P"));
+    expect([p.x, p.y]).toEqual([expect.closeTo(-5.5, 2), expect.closeTo(-1.875, 2)]);
+    const now = settled(old);
+    expect(now.find((o) => o.id === "P")).toMatchObject({ driven: true, t: expect.closeTo(0.238, 3) });
+    expect(at(resolve(now).get("P"))).toEqual(p);
+    expect(settled(now)).toBe(now);
+  });
+
+  it("puts a Point On exactly where the path is nearest, an image's path too", () => {
+    const objs = shadow(0.1, { t: 0.5, driven: true });
+    const want = at(resolve(objs).get("P"));
+    expect(placeOn(objs, "lo", want)).toEqual({ t: expect.closeTo(0.5, 9), driven: true });
+    const turned: GeoObj[] = [...objs, { id: "i", kind: "transform", op: "symmetry", of: "lo", by: ["K"] }];
+    const put = placeOn(turned, "i", { x: -want.x, y: 12 - want.y });
+    expect(put).toEqual({ t: expect.closeTo(0.5, 9), driven: true });
+    const q = at(resolve([...turned, { id: "Q", kind: "pointon", on: "i", ...put! }]).get("Q"));
+    expect([q.x, q.y]).toEqual([expect.closeTo(-want.x), expect.closeTo(12 - want.y)]);
+  });
+
+  it("on a path that comes back over itself, takes the way round it's told", () => {
+    // The foot of D's perpendicular on a diameter: each place is passed twice.
+    const objs: GeoObj[] = [
+      { id: "O", kind: "point", x: 0, y: 0 },
+      { id: "R", kind: "point", x: 3, y: 0 },
+      { id: "c", kind: "circle", centre: "O", through: "R" },
+      { id: "d", kind: "line", a: "O", b: "R" },
+      { id: "D", kind: "pointon", on: "c", t: 1 },
+      { id: "p", kind: "perpendicular", through: "D", to: "d" },
+      { id: "H", kind: "intersection", of: ["p", "d"], n: 0 },
+      { id: "lo", kind: "locus", of: "H", driver: "D" },
+    ];
+    for (const t of [1, 5]) expect(placeOn(objs, "lo", { x: 3 * Math.cos(t), y: 0 }, {}, (u) => Math.abs(u - t))).toEqual({ t: expect.closeTo(t, 6), driven: true });
   });
 
   it("goes through its point where a slider or the page's radians decide where that is", () => {

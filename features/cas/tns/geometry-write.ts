@@ -36,7 +36,7 @@
  * What the handheld has no object for (a point on a locus's image that isn't a locus there) is written as
  * it stands, without the link, and counted by `geometryUnwritten`.
  */
-import { conicOfFive, coordsFrom, dependents, driverRange, inOwnUnits, mapping, pointAt, refsOf, resolve, SAMPLES, type GeoAttrs, type GeoObj, type Pt, type Shape } from "../geometry/model";
+import { conicOfFive, coordsFrom, dependents, inOwnUnits, mapping, pointAt, refsOf, resolve, settled, type GeoAttrs, type GeoObj, type Pt, type Shape } from "../geometry/model";
 import { freeNames, type AngleUnit } from "../geometry/numeric";
 import type { GraphWindow } from "../graphs/model";
 import type { GeometryPage } from "../state/document";
@@ -137,7 +137,7 @@ const envOf = (p: GeometryPage, degree = 1) => ({ vars: sliderVars(p), angle: an
 export const angleOf = (degree: number): AngleUnit => (degree > 1 ? "grad" : degree < 1 ? "rad" : "deg");
 /** The page and its shapes as the file has them: what's in an opened file's analytic window in the window's own units (graph: a degree in the Graphing Angle, for the angles there; geo: in the Geometry Angle). */
 function asWritten(p: GeometryPage, graph: number, geo: number): { p: GeometryPage; shapes: Map<string, Shape>; window: Map<string, Pt> } {
-  const { objs, window } = inOwnUnits(lociOfImages(p.objects));
+  const { objs, window } = inOwnUnits(lociOfImages(settled(p.objects, { ...envOf(p, geo), graphAngle: angleOf(graph) })));
   return { p: { ...p, objects: objs }, shapes: resolve(objs, { ...envOf(p, geo), window, graphAngle: angleOf(graph) }), window };
 }
 /**
@@ -277,7 +277,7 @@ type Place = Where & { shapes: Map<string, Shape>; noCoords: Set<string>; inWind
  * file's Graphing Angle, which is what the handheld turns by here.
  */
 export function graphConstruction(objs: GgObjects, axes: number, w: GraphWindow, p: GeometryPage, degree: number): void {
-  p = { ...p, objects: lociOfImages(p.objects) };
+  p = { ...p, objects: lociOfImages(settled(p.objects, envOf(p, degree))) };
   const unit = { x: pageSurface.w / (w.xmax - w.xmin), y: pageSurface.h / (w.ymax - w.ymin) };
   construction(objs, p, {
     // As the page draws it, its values' words where it puts them.
@@ -1260,7 +1260,7 @@ function onConic(all: GeoObj[], id: string, at: Pt, shapes: Map<string, Shape>, 
  * its driver is on its own object. Undefined on what the handheld has no such
  * point for (a locus's image that lociOfImages couldn't make a locus).
  */
-function pointOnParam(all: GeoObj[], o: Extract<GeoObj, { kind: "pointon" }>, shapes: Map<string, Shape>, turns?: AngleUnit): number | undefined {
+export function pointOnParam(all: GeoObj[], o: Extract<GeoObj, { kind: "pointon" }>, shapes: Map<string, Shape>, turns?: AngleUnit): number | undefined {
   const on = shapes.get(o.on);
   if (on?.t === "line") return o.t * lineUnit(all, o.on, shapes, turns);
   if (on?.t === "circle") {
@@ -1283,17 +1283,9 @@ function pointOnParam(all: GeoObj[], o: Extract<GeoObj, { kind: "pointon" }>, sh
   if (on?.t === "curve") {
     const curve = all.find((x) => x.id === o.on);
     if (curve?.kind === "locus") {
-      // Axiom's locus is where its point goes for even steps of the driver: which step this one is, and the driver's place there.
+      // Where the driver is for this point (settled made it so).
       const driver = all.find((x) => x.id === curve.driver);
-      const under = driver?.kind === "pointon" ? shapes.get(driver.on) : undefined;
-      const piece = on.pieces[0] ?? [];
-      if (driver?.kind !== "pointon" || !under || piece.length !== SAMPLES + 1) return undefined;
-      const steps = piece.slice(1).map((q, i) => Math.hypot(q.x - piece[i]!.x, q.y - piece[i]!.y));
-      let left = Math.max(0, Math.min(1, o.t)) * steps.reduce((a, b) => a + b, 0);
-      let i = 0;
-      while (i < steps.length - 1 && left > steps[i]!) left -= steps[i++]!;
-      const [lo, hi] = driverRange(under);
-      return pointOnParam(all, { ...driver, t: lo + ((hi - lo) * (i + (steps[i] ? Math.min(1, left / steps[i]!) : 0))) / steps.length }, shapes, turns);
+      return driver?.kind === "pointon" ? pointOnParam(all, { ...driver, t: o.t }, shapes, turns) : undefined;
     }
     if (original(all, o.on, shapes, turns)?.of.kind === "arc") return o.t;
     const at = pointAt(on, o.t);

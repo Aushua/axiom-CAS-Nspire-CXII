@@ -812,6 +812,13 @@ describe("geometryCard", () => {
       samePlaces(page, back.objects, ["P", "D", "M", "Q"]);
     });
 
+    it("on a locus comes back at its driver's place, on a path that goes over itself too", () => {
+      // The foot of D's perpendicular on the line: each place on the path is D's twice.
+      const page = (t: number) =>
+        geo([A, B, { id: "s1", kind: "line", a: "A", b: "B" }, { id: "c1", kind: "circle", centre: "A", r: 2 }, on("D", "c1", 1), { id: "p1", kind: "perpendicular", through: "D", to: "s1" }, { id: "H", kind: "intersection", of: ["p1", "s1"], n: 0, label: "H" }, { id: "lo1", kind: "locus", of: "H", driver: "D" }, { id: "P", kind: "pointon", on: "lo1", t, driven: true, label: "P" }]);
+      for (const place of [1, 2.5, 4, 5.5]) expect(read(page(place)).objects.find((o) => o.id === "P")).toMatchObject({ kind: "pointon", on: "lo1", t: expect.closeTo(place, 6), driven: true });
+    });
+
     it("on a perpendicular, whose step on the handheld is 1 cm, is written that many cm along", () => {
       const page = geo([A, B, C, { id: "s1", kind: "segment", a: "A", b: "B" }, { id: "l1", kind: "perpendicular", through: "C", to: "s1" }, on("P", "l1", 0.5), on("Q", "s1", 0.5)]);
       expect(t(page, "pton_l")[0]).toBeCloseTo(0.5 * Math.hypot(7, 1), 9);

@@ -15,12 +15,12 @@
  * Objects built in ways Axiom has no match for are counted in `lost`, so
  * the student is told; labels, tick numbers and other decoration are not.
  */
-import { coordsFrom, meet, paramAt, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
+import { coordsFrom, meet, placeOn, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { autoScale, windowInput, type GraphWindow, type Mark } from "../graphs/model";
 import { DE_DEFAULTS, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
 import { textWidth } from "./geographer-write";
-import { HELPER_COLOUR } from "./geometry-write";
+import { HELPER_COLOUR, pointOnParam } from "./geometry-write";
 import { read3d, type Read3d, unshaded } from "./graph3d";
 import { readMarks } from "./marks";
 
@@ -339,7 +339,14 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         if (ctor.startsWith("pton") && all && on) {
           const s = shape(on);
           if (s && s.t !== "pt" && s.t !== "value") {
-            add({ id: name, kind: "pointon", on, t: paramAt(s, pos) }, ti, o);
+            // A path that goes over the same places twice has the point where the file has its driver.
+            const driver = ctor === "pton_locp" ? objects.find((x) => x.id === p[0]) : undefined;
+            const t = num(o.fields["pton_locp.t"]);
+            const off = (u: number) => {
+              const d = Math.abs((driver?.kind === "pointon" ? (pointOnParam(objects, { ...driver, t: u }, shapes!) ?? NaN) : NaN) - t);
+              return driver?.kind === "pointon" && shape(driver.on)?.t === "circle" ? Math.min(d, 2 * Math.PI - d) : d;
+            };
+            add({ id: name, kind: "pointon", on, ...(placeOn(objects, on, pos, {}, Number.isFinite(off(0)) ? off : undefined) ?? { t: 0 }) }, ti, o);
             break;
           }
         }

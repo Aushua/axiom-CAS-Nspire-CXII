@@ -54,7 +54,12 @@ export type GeoObj = GeoCommon & (
    */
   | { id: string; kind: "transform"; op: TransformOp; of: string; by: string[]; amount?: number }
   /** A point that stays on a line, circle, polygon or curve: t along it (a fraction, or an angle on a circle). */
-  | { id: string; kind: "pointon"; on: string; t: number }
+  /**
+   * t: where on the object it is (paramAt). driven: on a locus, or an image of one, t is where the locus's driver
+   * is on its own object for this point, and that's what stays put as the figure moves, as on the handheld
+   * (checked on a real CX II CAS); without it (documents from before) t is how far along the path it is (settled).
+   */
+  | { id: string; kind: "pointon"; on: string; t: number; driven?: true }
   /** The tangent to a circle at the point of it nearest `at`. */
   | { id: string; kind: "tangent"; to: string; at: string }
   | { id: string; kind: "vector"; a: string; b: string }
@@ -175,7 +180,7 @@ export const geoAngleOf = (p: { gsettings?: { geoAngle?: string } }, angle: Angl
 
 export function resolve(objs: GeoObj[], env: GeoEnv = {}): Map<string, Shape> {
   const own = inOwnUnits(objs);
-  const out = workOut(own.objs, own.objs, own.window.size ? { ...env, window: own.window } : env, new Map());
+  const out = workOut(own.objs, own.objs, own.window.size ? { ...env, window: own.window } : env, new Map(), newWork(own.objs));
   for (const [id, unit] of own.window) {
     const s = out.get(id);
     if (s) out.set(id, inCm(s, unit));
@@ -229,12 +234,43 @@ export function inOwnUnits(objs: GeoObj[]): { objs: GeoObj[]; window: Map<string
   return { objs: own, window };
 }
 
-/** Where on an object a point of the plane (cm) is, as the t a Point On keeps (paramAt), in the object's own units. */
-function paramOn(objs: GeoObj[], id: string, at: Pt): number | undefined {
+/**
+ * What a Point On keeps of a place of the plane (cm) on an object: its t, in the object's own units. as: on a
+ * locus that comes back over itself, how far off the driver's place is from the one it should have.
+ */
+export function placeOn(objs: GeoObj[], id: string, at: Pt, env: GeoEnv = {}, as?: (t: number) => number): { t: number; driven?: true } | undefined {
   const own = inOwnUnits(objs);
-  const s = workOut(own.objs, own.objs, {}, new Map()).get(id);
+  if (own.window.size) env = { ...env, window: own.window };
+  const work = newWork(own.objs);
+  const out = workOut(own.objs, own.objs, env, new Map(), work);
+  const s = out.get(id);
   const k = own.window.get(id) ?? { x: 1, y: 1 };
-  return s && paramAt(s, { x: at.x * k.x, y: at.y * k.y });
+  const to = { x: at.x * k.x, y: at.y * k.y };
+  if (!s) return undefined;
+  if (s.t !== "curve" || !locusOf(work.byId, id)) return { t: paramAt(s, to) };
+  // The nearest of the places it was joined up through, then the driver moved until the point itself is nearest.
+  const [path, ts] = [s.pieces[0]!, work.steps.get(id)!];
+  const off = (t: number) => {
+    const p = along(own.objs, id, t, env, out, work);
+    return p ? dist(p, to) : Infinity;
+  };
+  const ways = path.slice(1).map((q, i) => {
+    const p = path[i]!;
+    const f = Math.max(0, Math.min(1, ((to.x - p.x) * (q.x - p.x) + (to.y - p.y) * (q.y - p.y)) / (dist(p, q) ** 2 || 1)));
+    return { i, t: ts[i]! + f * (ts[i + 1]! - ts[i]!), d: dist(to, { x: p.x + f * (q.x - p.x), y: p.y + f * (q.y - p.y) }) };
+  });
+  const near = Math.min(...ways.map((w) => w.d));
+  const reach = path.reduce((m, p) => Math.max(m, dist(p, path[0]!)), 0);
+  const close = as ? ways.filter((w) => w.d <= near + 1e-3 * reach) : [];
+  const way = close.length ? close.reduce((a, b) => (as!(b.t) < as!(a.t) ? b : a)) : ways.find((w) => w.d === near)!;
+  let [lo, hi] = [ts[Math.max(0, way.i - 1)]!, ts[Math.min(ts.length - 1, way.i + 2)]!];
+  for (let n = 0; n < 80; n++) {
+    const [a, b] = [lo + (hi - lo) / 3, hi - (hi - lo) / 3];
+    if (off(a) <= off(b)) hi = b;
+    else lo = a;
+  }
+  const t = (lo + hi) / 2;
+  return { t: off(t) <= off(way.t) ? t : way.t, driven: true };
 }
 
 /** The analytic window as it's drawn on a Geometry page, in cm, with its units in a centimetre; null when it's hidden, or the page's own (geometry-app.tsx's frame of 1 cm units). */
@@ -268,7 +304,7 @@ function inCm(s: Shape, k: Pt): Shape {
 }
 
 /** `list`, some or all of the figure's objects in order, worked out into `out`, which holds what they're built on. */
-function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, Shape>): Map<string, Shape> {
+function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, Shape>, work: Work): Map<string, Shape> {
   const pt = (id: string) => {
     const s = out.get(id);
     return s?.t === "pt" ? s.p : undefined;
@@ -373,10 +409,13 @@ function workOut(list: GeoObj[], objs: GeoObj[], env: GeoEnv, out: Map<string, S
         const f = mapping(o, out, env.window?.has(o.id) ? (env.graphAngle ?? env.angle) : env.angle);
         const src = out.get(o.of);
         if (f && src) s = image(src, f.map, f.scale);
+        // A locus's image is joined up through the same places of its driver.
+        const steps = s?.t === "curve" && work.steps.get(o.of);
+        if (steps) work.steps.set(o.id, steps);
         break;
       }
       default:
-        s = resolveMore(o, out, objs, env);
+        s = resolveMore(o, out, objs, env, work);
     }
     if (s) out.set(o.id, s);
   }
@@ -762,7 +801,7 @@ function addSpecRaw(objs: GeoObj[], spec: GeoSpec): { objs: GeoObj[]; id: string
         }
       }
       const own = inOwnUnits(objs).objs;
-      const shapes = workOut(own, own, {}, new Map());
+      const shapes = workOut(own, own, {}, new Map(), newWork(own));
       const [s, u] = refs.map((r) => shapes.get(r));
       const found = s && u ? meet(s, u) : [];
       if (!found.length) return { error: `${ids[0]} and ${ids[1]} don't meet` };
@@ -873,7 +912,7 @@ function addSpecRaw(objs: GeoObj[], spec: GeoSpec): { objs: GeoObj[]; id: string
 /** A construction as an agent reads it: each object, where it is now, and the measurements' values (in the analytic window's units for what's in it). */
 export function describe(objs: GeoObj[], env: GeoEnv = {}): Record<string, unknown>[] {
   const own = inOwnUnits(objs);
-  const shapes = workOut(own.objs, own.objs, { ...env, window: own.window }, new Map());
+  const shapes = workOut(own.objs, own.objs, { ...env, window: own.window }, new Map(), newWork(own.objs));
   const n = (v: number) => Number(v.toFixed(4));
   return objs.map((o) => {
     const s = shapes.get(o.id);
@@ -1085,7 +1124,7 @@ export function click(
     const on = hit ? shapes.get(hit) : undefined;
     if (!hit || !on || on.t === "pt" || on.t === "value") return null;
     const id = nextLabel(objs);
-    return { objs: [...objs, { id, kind: "pointon", on: hit, t: paramOn(objs, hit, at) ?? 0 }], picked: [], built: id };
+    return { objs: [...objs, { id, kind: "pointon", on: hit, ...(placeOn(objs, hit, at) ?? { t: 0 }) }], picked: [], built: id };
   }
   if (tool === "polygon" && hit === picked[0] && picked.length >= 3) return finish(objs, tool, picked);
   if (tool === "point" && hit && shapes.get(hit)?.t === "pt") return null;
@@ -1196,17 +1235,18 @@ export function pointAt(s: Shape, t: number): Pt | undefined {
   }
   const path = s.t === "poly" ? [...s.pts, s.pts[0]!] : s.t === "curve" ? (s.pieces[0] ?? []) : [];
   if (path.length < 2) return path[0];
+  const { i, k } = legAt(path, t);
+  const [a, b] = [path[i]!, path[i + 1]!];
+  return { x: a.x + k * (b.x - a.x), y: a.y + k * (b.y - a.y) };
+}
+/** Which of a path's legs is a fraction t of its length along, and how far along that leg. */
+function legAt(path: Pt[], t: number): { i: number; k: number } {
   let left = pathLength(path) * Math.max(0, Math.min(1, t));
-  for (let i = 0; i + 1 < path.length; i++) {
-    const [a, b] = [path[i]!, path[i + 1]!];
-    const len = dist(a, b);
-    if (left <= len || i + 2 === path.length) {
-      const k = len > EPS ? Math.min(1, left / len) : 0;
-      return { x: a.x + k * (b.x - a.x), y: a.y + k * (b.y - a.y) };
-    }
+  for (let i = 0; ; i++) {
+    const len = dist(path[i]!, path[i + 1]!);
+    if (left <= len || i + 2 >= path.length) return { i, k: len > EPS ? Math.min(1, left / len) : 0 };
     left -= len;
   }
-  return path[path.length - 1];
 }
 
 /** The circle through three points, or undefined when they're in a line. */
@@ -1275,36 +1315,131 @@ function conicThrough(pts: Pt[]): Pt[][] | undefined {
 }
 
 /**
- * What has to be worked out again as a locus's driver moves, to follow its
- * point: the driver and what stands between the two, by place in the list.
- * The rest of the figure stays as it is, so one locus doesn't redraw every
- * other at each of its steps. Another locus is one of these only where the
- * driver moves the path itself: one with the same driver is the same path
- * wherever that driver is.
+ * What's kept while a figure is worked out: what each locus has to work out again as its driver moves (between);
+ * the driver's place at each of the points a locus, or an image of one, is joined up through; and where the driver
+ * is for a point that says how far along the path it is. byId: the objects by name.
  */
-function between(objs: GeoObj[], locus: Extract<GeoObj, { kind: "locus" }>): number[] {
+type Work = { byId: Map<string, GeoObj>; chains: Map<string, GeoObj[]>; steps: Map<string, number[]>; held: Map<string, number> };
+const newWork = (objs: GeoObj[]): Work => ({ byId: new Map(objs.map((o) => [o.id, o])), chains: new Map(), steps: new Map(), held: new Map() });
+
+/** The locus whose path an object is: itself, or what it's an image of (an image of an image …). */
+function locusOf(byId: Work["byId"], id: string): Extract<GeoObj, { kind: "locus" }> | undefined {
+  const o = byId.get(id);
+  return o?.kind === "locus" ? o : o?.kind === "transform" ? locusOf(byId, o.of) : undefined;
+}
+
+/**
+ * What has to be worked out again as a locus's driver moves, to follow its
+ * point: the driver and what stands between the two, in the list's order.
+ * The rest of the figure stays as it is, so one locus doesn't redraw every
+ * other at each of its steps. A point on another locus is one of these only
+ * where the driver moves the path itself (one with the same driver is the
+ * same path wherever that driver is), and is worked out by itself (along):
+ * no path is ever drawn inside another, so loci on loci on loci add up
+ * instead of multiplying.
+ */
+function between(objs: GeoObj[], locus: Extract<GeoObj, { kind: "locus" }>, work: Work): GeoObj[] {
+  const had = work.chains.get(locus.id);
+  if (had) return had;
   const upto = objs.slice(0, objs.indexOf(locus));
   const moves = new Set([locus.driver]);
   for (const o of upto) if (!(o.kind === "locus" && o.driver === locus.driver) && refsOf(o).some((r) => moves.has(r))) moves.add(o.id);
   const needed = new Set([locus.of]);
-  const out: number[] = [];
-  for (let i = upto.length - 1; i >= 0; i--) {
-    const o = upto[i]!;
+  const out: GeoObj[] = [];
+  for (const o of upto.reverse()) {
     if (!needed.has(o.id) || !moves.has(o.id)) continue;
-    out.unshift(i);
-    for (const r of refsOf(o)) needed.add(r);
+    out.unshift(o);
+    for (const r of readsOf(objs, o, work)) needed.add(r);
   }
+  work.chains.set(locus.id, out);
   return out;
 }
 
+/** What working an object out reads: what it's built on, but for a point on a locus, what following that locus's point takes from outside what its own driver moves. */
+function readsOf(objs: GeoObj[], o: GeoObj, work: Work): string[] {
+  if (o.kind !== "pointon" || !locusOf(work.byId, o.on)) return refsOf(o);
+  const path = (id: string): string[] => {
+    const x = work.byId.get(id);
+    if (x?.kind === "transform") return [...path(x.of), ...x.by];
+    if (x?.kind !== "locus") return [];
+    const chain = between(objs, x, work);
+    const own = new Set(chain.map((y) => y.id));
+    return [x.of, ...chain.flatMap((y) => readsOf(objs, y, work))].filter((r) => !own.has(r));
+  };
+  return path(o.on);
+}
+
+/** The figure so far with some of it moved: what's set here hides what's under it. */
+class Moved extends Map<string, Shape> {
+  constructor(private under: Map<string, Shape>, private away: Set<string>) {
+    super();
+  }
+  override get(id: string) {
+    return super.get(id) ?? (this.away.has(id) ? undefined : this.under.get(id));
+  }
+}
+
+/** Where a locus's point is with its driver at t on its own object, and everything else where `out` has it. */
+function traced(objs: GeoObj[], o: Extract<GeoObj, { kind: "locus" }>, t: number, env: GeoEnv, out: Map<string, Shape>, work: Work): Pt | undefined {
+  const list = between(objs, o, work).map((x) => (x.id === o.driver && x.kind === "pointon" ? { ...x, t, ...(locusOf(work.byId, x.on) ? { driven: true as const } : {}) } : x));
+  const s = workOut(list, objs, env, new Moved(out, new Set(list.map((x) => x.id))), work).get(o.of);
+  return s?.t === "pt" ? s.p : undefined;
+}
+
+/** Where the point of a locus, or of an image of one, is with the driver at t. */
+function along(objs: GeoObj[], id: string, t: number, env: GeoEnv, out: Map<string, Shape>, work: Work): Pt | undefined {
+  const o = work.byId.get(id);
+  if (o?.kind === "locus") return traced(objs, o, t, env, out, work);
+  if (o?.kind !== "transform") return undefined;
+  const p = along(objs, o.of, t, env, out, work);
+  return p && mapping(o, out, env.window?.has(o.id) ? (env.graphAngle ?? env.angle) : env.angle)?.map(p);
+}
+
+/** How far a locus runs its driver along what it's on; along another locus, as far as that one's driver runs. */
+function runOf(on: string, out: Map<string, Shape>, work: Work): [number, number] | undefined {
+  const other = locusOf(work.byId, on);
+  if (!other) {
+    const s = out.get(on);
+    return s && driverRange(s);
+  }
+  const driver = work.byId.get(other.driver);
+  return driver?.kind === "pointon" ? runOf(driver.on, out, work) : undefined;
+}
+
+/**
+ * The figure with every point on a locus kept by the driver's place (driven). Documents from before kept how far
+ * along the path it was, which a point doesn't stay at as the figure moves; nothing moves in changing over.
+ */
+export function settled(objs: GeoObj[], env: GeoEnv = {}): GeoObj[] {
+  const own = inOwnUnits(objs);
+  const work = newWork(own.objs);
+  if (!objs.some((o) => o.kind === "pointon" && !o.driven && locusOf(work.byId, o.on))) return objs;
+  workOut(own.objs, own.objs, own.window.size ? { ...env, window: own.window } : env, new Map(), work);
+  return objs.map((o) => (o.kind === "pointon" && work.held.has(o.id) ? { ...o, t: work.held.get(o.id)!, driven: true } : o));
+}
+
 /** The new kinds' shapes (resolve's cases for them). */
-function resolveMore(o: GeoObj, out: Map<string, Shape>, objs: GeoObj[], env: GeoEnv): Shape | undefined {
+function resolveMore(o: GeoObj, out: Map<string, Shape>, objs: GeoObj[], env: GeoEnv, work: Work): Shape | undefined {
   const pt = (id: string) => {
     const s = out.get(id);
     return s?.t === "pt" ? s.p : undefined;
   };
   switch (o.kind) {
     case "pointon": {
+      if (locusOf(work.byId, o.on)) {
+        let t = o.driven ? o.t : work.held.get(o.id);
+        if (t === undefined) {
+          // How far along the path, as documents from before have it: between two of its points, and so of the driver's places.
+          const path = out.get(o.on);
+          const steps = work.steps.get(o.on);
+          if (path?.t !== "curve" || !steps) return undefined;
+          const { i, k } = legAt(path.pieces[0]!, o.t);
+          t = steps[i]! + k * (steps[i + 1]! - steps[i]!);
+          work.held.set(o.id, t);
+        }
+        const p = along(objs, o.on, t, env, out, work);
+        return p && { t: "pt", p };
+      }
       const on = out.get(o.on);
       const p = on ? pointAt(on, o.t) : undefined;
       return p && { t: "pt", p };
@@ -1388,23 +1523,21 @@ function resolveMore(o: GeoObj, out: Map<string, Shape>, objs: GeoObj[], env: Ge
       return { t: "curve", pieces: conicPieces({ kind: "hyperbola", centre, a, b: Math.sqrt(c * c - a * a), angle }) };
     }
     case "locus": {
-      const at = objs.findIndex((x) => x.id === o.driver);
-      const driver = objs[at];
+      const driver = work.byId.get(o.driver);
       if (driver?.kind !== "pointon") return undefined;
-      const on = out.get(driver.on);
-      if (!on) return undefined;
+      const run = runOf(driver.on, out, work);
+      if (!run) return undefined;
       // Run the driver along its object and follow the point.
-      const [lo, hi] = driverRange(on);
-      const chain = between(objs, o);
-      const moved = objs.slice();
-      const now = new Map(out);
       const piece: Pt[] = [];
+      const steps: number[] = [];
       for (let i = 0; i <= SAMPLES; i++) {
-        moved[at] = { ...driver, t: lo + ((hi - lo) * i) / SAMPLES };
-        for (const k of chain) now.delete(objs[k]!.id);
-        const s = workOut(chain.map((k) => moved[k]!), moved, env, now).get(o.of);
-        if (s?.t === "pt") piece.push(s.p);
+        const t = run[0] + ((run[1] - run[0]) * i) / SAMPLES;
+        const p = traced(objs, o, t, env, out, work);
+        if (!p) continue;
+        piece.push(p);
+        steps.push(t);
       }
+      work.steps.set(o.id, steps);
       return piece.length > 1 ? { t: "curve", pieces: [piece] } : undefined;
     }
     case "compass": {
@@ -1520,7 +1653,7 @@ export function redefinePoint(objs: GeoObj[], id: string, hit: string | null, at
   }
   const next: GeoObj =
     target && s && (s.t === "line" || s.t === "circle" || s.t === "poly" || s.t === "curve")
-      ? { id, kind: "pointon", on: target, t: paramOn(objs, target, at) ?? 0, ...keep }
+      ? { id, kind: "pointon", on: target, ...(placeOn(objs, target, at) ?? { t: 0 }), ...keep }
       : { id, kind: "point", x: Number(at.x.toFixed(4)), y: Number(at.y.toFixed(4)), ...(unit ? { unit } : {}), ...keep };
   // The point and what's built on it go after what it now sits on, so each is worked out from what's before it.
   const moved = objs.filter((x) => x.id === id || below.has(x.id)).map((x) => (x.id === id ? next : x));

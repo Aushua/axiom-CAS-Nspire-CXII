@@ -12,7 +12,7 @@ import { autoScale, type GraphWindow } from "../graphs/model";
 import { SliderView } from "../graphs/sliders";
 import type { GeoMode, GeometryPage, GraphsPage } from "../state/document";
 import type { GeoUnder } from "./geometry-menu";
-import { analyticFrame, click, geoAngleOf, graphAngleOf, inFrame, inOwnUnits, windowUnits, labelNewPoints, nextId, prompt, redefinable, redefinePoint, remove, resolve, TOOL_NAMES, type AnalyticFrame, type GeoObj, type GeoTool, type Pt, type Shape } from "./model";
+import { analyticFrame, click, geoAngleOf, graphAngleOf, inFrame, inOwnUnits, windowUnits, labelNewPoints, nextId, prompt, redefinable, redefinePoint, remove, resolve, settled, TOOL_NAMES, type AnalyticFrame, type GeoObj, type GeoTool, type Pt, type Shape } from "./model";
 import { evalNumber, freeNames, type AngleUnit } from "./numeric";
 
 /** A new page's plane: 32 cm across, 1 cm to 10 of the handheld's 320 pixels (a 5 cm circle is 100 pixels across; checked on a real CX II CAS). */
@@ -344,7 +344,8 @@ export function GeometryApp({
   const ky = overlay?.view.h && size.h ? size.h / overlay.view.h : k;
   const aspect = k ? ky / k : 1;
   const unit = overlay?.unit;
-  const all = useMemo(() => resolve(page.objects, { vars, digits: settings?.digits, angle: geoAngle, graphAngle, unit, aspect }), [page.objects, vars, settings?.digits, geoAngle, graphAngle, unit, aspect]);
+  const geoEnv = useMemo(() => ({ vars, digits: settings?.digits, angle: geoAngle, graphAngle, unit, aspect }), [vars, settings?.digits, geoAngle, graphAngle, unit, aspect]);
+  const all = useMemo(() => resolve(page.objects, geoEnv), [page.objects, geoEnv]);
   // Set Conditions: shown only while Show When holds, coloured by the colour expressions' numbers.
   const conds = useMemo(() => {
     const out = new Map<string, { hide?: boolean; line?: string; fill?: string }>();
@@ -795,7 +796,7 @@ export function GeometryApp({
               return;
             }
             const at = snap(raw);
-            onChange((p) => ({ ...p, objects: p.objects.map((o) => {
+            onChange((p) => ({ ...p, objects: settled(p.objects, geoEnv).map((o) => {
               if (o.id !== d.point || o.kind !== "point") return o;
               const to = keptIn(p, o, at);
               return { ...o, x: Number(to.x.toFixed(4)), y: Number(to.y.toFixed(4)) };
