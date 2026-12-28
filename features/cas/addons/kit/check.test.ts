@@ -7,8 +7,8 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { nodeEngine } from "../../../../scripts/node-engine";
-import { evaluate } from "../../engine/evaluate";
-import { engineUp, markable, read, sameAnswer, sameAntiderivative, sameMatrix } from "./check";
+import { evaluate, setupCommands, type Settings } from "../../engine/evaluate";
+import { type AngleUnit, engineUp, markable, read, sameAnswer, sameAntiderivative, sameMatrix } from "./check";
 
 describe("engineUp", () => {
   // A quiz with two answers the engine marks: the second check finds it busy with the first.
@@ -102,7 +102,7 @@ describe.skipIf(!on)("marking, on the real engine", () => {
     ["2,3", ["3,2", "x=2 or x=3", "{2,3}", "2;3", "6/3, √(9)"], ["2", "2,3,4", "2,4"], ["x=2 or y>3"]],
     ["y=2x+1", ["2x+1", "2(x+1/2)", "Y=2X+1", "factor(2x+1)"], ["2x", "2t+1"], ["f(x)=2x+1", "y-2x=1"]],
     ["x*(x+1)", ["x^2+x", "x*(x+1)", "x (x+1)"], ["x^2"], ["x(x+1)"]],
-    ["√(3)/2", ["sin(π/3)", "cos(30°)", "sqrt(3)/2", "0.8660254038"], ["1/2"], []],
+    ["√(3)/2", ["cos(30°)", "sin((π/3)ʳ)", "sqrt(3)/2", "0.8660254038"], ["1/2"], ["sin(π/3)", "cos(30)"]],
     ["2a,3a", ["3a,2a"], ["2b,3b"], []],
     ["x>3", ["x>3", "3<x"], [], ["x>4", "x≥3", "4"]],
     ["-1<x and x<3", ["-1<x and x<3", "x<3 and x>-1"], [], ["-1<x and x<4", "-1<x<3"]],
@@ -120,5 +120,34 @@ describe.skipIf(!on)("marking, on the real engine", () => {
       for (const a of read) expect(await sameAnswer(run, a, key), `${a} for ${key}`).toBeNull();
     }
     expect(await stored()).toBe(before);
+  }, 60_000);
+
+  /** [the question's unit, key, right, wrong]. */
+  const ANGLES: [AngleUnit, string, string[], string[]][] = [
+    ["rad", "√(3)/2", ["sin(π/3)", "cos(30°)", "cos(π/6)"], ["sin(60)", "cos(30)"]],
+    ["deg", "√(3)/2", ["sin(60)", "cos(30)", "cos(30°)", "sin((π/3)ʳ)"], ["sin(π/3)"]],
+    ["deg", "30", ["30", "30°", "sin⁻¹(1/2)", "arcsin(0.5)", "(π/6)ʳ", "30▶DMS"], ["π/6", "30ʳ", "0.5236"]],
+    ["rad", "π/6", ["pi/6", "30°", "sin⁻¹(1/2)", "tan⁻¹(1/√(3))"], ["30", "sin⁻¹(1)"]],
+    ["deg", "30,150", ["150,30", "x=30° or x=150°", "sin⁻¹(1/2),180-sin⁻¹(1/2)"], ["π/6,5π/6", "30,210"]],
+    ["rad", "sin(2x)", ["2sin(x)cos(x)", "cos(π/2-2x)"], ["2sin(x)", "cos(90-2x)"]],
+    ["deg", "sin(2x)", ["2sin(x)cos(x)", "cos(90-2x)"], ["2sin(x)", "cos(π/2-2x)"]],
+    ["deg", "[2cos(60),0;0,1]", ["[1,0;0,1]", "[tan(45),0;0,1]"], ["[tan(π/4),0;0,1]"]],
+  ];
+  const DOCUMENTS: Partial<Settings>[] = [{ angle: "rad" }, { angle: "deg" }, { angle: "grad", mode: "approx" }];
+  it.each(DOCUMENTS)("marks angles in the question's own unit in a document set to %o", async (o) => {
+    const { giac, settings, restart } = await nodeEngine();
+    await restart();
+    const own = { ...settings, ...o };
+    for (const c of setupCommands(own)) await giac(c);
+    const here = async (text: string) => {
+      const r = await evaluate(text, giac, { settings: own });
+      return { ok: r.ok, text: r.ok ? r.outputText : r.error };
+    };
+    for (const [unit, key, right, wrong] of ANGLES) {
+      for (const a of right) expect(await sameAnswer(here, a, key, unit), `${a} for ${key} (${unit})`).toBe(true);
+      for (const a of wrong) expect(await sameAnswer(here, a, key, unit), `${a} for ${key} (${unit})`).toBe(false);
+    }
+    // With no unit, only an answer that's the same either way is marked.
+    expect([await sameAnswer(here, "sin(30)", "1/2"), await sameAnswer(here, "sin(30°)", "1/2"), await sameAnswer(here, "sin(30)", "7")]).toEqual([null, true, false]);
   }, 60_000);
 });

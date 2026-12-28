@@ -82,6 +82,9 @@ const FUNCTIONS = new Set([
   ..."√ sqrt root ln log log10 exp abs sign floor ceil ceiling round int iPart fPart intDiv mod remain gcd lcm min max nCr nPr".split(" "),
   ..."factor expand approx exact propFrac deg rad real imag conj index piecewise when det norm trace dotP dim sum mean median".split(" "),
 ]);
+/** The ones that take an angle, and the ones that give one. */
+const OF_ANGLE = new Set(TRIG.slice(0, 6));
+const TO_ANGLE = new Set([...OF_ANGLE].flatMap((f) => [`${f}⁻¹`, `arc${f}`, `a${f}`]));
 const RELATIONS = new Set(["=", "≠", "<", ">", "≤", "≥"]);
 const JOINS = new Set(["and", "or", "xor"]);
 /** Not :=, →, a second statement (:), a condition (|) or strings joined (&). */
@@ -175,6 +178,30 @@ export function markable(a: Ast): boolean {
 function take(text: string): Ast | null {
   const a = read(text);
   return a && markable(a) ? a : null;
+}
+
+/** The unit a question's angles are in. */
+export type AngleUnit = "rad" | "deg";
+/** Half a turn, in each unit and as ° ʳ ᵍ count it. */
+const HALF_TURN: Record<string, Ast> = { rad: sym("π"), deg: num(180), "ʳ": sym("π"), "°": num(180), "ᵍ": num(200) };
+
+/**
+ * The answer in its question's own unit whatever the Angle Mode: sin(u) is
+ * sin(uʳ) (or sin(u°)), which every mode reads alike, sin⁻¹(u) is what's
+ * divided by 1ʳ, and an angle with a sign of its own is that many units. One
+ * converted (▶DMS) is the same angle.
+ */
+export function pinAngles(a: Ast, unit: AngleUnit): Ast {
+  const mark = unit === "deg" ? "°" : "ʳ";
+  const marked = (u: Ast): Ast => ({ k: "post", op: mark, a: u });
+  return mapAst(a, (x) => {
+    if (x.k === "post" && x.op in HALF_TURN) return x.op === mark ? x.a : bin("*", x.a, bin("/", HALF_TURN[unit]!, HALF_TURN[x.op]!));
+    if (x.k === "post" && /^▶(dd|dms|rad|grad)$/i.test(x.op)) return x.a;
+    if (x.k === "call" && OF_ANGLE.has(x.f)) return { ...x, args: x.args.map(marked) };
+    if (x.k === "call" && TO_ANGLE.has(x.f)) return bin("/", x, marked(num(1)));
+    if (x.k === "bin" && x.op === "∠") return { ...x, b: marked(x.b) };
+    return x;
+  });
 }
 
 /** An equation's right side when its left is a lone variable ("y=2x+1", "x=3"); otherwise the answer itself. */
@@ -312,8 +339,24 @@ export async function sameMatrix(evaluate: Evaluate, answer: string, expected: s
   );
 }
 
-/** One answer against an answer key: a list of values when the key has several, otherwise an expression. */
-export function sameAnswer(evaluate: Evaluate, answer: string, key: string): Promise<Verdict> {
-  const keys = splitValues(key);
-  return keys.length > 1 ? sameValues(evaluate, answer, keys) : sameExpression(evaluate, answer, key);
+/**
+ * One answer against an answer key: a list of values when the key has several,
+ * otherwise an expression. unit: what the question's angles are in, since the
+ * marker's Angle Mode says nothing about that. Without one, an answer that's
+ * right in one unit and not in the other isn't marked.
+ */
+export async function sameAnswer(evaluate: Evaluate, answer: string, key: string, unit?: AngleUnit): Promise<Verdict> {
+  const several = splitValues(key).length > 1;
+  const pinned = (text: string, u: AngleUnit) => {
+    const pin = (t: string) => {
+      const a = read(t);
+      return a ? print(pinAngles(a, u)) : t;
+    };
+    return several ? splitValues(text).map(pin) : [pin(text)];
+  };
+  const verdict = ([a, k]: [string[], string[]]) => (several ? sameValues(evaluate, a.join(";"), k) : sameExpression(evaluate, a[0]!, k[0]!));
+  const [first, second] = (unit ? [unit] : (["rad", "deg"] as const)).map((u): [string[], string[]] => [pinned(answer, u), pinned(key, u)]);
+  const v = await verdict(first!);
+  if (!second || JSON.stringify(second) === JSON.stringify(first)) return v;
+  return (await verdict(second)) === v ? v : null;
 }

@@ -33,7 +33,7 @@ import { engineUp, sameAnswer } from "../kit/check";
 import { escapeHtml, printHtml } from "../kit/files";
 import { LinearMath, mathmlOf } from "../kit/math";
 import { AddonPanel } from "../kit/panel";
-import { fingerprint, isMathsAnswer, migrateQuiz, optionText, quizLink, readReport, type Item, type Kind, type Quiz, type Report, type Work } from "./quiz";
+import { ANGLES, angleOf, fingerprint, hasAngles, isMathsAnswer, migrateQuiz, optionText, quizLink, readReport, type Item, type Kind, type Quiz, type Report, type Work } from "./quiz";
 import { StudentQuiz } from "./student";
 
 const START: Quiz = { title: "Quiz", items: [{ id: 1, kind: "answer", q: "", a: "" }] };
@@ -90,6 +90,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
   const changeKind = (i: Item, kind: Kind) =>
     edit(i.id, {
       kind,
+      unit: undefined,
       ...(kind === "choice" ? { options: i.options?.length ? i.options : ["", ""], correct: Math.min(i.correct ?? 0, 5), a: undefined } : {}),
       ...(kind === "bool" ? { correct: Math.min(i.correct ?? 0, 1), options: undefined, a: undefined } : {}),
       ...(kind === "answer" ? { a: i.a ?? "", options: undefined, correct: undefined } : {}),
@@ -107,7 +108,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
     const list = quiz.items
       .map((i) => {
         const options = i.kind === "choice" || i.kind === "bool" ? (i.kind === "bool" ? ["True", "False"] : (i.options ?? [])).filter((o) => o.trim()) : [];
-        const body = `<div class="q">${escapeHtml(i.q)}</div>`;
+        const body = `<div class="q">${escapeHtml(i.unit ? `${i.q} (${ANGLES[i.unit]})` : i.q)}</div>`;
         const choice = options.length ? `<ol type="A" class="opts">${options.map((o) => `<li>${escapeHtml(o)}</li>`).join("")}</ol>` : "";
         const space = !withAnswers && (i.kind === "answer" || i.kind === "work") ? '<span class="blank"></span>' : "";
         const key = withAnswers
@@ -151,7 +152,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
           setAdding("idle");
           return;
         }
-        const right = await sameAnswer(h.evaluate, given.v, item.a);
+        const right = await sameAnswer(h.evaluate, given.v, item.a, angleOf(item));
         // One the engine can't mark (it stores something, say) is the teacher's to read, not wrong.
         if (right !== null) auto[item.id] = right;
       }
@@ -297,6 +298,19 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                     {i.a?.trim() && (
                       <div aria-hidden className="overflow-x-auto px-1 text-base">
                         <LinearMath text={i.a} />
+                      </div>
+                    )}
+                    {hasAngles(i) && (
+                      <div role="group" aria-label={`Question ${n + 1} angles`} className="grid gap-1 rounded-lg bg-white/[0.02] px-2 py-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="mr-auto text-xs font-medium">Angles in</p>
+                          {(["rad", "deg"] as const).map((u) => (
+                            <Button key={u} size="sm" variant={angleOf(i) === u ? "primary" : "secondary"} className="h-7 rounded-full px-2.5 text-[12px]" aria-pressed={angleOf(i) === u} onClick={() => (cue("select"), edit(i.id, { unit: u }))}>
+                              {u === "rad" ? "Radians" : "Degrees"}
+                            </Button>
+                          ))}
+                        </div>
+                        {!angleOf(i) && <p className="text-[12px] leading-relaxed text-muted-foreground">Choose one, or an answer that depends on it is left for you to mark.</p>}
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-3 rounded-lg bg-white/[0.02] px-2 py-1.5">

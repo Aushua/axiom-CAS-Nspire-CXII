@@ -6,9 +6,9 @@
  * Angle Mode, its variables and what's stored in them never change a mark, and
  * marking never stores anything.
  */
-import { bin, call, mapAst, num, sym, type Ast } from "../../math/ast";
+import { call, mapAst, num, type Ast } from "../../math/ast";
 import { print } from "../../math/print";
-import { read, readMatrix, sameAntiderivative, sameExpression, sameMatrix, sameValues, splitValues, variables, type Evaluate, type Verdict } from "../kit/check";
+import { pinAngles, read, readMatrix, sameAntiderivative, sameExpression, sameMatrix, sameValues, splitValues, variables, type Evaluate, type Verdict } from "../kit/check";
 import { gcd, type Question } from "./questions";
 
 const TRIG = new Set(["sin", "cos", "tan", "csc", "sec", "cot"]);
@@ -196,22 +196,6 @@ export function formProblem(q: Question, answer: string): string | null {
     }
   }
   return null;
-}
-
-/**
- * The answer in its question's own unit whatever the Angle Mode: sin(u) is
- * sin(uʳ) (or sin(u°)), which every mode reads alike, sin⁻¹(u) is what's
- * divided by 1ʳ, and an angle with a sign of its own is that many units.
- */
-export function pinAngles(a: Ast, unit: "rad" | "deg"): Ast {
-  const mark = unit === "deg" ? "°" : "ʳ";
-  const per = (from: string) => (from === mark ? num(1) : unit === "deg" ? bin("/", num(180), sym("π")) : bin("/", sym("π"), num(180)));
-  return mapAst(a, (x) => {
-    if (x.k === "post" && (x.op === "°" || x.op === "ʳ")) return x.op === mark ? x.a : bin("*", x.a, per(x.op));
-    if (x.k === "call" && TRIG.has(x.f)) return { ...x, args: x.args.map((u): Ast => ({ k: "post", op: mark, a: u })) };
-    if (x.k === "call" && INVERSE.has(x.f)) return bin("/", x, { k: "post", op: mark, a: num(1) });
-    return x;
-  });
 }
 
 /** Whether the answer is right. */
