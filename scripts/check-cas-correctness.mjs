@@ -16,10 +16,10 @@
  *
  *   node scripts/check-cas-correctness.mjs [--n 40] [--seed 1] [--only solve,fmin] [--show 20]
  */
-import { execFileSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { createServer } from "vite";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const args = process.argv.slice(2);
@@ -28,25 +28,15 @@ const N = Number(opt("n", 40));
 const ONLY = opt("only", "") ? new Set(opt("only", "").split(",")) : null;
 const SHOW = Number(opt("show", 15));
 
-const build = path.join(root, "node_modules/.cache/cas-correctness-build");
-rmSync(build, { recursive: true, force: true });
-execFileSync(
-  path.join(root, "node_modules/.bin/tsc"),
-  [
-    ...["math/ast.ts", "math/print.ts", "math/builtins.ts", "engine/translate.ts", "engine/format.ts", "engine/evaluate.ts", "graphs/analyze.ts", "finance/tvm.ts"].map((f) =>
-      path.join(root, "features/cas", f),
-    ),
-    "--outDir", build, "--rootDir", path.join(root, "features/cas"),
-    // Types are `npx tsc --noEmit`'s to check: here the @/ paths of tsconfig.json aren't known.
-    "--module", "commonjs", "--target", "es2022", "--noCheck",
-  ],
-  { stdio: "inherit" },
-);
+// The calculator's own modules, loaded through Vite with the app's configuration, so an import that works
+// in the app works here too (@/…, a new file, one without its extension).
+const vite = await createServer({ root, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
+const load = (file) => vite.ssrLoadModule(`/features/cas/${file}`);
+const { evaluate, setupCommands, DEFAULT_SETTINGS } = await load("engine/evaluate.ts");
+const { parse } = await load("math/ast.ts");
+const { analyze, sample, sampleGrid, sampleParametric, valueAt, slopeAt } = await load("graphs/analyze.ts");
+const { solveTvm } = await load("finance/tvm.ts");
 const require = createRequire(import.meta.url);
-const { evaluate, setupCommands, DEFAULT_SETTINGS } = require(path.join(build, "engine/evaluate.js"));
-const { parse } = require(path.join(build, "math/ast.js"));
-const { analyze, sample, sampleGrid, sampleParametric, valueAt, slopeAt } = require(path.join(build, "graphs/analyze.js"));
-const { solveTvm } = require(path.join(build, "finance/tvm.js"));
 
 // Giac prints warnings to the console; keep the report readable.
 const quiet = (fn) => {
@@ -60,6 +50,10 @@ const quiet = (fn) => {
 };
 // Giac's file is CommonJS, which require() won't take from a "type": "module" package: it's run as one here (as in node-engine.ts).
 const giacFile = path.join(root, "public/cas/giac/1.9.0/giacwasm.js");
+if (!existsSync(giacFile)) {
+  console.log("Giac isn't downloaded yet: run node scripts/fetch-giac.mjs first.");
+  process.exit(1);
+}
 const giacModule = { exports: {} };
 // Quiet as it loads too: it keeps the console it's loaded with.
 quiet(() => new Function("module", "exports", "require", "__dirname", "__filename", readFileSync(giacFile, "utf8"))(giacModule, giacModule.exports, require, path.dirname(giacFile), giacFile));

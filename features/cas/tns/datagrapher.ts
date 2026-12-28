@@ -18,7 +18,7 @@
  *                           "LinRegMx  xs,ys")
  */
 import type { DataPlot, DataStatsPage } from "../state/document";
-import { fitWindow } from "../data/plot";
+import { autoBins, categoryCounts, categoryWindow, effectivePlot, fitWindow, logicalPage, splitGroups, swapWindow } from "../data/plot";
 
 /** A PlotElement: its FunctionType's name and its Expression. */
 export type RawPlotElement = { type: string; expression: string };
@@ -110,6 +110,8 @@ const PLOT_CODES: Record<DataPlot, [galileo: number, text: number, second: numbe
 export type DataLists = {
   /** Whether a list holds text, so its axis gets the role TI gives a list of categories. */
   categorical: (name: string) => boolean;
+  /** A list of categories, for the bands numbers split by it are in. */
+  groups?: (name: string) => string[] | undefined;
   /** A numeric list's values, for the window. */
   numbers: (name: string) => number[] | undefined;
   /** A name the problem doesn't use yet: `fresh("v")` gives v1, v2 … */
@@ -155,13 +157,20 @@ const tiNum = (v: number) => {
  */
 export function dataGrapherCard(p: DataGrapherFields, lists: DataLists): string {
   const categorical = lists.categorical;
-  const [galileo, text, second] = PLOT_CODES[p.plot] ?? PLOT_CODES.dot;
+  // As it's drawn: a list of categories given the dot plot of numbers freezes the handheld when its page is
+  // shown (checked on a real CX II CAS).
+  const page = { kind: "datastats" as const, id: 0, ...p };
+  const lay = layout(p, categorical);
+  const plotted = effectivePlot(logicalPage(page, lay), Boolean(lay.list && categorical(lay.list)));
+  const [galileo, text, second] = PLOT_CODES[plotted] ?? PLOT_CODES.dot;
   const names = [...new Set([p.x, p.y, p.caption].filter((n): n is string => Boolean(n)))];
   const attr = (name: string) => `<dg:DG_ATTRIBUTE><dg:AttrName>${esc(name)}</dg:AttrName><dg:Color value="2003455"></dg:Color></dg:DG_ATTRIBUTE>`;
   const axisAttr = (tag: "XAttr" | "YAttr", name: string | undefined) => {
     if (!name) return "";
     const [place, intPlace] = tag === "XAttr" ? ["XAxis", 1] : ["YAxis", 2];
-    const [role, intRole] = categorical(name) ? [tag === "XAttr" ? "PrimaryNominal" : "SecondaryNominal", tag === "XAttr" ? 4 : 5] : [tag === "XAttr" ? "PrimaryNumeric" : "SecondaryNumeric", tag === "XAttr" ? 1 : 2];
+    const axis = tag === "XAttr" ? "x" : "y";
+    const primary = axis === lay.main;
+    const [role, intRole] = axis === lay.by ? ["SplitNominal", 6] : categorical(name) ? (primary ? ["PrimaryNominal", 4] : ["SecondaryNominal", 5]) : primary ? ["PrimaryNumeric", 1] : ["SecondaryNumeric", 2];
     return `<dg:${tag} intPlace="${intPlace}" place="${place}" intRole="${intRole}" role="${role}">${esc(name)}</dg:${tag}>`;
   };
   const elements: string[] = [];
@@ -183,34 +192,62 @@ export function dataGrapherCard(p: DataGrapherFields, lists: DataLists): string 
     ? `<dg:PlotLine type="Movable"><dg:Slope>${tiNum(p.movable.m)}</dg:Slope><dg:Intercept>${tiNum(p.movable.b)}</dg:Intercept><dg:ColorLine>65536</dg:ColorLine>` +
       `<dg:LockIntercept>${p.movable.lock ? 1 : 0}</dg:LockIntercept><dg:DrawSquares>0</dg:DrawSquares></dg:PlotLine>`
     : "";
-  const histogram = p.plot === "histogram" && p.bins
-    ? `<dg:Histogram><dg:Orientation>1</dg:Orientation><dg:BinWidth>${tiNum(p.bins.width)}</dg:BinWidth><dg:BinAlignment>${tiNum(p.bins.start)}</dg:BinAlignment><dg:BinRanges></dg:BinRanges></dg:Histogram>`
+  // Its bins, automatic ones too: a histogram split by categories with none freezes the handheld as its page is
+  // shown. Orientation 0 is one up the y-axis (both checked on a real CX II CAS).
+  const values = (lay.list && lists.numbers(lay.list)) || [];
+  const bins = p.bins ?? (values.length ? autoBins(values) : { width: 1, start: 0 });
+  const histogram = plotted === "histogram"
+    ? `<dg:Histogram><dg:Orientation>${lay.main === "y" ? 0 : 1}</dg:Orientation><dg:BinWidth>${tiNum(bins.width)}</dg:BinWidth><dg:BinAlignment>${tiNum(bins.start)}</dg:BinAlignment><dg:BinRanges></dg:BinRanges></dg:Histogram>`
     : "";
   const plot =
     `<dg:DG_PLOT><dg:PlotType galileoType="${p.x || p.y ? galileo : 5}">&gt;${p.x || p.y ? text : 0}</dg:PlotType><dg:PlotType2>${p.x || p.y ? second : 5}</dg:PlotType2>` +
     `<dg:sortOrder>0</dg:sortOrder>${p.caption ? `<dg:Caption>${esc(p.caption)}</dg:Caption>` : ""}<dg:FreqAttr> </dg:FreqAttr><dg:FreqType>3</dg:FreqType>` +
     `<dg:ShowLeastSquareLine>0</dg:ShowLeastSquareLine><dg:ShowMoveableLine>${movable ? 1 : 0}</dg:ShowMoveableLine>${movable}${elements.join("")}${histogram}` +
-    (p.plot === "box" ? `<dg:WhiskerType>${p.extendWhiskers ? 0 : 1}</dg:WhiskerType>` : "") +
-    (p.plot === "scatter" || p.plot === "xyline" ? `<dg:LineBetweenPoints>${p.plot === "xyline" ? 1 : 0}</dg:LineBetweenPoints>` : "") +
+    (plotted === "box" ? `<dg:WhiskerType>${p.extendWhiskers ? 0 : 1}</dg:WhiskerType>` : "") +
+    (plotted === "scatter" || plotted === "xyline" ? `<dg:LineBetweenPoints>${plotted === "xyline" ? 1 : 0}</dg:LineBetweenPoints>` : "") +
     `<dg:PlotInstance type="${p.x || p.y ? galileo : 5}"></dg:PlotInstance></dg:DG_PLOT>`;
   return (
     `<card clay="0" h1="10000" h2="10000" w1="10000" w2="10000"><isDummyCard>0</isDummyCard><flag>0</flag>` +
     `<wdgt xmlns:dg="urn:TI.DataGrapher" type="TI.DataGrapher" ver="1.0"><dg:DG_WIDGET><dg:DC_Listen>0</dg:DC_Listen>` +
-    `<dg:DG_DATASRC>${names.map(attr).join("")}</dg:DG_DATASRC><dg:DG_GRAPH>${axisAttr("XAttr", p.x)}${axisAttr("YAttr", p.y)}${plot}${axes(p, lists)}</dg:DG_GRAPH></dg:DG_WIDGET>` +
+    `<dg:DG_DATASRC>${names.map(attr).join("")}</dg:DG_DATASRC><dg:DG_GRAPH>${axisAttr("XAttr", p.x)}${axisAttr("YAttr", p.y)}${plot}${axes({ ...page, plot: plotted }, lay, lists)}</dg:DG_GRAPH></dg:DG_WIDGET>` +
     `<dg:mFlags>3072</dg:mFlags><dg:value>4</dg:value></wdgt></card>`
   );
 }
 
-/** The card's two axes, holding the window, for a plot of numbers (a plot of categories lays itself out). */
-function axes(p: DataGrapherFields, lists: DataLists): string {
-  if (!p.x || lists.categorical(p.x) || (p.y && lists.categorical(p.y))) return "";
+/**
+ * Which list a page plots, and on which axis, as the handheld keeps it: a list alone on either axis, two lists
+ * of numbers against each other (two), or numbers split by the categories on the other axis (by), whose axis
+ * has a role of its own. As plot.ts's layoutOf has it from the lists' values.
+ */
+function layout(p: DataGrapherFields, categorical: (name: string) => boolean): { main: "x" | "y"; list?: string; two: boolean; by?: "x" | "y" } {
+  const [cx, cy] = [Boolean(p.x && categorical(p.x)), Boolean(p.y && categorical(p.y))];
+  if (!p.x || !p.y) return p.x || !p.y ? { main: "x", list: p.x, two: false } : { main: "y", list: p.y, two: false };
+  if (cx === cy) return { main: "x", list: p.x, two: true };
+  return cx ? { main: "y", list: p.y, two: false, by: "x" } : { main: "x", list: p.x, two: false, by: "y" };
+}
+
+/** The card's two axes, holding the window, for a plot of numbers or a bar chart (a dot chart or a pie chart of categories lays itself out). */
+function axes(p: DataStatsPage, lay: ReturnType<typeof layout>, lists: DataLists): string {
+  const other = lay.two ? p.y : undefined;
+  const bars = p.plot === "bar" && lay.list ? lists.groups?.(lay.list) : undefined;
+  if (!lay.list || (lists.categorical(lay.list) && !bars) || (other && lists.categorical(other))) return "";
   let w = p.window;
-  if (!w) {
-    const xs = lists.numbers(p.x);
-    const ys = p.y ? lists.numbers(p.y) : [];
+  if (!w && bars) {
+    w = categoryWindow(categoryCounts(bars), "bar");
+    if (lay.main === "y") w = swapWindow(w);
+  } else if (!w) {
+    const xs = lists.numbers(lay.list);
+    const ys = other ? lists.numbers(other) : [];
     if (!xs?.length || !ys) return "";
-    w = fitWindow({ kind: "datastats", id: 0, ...p }, xs, ys);
+    // Split by categories, a histogram is as tall as its tallest band.
+    const bands = p.plot === "histogram" && lay.by ? splitGroups(xs, lists.groups?.(p[lay.by]!) ?? []) : [];
+    w = fitWindow(p, xs, ys);
+    if (bands.length) w.ymax = Math.max(...bands.map((b) => fitWindow({ ...p, bins: p.bins ?? autoBins(xs) }, b.values, []).ymax));
+    if (lay.main === "y") w = swapWindow(w);
   }
+  // The categories' axis is 0 to 1, but for a histogram's counts and a normal probability plot's scores (checked on a real CX II CAS).
+  const across = bars ? lay.main : p.plot === "dot" || p.plot === "box" ? lay.by : undefined;
+  if (across) w = across === "x" ? { ...w, xmin: 0, xmax: 1 } : { ...w, ymin: 0, ymax: 1 };
   if (![w.xmin, w.xmax, w.ymin, w.ymax].every(Number.isFinite)) return "";
   const axis = (dir: string, lo: number, hi: number) =>
     `<dg:DG_AXIS Orientation="${dir}"><dg:WorldMin>${tiNum(lo)}</dg:WorldMin><dg:WorldMax>${tiNum(hi)}</dg:WorldMax></dg:DG_AXIS>`;

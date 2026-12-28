@@ -152,6 +152,48 @@ export function definedVars(defs: string[]): Map<string, SymVar> {
 }
 
 /**
+ * The list variables a problem's definitions leave, each with its list as Giac's text: what Data &
+ * Statistics can plot beside the sheets' columns. Not a matrix of one row, kept as a flat list
+ * (cas_row_), nor a list a later definition replaced with something else.
+ */
+export function listVars(defs: string[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const rows = new Set<string>();
+  for (const raw of defs) {
+    const d = raw.trim();
+    const purge = /^purge\((.*)\)$/.exec(d);
+    const m = /^([A-Za-z]\w*)\s*(\([^)]*\))?\s*:=\s*([\s\S]*)$/.exec(d);
+    const mark = m && /^cas_row_(\w+)_$/.exec(m[1]!);
+    if (purge) for (const n of purge[1]!.split(",")) out.delete(userName(n.trim()));
+    else if (mark) rows[m[3]!.trim() === "1" ? "add" : "delete"](mark[1]!);
+    else if (m) {
+      const name = userName(m[1]!);
+      if (!m[2] && /^\[(?!\s*\[)/.test(m[3]!) && !rows.has(m[1]!) && !name.endsWith("_")) out.set(name, m[3]!);
+      else out.delete(name);
+    }
+  }
+  return out;
+}
+
+/**
+ * A list of numbers with its decimals to the handheld's 14 digits: text is Giac's of the list, which
+ * shows 12, and full the same list with every digit the engine holds. Null for a list of anything else.
+ */
+export function listDigits(text: string, full: string): string | null {
+  const items = (s: string) => (/^\[[^[\]"]*\]$/.test(s) ? s.slice(1, -1).split(",") : []);
+  const [shown, all] = [items(text), items(full)];
+  if (!shown.length || shown.length !== all.length) return null;
+  const out = shown.map((v, i) => {
+    if (!/\.\d|\d\./.test(v)) return v;
+    if (!/^-?\d*\.\d*(e[-+]?\d+)?$/.test(v)) return null;
+    const n = Number(Number(all[i]).toPrecision(14));
+    // Still a decimal: Giac takes 3 for the exact number.
+    return Number.isFinite(n) ? String(n).replace(/^(-?\d+)(?=e|$)/, "$1.0") : null;
+  });
+  return out.includes(null) ? null : `[${out.join(",")}]`;
+}
+
+/**
  * The plain variables whose definition names something else (b:=a^2, not
  * a:=5 or f(x):=…), the latest of each: its index in defs, by its name in the
  * engine. TI keeps such a variable's value, not how it was worked out: a:=5,
@@ -175,7 +217,9 @@ export function storesToValue(defs: string[]): Map<string, number> {
     // Names in it, outside its strings and past a number's exponent (2.5e-3).
     // A condition kept unevaluated, '(x=1) and (y=2)', is its own value already.
     const names = !m[2]!.startsWith("'") && /[A-Za-z]/.test(m[2]!.replace(/"(?:[^"]|"")*"/g, "").replace(/\d\.?\d*e[-+]?\d+/gi, ""));
-    if (names) out.set(m[1]!, i);
+    // So is a list still to be worked out, {1,2.5}*1.5: nothing plots or writes that as it stands.
+    const working = /^[^'"]*\[/.test(m[2]!) && /[\d.\])]\s*\.?[-+*/^]/.test(m[2]!.replace(/"(?:[^"]|"")*"/g, "").replace(/\d\.?\d*e[-+]?\d+/gi, ""));
+    if (names || working) out.set(m[1]!, i);
     else out.delete(m[1]!);
   });
   return out;

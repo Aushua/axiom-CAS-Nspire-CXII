@@ -37,7 +37,7 @@ import { definedSources, readDefinition } from "./engine/program";
 import { fillRegion, groupIndex, groupWithNext, LAYOUTS, moveSplit, nextRegion, selectLayout, splitWith, swapApp, ungroup, unitOf, units } from "./state/layout";
 import { deletePage, deleteProblem, movePage, renameProblem } from "./state/pages";
 import { changesContent } from "./state/dirty";
-import { storedValueKey, storesToValue, withStoredValues } from "./tns/sym";
+import { listDigits, listVars, storedValueKey, storesToValue, withStoredValues } from "./tns/sym";
 import { LayoutFrame } from "./screen/layout-frame";
 import { PageSorter } from "./screen/page-sorter";
 import { libraryDefinition, loadLibraries } from "./files/library";
@@ -767,7 +767,13 @@ export function CasApp() {
         // The value as stored (eval one level: c:=x^2+q stays x^2+q after q:=2), as text.
         const m = /^"([\s\S]*)"$/.exec((await e.giac(`string(eval(${name},1))`)).trim());
         const value = m?.[1]!.replace(/""/g, '"');
-        // A decimal is left as it was worked out: Giac's text has fewer digits than the engine holds.
+        // A decimal is left as it was worked out: Giac's text has fewer digits than the engine holds. Not in a list
+        // (ys:=xs*1.5), which a .tns's plot needs the numbers of: that has the 14 digits the handheld keeps.
+        const list = value?.startsWith("[") && /\d\.|\.\d/.test(value) ? listDigits(value, (await e.giac(`evalf(eval(${name},1),17)`)).trim()) : null;
+        if (list && !gone) {
+          storedValues.current.set(key, list);
+          continue;
+        }
         if (gone || !value || /error/i.test(value) || /\d\.\d|(^|\D)\.\d/.test(value)) continue;
         storedValues.current.set(key, value);
       }
@@ -1122,10 +1128,10 @@ export function CasApp() {
     const problem = problemOf(d.pages[d.active]);
     const out = new Set<string>();
     for (const p of d.pages) if (p.kind === "lists" && problemOf(p) === problem) for (const c of p.cols) if (c.name) out.add(c.name);
-    const lists = (engine.current?.saved ?? []).filter((s) => /^[A-Za-z]\w*\s*:=\s*\[(?!\[)/.test(s.trim()));
-    for (const n of definedNames(lists)) out.add(n);
+    // With what a list worked out from others holds (seq(…), ys:=xs*2), which its definition doesn't show.
+    for (const n of listVars(engineDefs()).keys()) out.add(n);
     return [...out].sort();
-  }, []);
+  }, [engineDefs]);
   /** Whether a list of the problem holds text (a categorical list), from its Lists & Spreadsheet column or its definition. */
   const listHoldsText = useCallback((name: string): boolean => {
     const d = latestDoc.current;
@@ -1133,9 +1139,8 @@ export function CasApp() {
     for (const p of d.pages)
       if (p.kind === "lists" && problemOf(p) === problem)
         for (const c of p.cols) if (c.name === name) return [...c.cells, ...(c.values ?? [])].some((v) => /"/.test(v ?? ""));
-    const def = (engine.current?.saved ?? []).filter((s) => new RegExp(`^${name}\\s*:=\\s*\\[`).test(s.trim())).at(-1);
-    return Boolean(def && /"/.test(def));
-  }, []);
+    return /"/.test(listVars(engineDefs()).get(name) ?? "");
+  }, [engineDefs]);
   /** Update a page by id, whichever page is active (a Shell printing while another page is shown). */
   const updatePage = useCallback((id: number, fn: (p: Page) => Page) => {
     setDoc((d) => ({ ...d, pages: d.pages.map((p) => (p.id === id ? fn(p) : p)) }));

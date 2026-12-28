@@ -981,17 +981,24 @@ export function GraphsApp({
   // The labels' sizes as drawn, read after each render and before it's painted, so they're placed by what they really
   // take up; an estimate from the text stands in until a label has been drawn once.
   const labelEls = useRef(new Map<string, HTMLElement>());
-  const [labelSize, setLabelSize] = useState<Record<string, { w: number; h: number }>>({});
+  const [labelSize, setLabelSize] = useState<Record<string, { w: number; h: number; em?: number }>>({});
   useLayoutEffect(() => {
     let next: typeof labelSize | null = null;
     for (const [k, el] of labelEls.current) {
       const [w, h] = [el.offsetWidth, el.offsetHeight];
       const was = labelSize[k];
-      if (!was || Math.abs(was.w - w) > 0.5 || Math.abs(was.h - h) > 0.5) (next ??= { ...labelSize })[k] = { w, h };
+      if (!was || Math.abs(was.w - w) > 0.5 || Math.abs(was.h - h) > 0.5) {
+        // Its width in ems, which markFont sizes it by: kept while it's only the pixels' rounding that has changed it.
+        const em = w / parseFloat(getComputedStyle(el).fontSize);
+        (next ??= { ...labelSize })[k] = { w, h, em: was?.em && Math.abs(em / was.em - 1) < 0.03 ? was.em : em };
+      }
     }
     if (next) setLabelSize(next);
   });
   const measured = (k: string) => (el: HTMLElement | null) => void (el ? labelEls.current.set(k, el) : labelEls.current.delete(k));
+  // What Analyze Graph wrote for mark i (a tilted conic's exact equation can be twice as wide as the page), small enough
+  // to be read whole: the handheld runs it off the edge, and nothing else shows it.
+  const markFont = (i: number, base: number) => (size.w ? Math.min(base, (size.w * 0.97) / (labelSize[`p${i}`]?.em ?? 1)) : base);
   const axisBoxes = axisNumberBoxes(page, size.w, size.h, size.sw);
   const pointText = (m: { x: number; y: number; text?: [string, string] }) => (m.text ? m.text.join() : `${pageNumber(page, m.x)},${pageNumber(page, m.y)}`);
   const points = page.marks.flatMap((m, i) =>
@@ -1318,7 +1325,7 @@ export function GraphsApp({
             onClose={() => setSliderMenu(null)}
           />
         )}
-        <ConicMarks page={page} px={px} py={py} fs={fs} at={new Map([...pointAt, ...values.map((v) => [v.i, v] as const)])} measured={measured} shown={shown} />
+        <ConicMarks page={page} px={px} py={py} fs={fs} at={new Map([...pointAt, ...values.map((v) => [v.i, v] as const)])} measured={measured} font={markFont} shown={shown} />
         {(page.texts ?? []).map((t, i) => {
           // Plane Geometry alone shows only the texts put there (checked on a real CX II CAS).
           if (t.hidden || (showsPlane(page) && !t.plane)) return null;
@@ -1372,7 +1379,7 @@ export function GraphsApp({
               key={i}
               ref={measured(`p${i}`)}
               className={cn("pointer-events-none absolute flex w-max items-center whitespace-nowrap font-casui text-casInk", m.text ? "bg-casScreen/70" : "h-[1.3em]", shown(i))}
-              style={{ left: pointAt.get(i)?.left, top: pointAt.get(i)?.top, fontSize: fs * 0.95 }}
+              style={{ left: pointAt.get(i)?.left, top: pointAt.get(i)?.top, fontSize: markFont(i, fs * 0.95) }}
             >
               <span className="font-casmath text-[1.3em] leading-none">(</span>
               {m.text ? (
@@ -1833,6 +1840,7 @@ function ConicMarks({
   fs,
   at,
   measured,
+  font,
   shown,
 }: {
   page: GraphsPage;
@@ -1842,6 +1850,8 @@ function ConicMarks({
   /** Where each mark's writing goes, by its place in page.marks. */
   at: Map<number, { left: number; top: number; w: number; h: number; far?: boolean }>;
   measured: (key: string) => (el: HTMLElement | null) => void;
+  /** A mark's font size, from the one it has where it fits the page. */
+  font: (i: number, base: number) => number;
   /** What a label left out for want of room is drawn with. */
   shown: (i: number) => string | undefined;
 }) {
@@ -1888,13 +1898,13 @@ function ConicMarks({
       {lines.map(
         ({ m, i }) =>
           m.text && (
-            <div key={`l${i}`} ref={measured(`p${i}`)} className={cn(label, shown(i))} style={{ ...spot(i), color: relColour(page, m.rel), fontSize: fs }}>
+            <div key={`l${i}`} ref={measured(`p${i}`)} className={cn(label, shown(i))} style={{ ...spot(i), color: relColour(page, m.rel), fontSize: font(i, fs) }}>
               <MathView row={rowFor(m.text)} />
             </div>
           ),
       )}
       {chords.map((m) => (
-        <div key={`d${m.at}`} ref={measured(`p${m.at}`)} className={cn(label, "gap-[0.3em] text-casInk", shown(m.at))} style={{ ...spot(m.at), fontSize: fs * 0.95 }}>
+        <div key={`d${m.at}`} ref={measured(`p${m.at}`)} className={cn(label, "gap-[0.3em] text-casInk", shown(m.at))} style={{ ...spot(m.at), fontSize: font(m.at, fs * 0.95) }}>
           <MathView row={rowFor(m.text)} />
           <i className="font-casmath">u</i>
         </div>
@@ -1902,7 +1912,7 @@ function ConicMarks({
       {values.map(
         ({ m, i }) =>
           m.at && (
-            <div key={`v${i}`} ref={measured(`p${i}`)} className={cn(label, "text-casInk")} style={{ ...spot(i), fontSize: fs * 0.95 }}>
+            <div key={`v${i}`} ref={measured(`p${i}`)} className={cn(label, "text-casInk")} style={{ ...spot(i), fontSize: font(i, fs * 0.95) }}>
               <MathView row={rowFor(m.text ?? pageNumber(page, m.value))} />
             </div>
           ),

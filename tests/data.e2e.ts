@@ -2,6 +2,8 @@
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
+import { readFileSync } from "node:fs";
+import { decodeTns } from "../features/cas/tns/decode";
 import { installAssistant, openCalculator, type Tools } from "./helpers";
 
 /** Lists defined on the Calculator page, then a Data & Statistics page added after it. */
@@ -116,6 +118,22 @@ describe("data & statistics", () => {
     await expect(screen.getByRole("menuitem", /Force Categorical X$/)).toHaveCount(1);
     await expect(screen.getByRole("menuitem", /Remove X Variable$/)).toHaveCount(1);
     await expect(screen.getByRole("menuitem", /Box Plot$/)).toHaveCount(0);
+  });
+
+  test("lists worked out on the Calculator are offered to plot, and go into the .tns with the axes they're drawn on", async ({ app, screen, browser }) => {
+    await dataPage(app, screen, ["la:=seq(n,n,1,5)", "lb:=la*1.5", 'cs:={"a","b","a","b","a"}']);
+    await addVariable(screen, "X", "lb");
+    await addVariable(screen, "Y", "cs");
+    await screen.getByRole("group", "Keypad").getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /File$/).tap();
+
+    const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+
+    const problem = decodeTns(new Uint8Array(readFileSync(file.absolutePath))).xml.get("Problem1.xml") ?? "";
+    expect(problem).toContain("<n>lb</n><v>{1.5,3.,4.5,6.,7.5}</v>");
+    expect(problem).toContain('role="PrimaryNumeric">lb<');
+    expect(problem).toContain('role="SplitNominal">cs<');
+    expect(problem).toMatch(/horizontal"><dg:WorldMin>(9\.0+|8\.9+)E-00001<\/dg:WorldMin><dg:WorldMax>8\.10+E\+00000</);
   });
 
   test("Ctrl+Z takes back the plot type, then the variable, a change at a time", async ({ app, screen }) => {

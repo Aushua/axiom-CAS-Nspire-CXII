@@ -500,6 +500,31 @@ describe("pages", () => {
     await expect.poll(async () => (await browser.evaluate(labels)).seen).toBe(before.seen + 1);
   });
 
+  test("a directrix whose exact equation is wider than the page is written small enough to read whole", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");
+    await menu.tap();
+    for (const k of "327x^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "-3x*y-5y^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "+13x+11y=23") await calculator.press(k);
+    await calculator.press("Enter");
+    await menu.tap();
+    for (const m of [/Analyze Graph/, /Analyze Conics/, /Directrix/]) await screen.getByRole("menuitem", m).tap();
+    await screen.getByRole("status").filter({ hasText: "directrix" }).waitFor();
+
+    /** How far each equation runs past the graph's sides, in px. */
+    const past = () => {
+      const graph = document.querySelector('[role="img"][aria-label^="Graph of"]')!.getBoundingClientRect();
+      const equations = [...document.querySelectorAll('[role="application"] .w-max.whitespace-nowrap')].filter((e) => /^y=/.test(e.textContent ?? "")).map((e) => e.getBoundingClientRect());
+      return equations.map((e) => Math.round(Math.max(0, graph.left - e.left, e.right - graph.right)));
+    };
+
+    await expect.poll(() => browser.evaluate(past)).toEqual([0, 0]);
+  });
+
   test("a Geometry page's top bar shows its own angle, degrees, in a radian document", async ({ app, screen }) => {
     await app.open("/");
 

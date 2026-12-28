@@ -27,13 +27,14 @@ import { problemOf, withPlanes, type CasDocument, type GeometryPage, type Graphs
 import { buildTns } from "./encode";
 import { fromBase64 } from "./decode";
 import { pageShape, pictureXml, tiBmp, unpng } from "./picture";
-import { readDefinition, type Definition } from "../engine/program";
-import { accessFlags, blockText, definedVars, symType, toSymChars, typedLines, type SymVar } from "./sym";
+import { readDefinition, splitArgs, type Definition } from "../engine/program";
+import { accessFlags, blockText, definedVars, fromSymChars, symType, toSymChars, typedLines, type SymVar } from "./sym";
 import { tiLine, tiText, tiTree } from "./program-text";
 import { notesCardFields } from "../notes/tns";
 import { graphsCard, graphsSym, graphsUnwritten, otherSystems, sequenceSym, tiExpression, type UnwrittenKind } from "./geographer-write";
 import { geometryCard, geometryRegion, geometrySym, geometryUnwritten, isAngle } from "./geometry-write";
 import { dataGrapherCard, type DataLists } from "./datagrapher";
+import { evalNumber } from "../geometry/numeric";
 import { parseValues } from "../data/plot";
 import { onPage, pngPictures } from "../data/image";
 import { settingsFields } from "../state/doc-settings";
@@ -536,20 +537,23 @@ function symXml(pages: Page[], pending: string[], definitions: string[] = [], at
 /**
  * A problem's list as a Data & Statistics card needs it: whether it holds text
  * (categories, which the card marks on its axis) and its numbers (for the
- * window). From a Lists & Spreadsheet column of that name, else the list as it
- * came in with the file.
+ * window). From a Lists & Spreadsheet column of that name, else the engine's
+ * list (typed on the Calculator, in Notes or by a program: vars, from
+ * definedVars), else the list as it came in with the file.
  */
-function problemList(doc: CasDocument, problem: number, name: string): string | undefined {
+function problemList(doc: CasDocument, problem: number, name: string, vars: Map<string, SymVar>): string | undefined {
   for (const p of doc.pages)
     if (p.kind === "lists" && problemOf(p) === problem)
       for (const c of p.cols) if (c.name === name) return `{${(c.values?.length ? c.values : c.cells).filter((v) => v !== "").join(",")}}`;
+  const own = vars.get(name);
+  if (own) return own.t === 1 ? fromSymChars(own.value) : undefined;
   const def = (doc.pendingSym?.[String(problem)] ?? []).find((s) => s.startsWith(`${name}:=`));
   return def?.slice(name.length + 2);
 }
 
-function dataLists(doc: CasDocument, problem: number): DataLists {
+function dataLists(doc: CasDocument, problem: number, vars: Map<string, SymVar>, angle: Settings["angle"]): DataLists {
   // Every name the problem already uses, so a plotted value's name (v1 …) takes none of them.
-  const used = new Set<string>();
+  const used = new Set([...vars.keys()].map((n) => n.toLowerCase()));
   const add = (text: string | undefined, re: RegExp) => { for (const m of (text ?? "").matchAll(re)) used.add(m[1]!.toLowerCase()); };
   for (const s of doc.pendingSym?.[String(problem)] ?? []) add(s, /^\s*([\w.]+)\s*(?:\(|:=)/g);
   add(doc.tnsProblems?.[String(problem)]?.sym, /<n>([^<]+)<\/n>/g);
@@ -565,11 +569,13 @@ function dataLists(doc: CasDocument, problem: number): DataLists {
       used.add(`${base}${k}`);
       return `${base}${k}`;
     },
-    categorical: (name: string) => /"/.test(problemList(doc, problem, name) ?? ""),
+    categorical: (name: string) => /"/.test(problemList(doc, problem, name, vars) ?? ""),
+    groups: (name: string) => parseValues((problemList(doc, problem, name, vars) ?? "").trim().replace(/^\{|\}$/g, "")).cats,
     numbers: (name: string) => {
-      const v = problemList(doc, problem, name);
+      const v = problemList(doc, problem, name, vars);
       if (!v || /"/.test(v)) return undefined;
-      const nums = parseValues(v.trim().replace(/^\{|\}$/g, "")).nums;
+      // Exact values too: 1/3, √(2), π.
+      const nums = splitArgs(v.trim().replace(/^\{|\}$/g, "")).map((t) => evalNumber(t, {}, angle));
       return nums.length && nums.every(Number.isFinite) ? nums : undefined;
     },
   };
@@ -849,7 +855,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
       const { des: _des, ...rest } = p;
       return rest;
     });
-    const lists = dataLists(doc, n);
+    const lists = dataLists(doc, n, definedVars(defs ?? []), settings.angle);
     const cards: string[] = [];
     /** Which page each card holds, to put two side-by-side apps back on one card. */
     const owner: number[] = [];

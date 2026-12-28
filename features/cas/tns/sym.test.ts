@@ -12,7 +12,7 @@ import { newPage, type CasDocument } from "../state/document";
 import { decodeTns } from "./decode";
 import { exportTns, pendingVar } from "./export";
 import { statements, type SymEntry } from "./import";
-import { definedVars, fromSymChars, storedValueKey, storesToValue, symType, tiValue, toSymChars, typedLines, withStoredValues } from "./sym";
+import { definedVars, fromSymChars, listDigits, listVars, storedValueKey, storesToValue, symType, tiValue, toSymChars, typedLines, withStoredValues } from "./sym";
 
 const src = (text: string) => `src_${/Define\s+(?:Lib\w+\s+)?(\w+)/.exec(text)![1]}_:="${encodeSource(text)}"`;
 
@@ -230,6 +230,25 @@ describe("a variable worked out from others", () => {
     expect(definedVars(out).get("f")).toMatchObject({ t: 6, value: "a*x" });
     // A value read for other definitions (another problem's a) isn't used.
     expect(withStoredValues(["a:=7", "b:=a^2"], values)).toEqual(["a:=7", "b:=a^2"]);
+  });
+});
+
+describe("a problem's lists", () => {
+  it("are the variables left holding one, not a matrix, a function or one purged or replaced", () => {
+    const defs = ["la:=[1,2]", 'cs:=["a","b"]', "m:=[[1,2],[3,4]]", "cas_row_r_:=1", "r:=[1,2]", "f(x_p_):=[x_p_,1]", "lb:=[3]", "purge(lb)", "lc:=[4]", "lc:=5", "ld:=1", "ld:=[6]"];
+    expect([...listVars(defs)]).toEqual([["la", "[1,2]"], ["cs", '["a","b"]'], ["ld", "[6]"]]);
+  });
+
+  it("are read back once worked out, {1,2.5}*1.5 as much as la*2, and not as typed", () => {
+    expect([...storesToValue(["la:=[1,2.5]", "lb:=[1,2.5] .* 1.5", "lc:=1.5*[1,2]", "ld:=[-1,2.5e-3,\"a-b\"]"]).keys()]).toEqual(["lb", "lc"]);
+  });
+
+  it("keep the handheld's 14 digits of a decimal, and an exact number as it is", () => {
+    expect(listDigits("[0.333333333333,2.0,1/3]", "[0.33333333333333331,2.0000000000000000,0.33333333333333331]")).toBe("[0.33333333333333,2.0,1/3]");
+    expect(listDigits("[1.5e-20,-0.25]", "[1.5000000000000000e-20,-0.25]")).toBe("[1.5e-20,-0.25]");
+    expect(listDigits('["a",1.5]', '["a",1.5]')).toBeNull();
+    expect(listDigits("[1.5*x,2]", "[1.5*x,2.0]")).toBeNull();
+    expect(listDigits("5.5", "5.5")).toBeNull();
   });
 });
 
