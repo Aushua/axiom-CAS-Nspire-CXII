@@ -30,7 +30,9 @@ const SHOW = Number(opt("show", 15));
 
 // The calculator's own modules, loaded through Vite with the app's configuration, so an import that works
 // in the app works here too (@/…, a new file, one without its extension).
-const vite = await createServer({ root, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
+// Its cache is its own: written in the dev server's, it would leave that one short of packages, and the app
+// would reload as it found each (mid-test, in e2e).
+const vite = await createServer({ root, cacheDir: path.join(root, "node_modules/.vite-check"), logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] } });
 const load = (file) => vite.ssrLoadModule(`/features/cas/${file}`);
 const { evaluate, setupCommands, DEFAULT_SETTINGS } = await load("engine/evaluate.ts");
 const { parse } = await load("math/ast.ts");
