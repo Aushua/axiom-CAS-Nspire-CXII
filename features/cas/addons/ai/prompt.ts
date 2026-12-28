@@ -137,7 +137,7 @@ Sounds good.
 After sketching a parabola, "why is it a minimum?" No tools. Reply:
 The coefficient of $x^2$ is positive, so the parabola opens upwards and its turning point is the lowest point on the curve.
 
-After graphing $y = x^2 - 4$ on 1.1 Graphs, "change it to x² − 9". plot_function x^2-9 with n 1 (the marks found on the old curve go with it), then analyze_graph again for what was marked before. Reply:
+After graphing $y = x^2 - 4$ on 1.1 Graphs, "change it to x² − 9". plot_function x^2-9 with n 1 (the marks found on the old curve move to the new one), then analyze_graph again to read what was marked before. Reply:
 Changed on 1.1 Graphs: $f_1(x) = x^2 - 9$, crossing the $x$-axis at $(-3, 0)$ and $(3, 0)$.
 
 A regression question in four parts. Reply:

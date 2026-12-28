@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Undo, per page (cas-app.tsx keeps one set of stacks per page id). Calculator
- * and Graphs pages undo their entry line (and a Calculator page its history);
- * a Geometry page undoes its objects, one drag of a point being one step. An
+ * and Graphs pages undo their entry line (and a Calculator page its history, a
+ * Graphs page what Analyze Graph marked); a Geometry page undoes its objects, one drag of a point being one step. An
  * evaluated line, or a function entered on a Graphs page, is a wall: what it
  * defined is already in the engine, so undo stops there.
  *
@@ -14,7 +14,7 @@
 import { linkedNames } from "../lists/sheet";
 import type { EditState } from "../math/editor";
 import type { GeoObj } from "../geometry/model";
-import type { CasDocument, DataStatsPage, HistoryEntry, ListsColumn, ListsPage, Page } from "./document";
+import type { CasDocument, DataStatsPage, GraphsPage, HistoryEntry, ListsColumn, ListsPage, Page, PagePicture } from "./document";
 
 /** One item of a list set to a value: a point dragged in Data & Statistics, which changes the data. */
 export type ListItem = { name: string; index: number; value: string | number };
@@ -22,6 +22,10 @@ export type ListItem = { name: string; index: number; value: string | number };
 /** What undo puts back on a page: its entry line, and on a Calculator page its history; on a Geometry page, its objects. */
 export type UndoSnap = {
   edit?: EditState;
+  /** What Analyze Graph had marked on a Graphs page, for a step that changed it. */
+  marks?: GraphsPage["marks"];
+  /** The picture behind a Graphs or a Geometry page, for a step that added, moved or removed it (null: there was none). */
+  image?: PagePicture | null;
   history?: HistoryEntry[];
   objects?: GeoObj[];
   /** A Lists & Spreadsheet page as it was, and what the names the step brought in meant before it (their definitions, none for a new name). */
@@ -66,7 +70,13 @@ export function undoStep(d: CasDocument, back: boolean, all: Map<number, UndoSta
   const from = back ? stacks?.past : stacks?.future;
   const snap = from?.pop();
   if (!stacks || !snap) return d;
-  (back ? stacks.future : stacks.past).push(p.kind === "geometry" ? { objects: p.objects } : { edit: p.edit, ...(p.kind === "calculator" ? { history: p.history } : {}) });
+  if (snap.image !== undefined && (p.kind === "graphs" || p.kind === "geometry")) {
+    (back ? stacks.future : stacks.past).push({ image: p.image ?? null });
+    stacks.typing = false;
+    stacks.moving = null;
+    return { ...d, pages: d.pages.map((q) => (q === p ? { ...p, image: snap.image ?? undefined, imageSel: undefined } : q)) };
+  }
+  (back ? stacks.future : stacks.past).push(p.kind === "geometry" ? { objects: p.objects } : { edit: p.edit, ...(p.kind === "calculator" ? { history: p.history } : snap.marks ? { marks: p.marks } : {}) });
   stacks.typing = false;
   stacks.moving = null;
   const pages = d.pages.slice();
@@ -75,7 +85,7 @@ export function undoStep(d: CasDocument, back: boolean, all: Map<number, UndoSta
       ? { ...p, objects: snap.objects ?? p.objects, tool: p.tool && { ...p.tool, picked: [] }, sel: null }
       : p.kind === "calculator"
         ? { ...p, edit: snap.edit ?? p.edit, history: snap.history ?? p.history, sel: null }
-        : { ...p, edit: snap.edit ?? p.edit };
+        : { ...p, edit: snap.edit ?? p.edit, ...(snap.marks ? { marks: snap.marks, selected: undefined } : {}) };
   return { ...d, pages };
 }
 
@@ -282,6 +292,19 @@ export function movedPoint(a: GeoObj[], b: GeoObj[]): string | null {
 export function recordStep(all: Map<number, UndoStacks>, p: Page, n: Page, typing: boolean, ctx: StepContext = {}): void {
   if (p.kind === "lists" && n.kind === "lists") return recordSheet(stacksOf(all, p.id), p, n, typing, ctx);
   if (p.kind === "datastats" && n.kind === "datastats") return recordPlot(stacksOf(all, p.id), p, n, ctx);
+  if ((p.kind === "geometry" || p.kind === "graphs") && n.kind === p.kind && n.image !== p.image) {
+    const stacks = stacksOf(all, p.id);
+    stacks.future = [];
+    stacks.typing = false;
+    // The same change seen twice (React runs updaters twice in development) is one step.
+    if (stacks.past[stacks.past.length - 1]?.image === (p.image ?? null)) return;
+    // A run of nudges or one drag is one step.
+    const run = p.image && n.image && p.imageSel && n.imageSel ? "image" : null;
+    if (run && stacks.moving === run) return;
+    push(stacks, { image: p.image ?? null });
+    stacks.moving = run;
+    return;
+  }
   if (p.kind === "geometry" && n.kind === "geometry") {
     const stacks = all.get(p.id) ?? { past: [], future: [], typing: false };
     all.set(p.id, stacks);
@@ -322,13 +345,14 @@ export function recordStep(all: Map<number, UndoStacks>, p: Page, n: Page, typin
   const removed = p.kind === "calculator" && n.kind === "calculator" && n.history.length < p.history.length;
   // Moving the cursor ends a run of typing.
   if (!typing) stacks.typing = false;
-  if (n.edit.row === p.edit.row && !removed) return;
+  const marked = p.kind === "graphs" && n.kind === "graphs" && n.marks !== p.marks && !(p.placing && n.marks.length === p.marks.length);
+  if (n.edit.row === p.edit.row && !removed && !marked) return;
   const top = stacks.past[stacks.past.length - 1];
   stacks.future = [];
   // The same change seen twice (React runs state updaters twice in development) is one step.
-  if (top?.edit === p.edit) return;
+  if (top?.edit === p.edit && (!marked || top.marks === p.marks)) return;
   if (typing && stacks.typing && top) return;
-  stacks.past.push({ edit: p.edit, ...(p.kind === "calculator" ? { history: p.history } : {}) });
+  stacks.past.push({ edit: p.edit, ...(p.kind === "calculator" ? { history: p.history } : marked ? { marks: p.marks } : {}) });
   if (stacks.past.length > UNDO_LIMIT) stacks.past.shift();
   stacks.typing = typing;
 }

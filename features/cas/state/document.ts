@@ -199,6 +199,9 @@ export type Slider = {
 /** A scatter plot (s1 …): an x list and a y list, by variable name. */
 export type ScatterPlot = { n: number; x: string; y: string; hidden?: boolean };
 
+/** A picture behind a Graphs or a Geometry page: a data URL, and its box as fractions of the page's width (x, w) and height (y, h). */
+export type PagePicture = { src: string; x: number; y: number; w: number; h: number };
+
 export type GraphsPage = {
   kind: "graphs";
   id: number;
@@ -207,10 +210,13 @@ export type GraphsPage = {
   hideScale?: boolean;
   /** The imported card, written back unchanged on export while the page is unedited. */
   xml?: string;
-  /** A picture behind the graph, as a .tns brings it: a data URL, and its box as fractions of the page's width (x, w) and height (y, h). */
-  image?: { src: string; x: number; y: number; w: number; h: number };
   /** Graphs take their colours by their own number, in the handheld's order (graphs/colours.ts); unset on pages from before, which keep theirs. */
   numbered?: true;
+  image?: PagePicture;
+  /** Select ▸ Image is moving the picture. */
+  imageSel?: boolean;
+  /** The last mark, an eccentricity or a radius, is being put somewhere: it follows the pointer until a click. */
+  placing?: boolean;
   functions: GraphFunction[];
   /** Missing on documents saved before relations existed. */
   relations?: GraphRelation[];
@@ -542,6 +548,9 @@ export type GeometryPage = {
   objects: GeoObj[];
   tool?: { name: GeoTool; picked: string[] } | null;
   sel?: string | null;
+  image?: PagePicture;
+  /** Select ▸ Image is moving the picture. */
+  imageSel?: boolean;
   axes?: boolean;
   grid?: boolean;
   /** View ▸ Show Analytic Window: a framed window around the origin with numbered axes, where coordinates are read. */
@@ -693,8 +702,8 @@ export const graphMeasures = (p: GraphsPage, angle: AngleUnit): { angle: AngleUn
  * an imported page's original card still true to it.
  */
 const VIEW_ONLY: Partial<Record<Page["kind"], ReadonlySet<string>>> = {
-  graphs: new Set(["tool", "editing", "entryKind", "edit", "parDraft", "zoomBox", "selected", "mathDraw", "pathPlot"]),
-  geometry: new Set(["tool", "sel", "view"]),
+  graphs: new Set(["tool", "editing", "entryKind", "edit", "parDraft", "zoomBox", "selected", "mathDraw", "pathPlot", "imageSel", "placing"]),
+  geometry: new Set(["tool", "sel", "view", "imageSel"]),
   datastats: new Set(["imageSel"]),
 };
 

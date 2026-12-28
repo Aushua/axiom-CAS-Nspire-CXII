@@ -8,6 +8,7 @@
  * CAS). The view (graphs-app.tsx) works out the target; this file is the
  * rest, pure.
  */
+import { graphsOf, ownerFn } from "./family";
 import { functionMarks, relationMarks } from "./model";
 import type { GraphsPage } from "../state/document";
 import { parStart } from "./graph-keys";
@@ -182,7 +183,8 @@ export function deleteObjs(p: GraphsPage, objs: GraphObj[]): GraphsPage {
 export function traceOn(p: GraphsPage, g: GraphRef): GraphsPage {
   const w = p.window;
   const x = w.xmin < 0 && w.xmax > 0 ? 0 : (w.xmin + w.xmax) / 2;
-  if (g.kind === "fn") return { ...p, editing: null, tool: { kind: "trace", fn: g.n, x } };
+  // A family's trace starts on its first graph.
+  if (g.kind === "fn") return { ...p, editing: null, tool: { kind: "trace", fn: graphsOf(p).find((n) => ownerFn(n) === g.n) ?? g.n, x } };
   const fn = p.functions[0]?.n ?? 1;
   if (g.kind === "rel") return { ...p, editing: null, tool: { kind: "trace", fn, x, curve: { kind: "rel", n: g.n, at: NaN } } };
   const c = (p.parametrics ?? []).find((q) => q.n === g.n && !q.polar === !g.polar);

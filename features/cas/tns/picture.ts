@@ -5,9 +5,13 @@
  * bytes after where the BMP format puts them (the third one cut short), so a
  * browser's own BMP decoder draws nothing. Every such picture is RGB565, so a
  * 16-bit BMP is read here as that and written out again as a PNG; any other
- * file is passed through as it is. Pure, so it's tested in Node.
+ * file is passed through as it is. Going back, a PNG is written as such a BMP,
+ * the only kind the handheld draws: a PNG or a JPEG shows nothing there and can
+ * freeze it, and a 24-bit BMP comes out as noise (checked on a real CX II CAS).
+ * Pure, so it's tested in Node.
  */
-import { zlibSync } from "fflate";
+import { unzlibSync, zlibSync } from "fflate";
+import type { PagePicture } from "../state/document";
 
 const u16 = (b: Uint8Array, at: number) => b[at]! | (b[at + 1]! << 8);
 const u32 = (b: Uint8Array, at: number) => (b[at]! | (b[at + 1]! << 8) | (b[at + 2]! << 16) | (b[at + 3]! << 24)) >>> 0;
@@ -77,4 +81,112 @@ export function drawable(name: string, bytes: Uint8Array): { mime: string; bytes
   if (ext === "gif") return { mime: "image/gif", bytes };
   const px = bmp565(bytes);
   return px ? { mime: "image/png", bytes: png(px.width, px.height, px.rgba) } : { mime: "image/bmp", bytes };
+}
+
+/**
+ * A PNG's pixels as RGBA: what png() writes and what a browser's canvas does
+ * (8-bit RGB or RGBA, not interlaced); null for any other file.
+ */
+export function unpng(b: Uint8Array): { width: number; height: number; rgba: Uint8Array } | null {
+  const be = (at: number) => ((b[at]! << 24) | (b[at + 1]! << 16) | (b[at + 2]! << 8) | b[at + 3]!) >>> 0;
+  if (b.length < 45 || be(0) !== 0x89504e47) return null;
+  const [width, height, colour] = [be(16), be(20), b[25]];
+  if (b[24] !== 8 || (colour !== 2 && colour !== 6) || b[28] !== 0 || !width || !height || width * height > 4096 * 4096) return null;
+  const data: Uint8Array[] = [];
+  for (let at = 8; at + 12 <= b.length; at += 12 + be(at)) if (be(at + 4) === 0x49444154) data.push(b.subarray(at + 8, at + 8 + be(at)));
+  const packed = new Uint8Array(data.reduce((n, d) => n + d.length, 0));
+  data.reduce((at, d) => (packed.set(d, at), at + d.length), 0);
+  const size = colour === 6 ? 4 : 3;
+  const stride = width * size;
+  let raw: Uint8Array;
+  try {
+    raw = unzlibSync(packed);
+  } catch {
+    return null;
+  }
+  if (raw.length < (stride + 1) * height) return null;
+  const px = new Uint8Array(stride * height);
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)]!;
+    for (let i = 0; i < stride; i++) {
+      const at = y * stride + i;
+      // left, up and upLeft: the same colour in the pixels before and above it.
+      const left = i >= size ? px[at - size]! : 0;
+      const up = y ? px[at - stride]! : 0;
+      const upLeft = y && i >= size ? px[at - stride - size]! : 0;
+      const [dl, du, dc] = [Math.abs(up - upLeft), Math.abs(left - upLeft), Math.abs(left + up - 2 * upLeft)];
+      const guess = [0, left, up, (left + up) >> 1, dl <= du && dl <= dc ? left : du <= dc ? up : upLeft][filter] ?? 0;
+      px[at] = raw[y * (stride + 1) + 1 + i]! + guess;
+    }
+    for (let x = 0; x < width; x++) {
+      const [from, to] = [y * stride + x * size, (y * width + x) * 4];
+      for (let k = 0; k < 3; k++) rgba[to + k] = px[from + k]!;
+      rgba[to + 3] = size === 4 ? px[from + 3]! : 255;
+    }
+  }
+  return { width, height, rgba };
+}
+
+/** TI's BMP header: the format's 54 bytes and its colour masks. */
+const BMP_HEADER = 66;
+
+/** RGBA pixels as TI's 16-bit BMP (bmp565 reads it back), with white under anything see-through. */
+export function tiBmp(width: number, height: number, rgba: Uint8Array): Uint8Array {
+  const stride = Math.ceil((width * 2) / 4) * 4;
+  const b = new Uint8Array(BMP_HEADER + stride * height);
+  const dv = new DataView(b.buffer);
+  b.set([0x42, 0x4d]);
+  dv.setUint32(2, b.length, true);
+  dv.setUint32(10, BMP_HEADER, true);
+  dv.setUint32(14, 52, true);
+  dv.setInt32(18, width, true);
+  dv.setInt32(22, height, true);
+  dv.setUint16(26, 1, true);
+  dv.setUint16(28, 16, true);
+  dv.setUint32(30, 3, true);
+  dv.setUint32(34, stride * height, true);
+  // The masks where TI has them, two bytes past the format's own place.
+  dv.setUint32(56, 0xf800, true);
+  dv.setUint32(60, 0x07e0, true);
+  dv.setUint16(64, 0x001f, true);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const at = (y * width + x) * 4;
+      const a = rgba[at + 3]! / 255;
+      const c = (k: number, top: number) => Math.round(((rgba[at + k]! * a + 255 * (1 - a)) * top) / 255);
+      dv.setUint16(BMP_HEADER + (height - 1 - y) * stride + x * 2, (c(0, 31) << 11) | (c(1, 63) << 5) | c(2, 31), true);
+    }
+  return b;
+}
+
+/**
+ * The card keeps a picture's box as fractions of its page (318 by 212 of the
+ * handheld's pixels, less in a Page Layout), and the handheld draws the picture
+ * 5 pixels inside it on every side (checked on a real CX II CAS). So the box the
+ * card gives, and the one the picture is seen in, each from the other.
+ */
+type Region = { w: number; h: number };
+type Box = Omit<PagePicture, "src">;
+const INSET = 5;
+const inset = (b: Box, by: number, r: Region): Box => {
+  const [x, y] = [by / (318 * r.w), by / (212 * r.h)];
+  return { x: b.x + x, y: b.y + y, w: b.w - 2 * x, h: b.h - 2 * y };
+};
+export const seenBox = (card: Box, region: Region = { w: 1, h: 1 }): Box => inset(card, INSET, region);
+export const cardBox = (seen: Box, region: Region = { w: 1, h: 1 }): Box => inset(seen, -INSET, region);
+
+/** The card's Image widget (Insert ▸ Image in TI's software), and the settings it stands with: without those the handheld draws it 10 pixels across. */
+export function pictureXml(name: string, px: { width: number; height: number }, image: Box, region: Region = { w: 1, h: 1 }): string {
+  const b = cardBox(image, region);
+  const [w, h] = [318 * region.w, 212 * region.h];
+  const n = (v: number) => v.toFixed(6);
+  return (
+    "<gg:icmode>1</gg:icmode><gg:isx>0</gg:isx><gg:isy>0</gg:isy><gg:isw>0</gg:isw><gg:ish>0</gg:ish>" +
+    `<gg:imgx>${Math.round(b.x * w)}</gg:imgx><gg:imgy>${Math.round(b.y * h)}</gg:imgy>` +
+    `<gg:wdgt type="Image"><gg:path></gg:path><gg:name>${name}</gg:name><gg:width>${px.width}</gg:width><gg:height>${px.height}</gg:height>` +
+    `<gg:crop x="0" y="0" w="${px.width}" h="${px.height}"/><gg:scfactorw>${n((b.w * w) / px.width)}</gg:scfactorw><gg:scfactorh>${n((b.h * h) / px.height)}</gg:scfactorh>` +
+    `<gg:ratiox>${n(b.x)}</gg:ratiox><gg:ratioy>${n(b.y)}</gg:ratioy><gg:ratiow>${n(b.w)}</gg:ratiow><gg:ratioh>${n(b.h)}</gg:ratioh>` +
+    "<gg:transp>0</gg:transp><gg:appstate>-1</gg:appstate><gg:ispinned>0</gg:ispinned><gg:bg>1</gg:bg></gg:wdgt>"
+  );
 }

@@ -303,6 +303,11 @@ describe("what a 3D graph can't have, which the handheld refuses", () => {
     ["ro", { body: "evalf(sign((x)*10^(1))*floor(abs((x)*10^(1))*(1+10^(-13))+1/2)/10^(1))" }],
     ["r", { body: "{return(regroup(x^2));}" }],
     ["n", { body: "m(x)+1" }],
+    // As the engine keeps x*5%, (x+1)° and x and true, and a hundredth of x+1 that isn't a percentage.
+    ["pc", { body: "regroup(x*((5)/100))" }],
+    ["deg", { body: "regroup(((x+1)*acos(-1)/180)*2)" }],
+    ["both", { body: "x and true" }],
+    ["cent", { body: "regroup(x*(x+1)/100)" }],
     ["fine", { body: "regroup(normal(sec(x))*surd(asin(x),3)+logb(x,2))" }],
   ]);
   it("a condition: a |, a comparison, when or piecewise, typed or in a function it calls", () => {
@@ -310,12 +315,12 @@ describe("what a 3D graph can't have, which the handheld refuses", () => {
     for (const t of ["x*y/5", "sq(x)-abs(y)", "sin(x)*k", "loop(x)"]) expect(refused3d(t, own), t).toBeNull();
   });
   it("any function but its own few, in the graph or in a function it calls", () => {
-    const says: [string, string][] = [["max(x,y)", "max("], ["2*Σ(n*x,n,1,3)", "Σ("], ["d(x^2,x)", "d("], ["gcd(6,4)*x", "gcd("], ["approx(x)", "approx("], ["m(x)", "m("], ["n(x)", "n("], ["mo(x)", "mo("], ["ro(x)", "ro("], ["r(x)*y", "r("]];
+    const says: [string, string][] = [["max(x,y)", "max("], ["2*Σ(n*x,n,1,3)", "Σ("], ["d(x^2,x)", "d("], ["gcd(6,4)*x", "gcd("], ["approx(x)", "approx("], ["m(x)", "m("], ["n(x)", "n("], ["mo(x)", "mo("], ["ro(x)", "ro("], ["r(x)*y", "r("], ["median(x)", "median("], ["pc(x)", "pc("], ["deg(x)", "deg("], ["both(x)", "both("]];
     for (const [t, what] of says) expect(refused3d(t, own), t).toBe(what);
     // k(x+1) calls k, and a function that isn't there is no use either.
     expect([refused3d("k(x+1)", own), refused3d("x(y+1)", own)]).toEqual(["k(", "x("]);
-    for (const [t, sign] of [["x!", "!"], ["{1,x}", "{"], ["∫(t,t,0,x)", "∫"], ["x%*y", "%"], ["30°*x", "°"]] as const) expect(refused3d(t, own), t).toBe(sign);
-    for (const t of ["abs(x)-sign(y)", "int(x)+floor(y)+ceiling(x)", "ℯ^(x)*ln(y)+log(x,2)", "√(x)+root(y,3)", "real(x)+imag(y)+conj(x)", "sin⁻¹(x/5)+tanh(y)+coth⁻¹(x)", "fine(x)"]) expect(refused3d(t, own), t).toBeNull();
+    for (const [t, sign] of [["x!", "!"], ["{1,x}", "{"], ["∫(t,t,0,x)", "∫"], ["x%*y", "%"], ["30°*x", "°"], ["x and true", "and"], ["x or y", "or"], ["not x", "not"], ["x xor y", "xor"]] as const) expect(refused3d(t, own), t).toBe(sign);
+    for (const t of ["abs(x)-sign(y)", "int(x)+floor(y)+ceiling(x)", "ℯ^(x)*ln(y)+log(x,2)", "√(x)+root(y,3)", "real(x)+imag(y)+conj(x)", "sin⁻¹(x/5)+tanh(y)+coth⁻¹(x)", "fine(x)", "cent(x)", "android*x+nor2"]) expect(refused3d(t, own), t).toBeNull();
   });
 });
 

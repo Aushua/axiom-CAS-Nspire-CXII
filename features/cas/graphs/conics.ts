@@ -5,9 +5,10 @@
  * asymptotes, radius, eccentricity and latus rectum. A tilted conic (B ≠ 0)
  * is turned to line up with the axes, worked out there, and turned back.
  * Each result keeps its exact form where it has one (surd.ts), as the handheld
- * writes it: (√(7),0), y=8·√(3)/3+1, 9/2 u (checked on a real CX II CAS).
+ * writes it: (√(7),0), y=8·√(3)/3+1, 9/2 u, 3·√(22·(√(5)+2))/11 (checked on a
+ * real CX II CAS).
  */
-import { add, neg, over, root, sub, surdText, times, whole, type Surd } from "./surd";
+import { add, isSum, neg, over, root, sub, surdText, times, whole, type Surd } from "./surd";
 
 export type Conic =
   | { kind: "circle"; centre: Pt; r: number }
@@ -19,8 +20,8 @@ export type Pt = [number, number];
 /** A conic whose numbers keep their exact form. */
 export type ExactConic =
   | { kind: "circle"; centre: ExactPt; r: Surd }
-  /** a2 and b2: the squares of half the main axis (an ellipse's long one, a hyperbola's from vertex to vertex) and half the other; along: the main axis's direction. */
-  | { kind: "ellipse" | "hyperbola"; centre: ExactPt; a2: Surd; b2: Surd; along: ExactPt }
+  /** a2 and b2: the squares of half the main axis (an ellipse's long one, a hyperbola's from vertex to vertex) and half the other; along: the main axis's direction; asymptotes: a hyperbola's two directions. */
+  | { kind: "ellipse" | "hyperbola"; centre: ExactPt; a2: Surd; b2: Surd; along: ExactPt; asymptotes: ExactPt[] }
   /** p: from the vertex to the focus, along the axis. */
   | { kind: "parabola"; vertex: ExactPt; p: Surd; along: ExactPt };
 
@@ -93,10 +94,18 @@ export function exactConic(terms: Surd[]): ExactConic | null {
   if (a2.v * c2.v > 0) {
     if (P.v < 0) return null;
     if (Math.abs(P.v - Q.v) < 2e-9 * Math.max(P.v, Q.v)) return { kind: "circle", centre, r: root(P) };
-    return P.v > Q.v ? { kind: "ellipse", centre, a2: P, b2: Q, along: alongU } : { kind: "ellipse", centre, a2: Q, b2: P, along: rightwards(alongV) };
+    return P.v > Q.v ? { kind: "ellipse", centre, a2: P, b2: Q, along: alongU, asymptotes: [] } : { kind: "ellipse", centre, a2: Q, b2: P, along: rightwards(alongV), asymptotes: [] };
   }
   // A hyperbola opens along u when P > 0, else along v.
-  return P.v > 0 ? { kind: "hyperbola", centre, a2: P, b2: neg(Q), along: alongU } : { kind: "hyperbola", centre, a2: Q, b2: neg(P), along: rightwards(alongV) };
+  const [m2, n2, along] = P.v > 0 ? [P, neg(Q), alongU] : [Q, neg(P), rightwards(alongV)];
+  // Far out only Ax² + Bxy + Cy² counts: its two lines, straight from the coefficients, where turning gives roots of roots.
+  const wide = root(sub(square(B), times(whole(4), times(A, C))));
+  const lines: ExactPt[] = tiny(C.v, scale) ? [[whole(0), whole(1)], [B, neg(A)]] : [wide, neg(wide)].map((w) => [whole(1), over(sub(w, B), times(whole(2), C))]);
+  // The one turned back from the main axis first.
+  const t = -Math.sqrt(n2.v / m2.v);
+  const first = [along[0].v - t * along[1].v, along[1].v + t * along[0].v] as const;
+  const off = (d: ExactPt) => Math.abs(d[0].v * first[1] - d[1].v * first[0]) / Math.hypot(d[0].v, d[1].v);
+  return { kind: "hyperbola", centre, a2: m2, b2: n2, along, asymptotes: lines.sort((p, q) => off(p) - off(q)) };
 }
 
 /**
@@ -157,9 +166,7 @@ export function feature(k: ExactConic, f: ConicFeature, decimal: (v: number) => 
       return out;
     case "asymptotes": {
       if (k.kind !== "hyperbola") return null;
-      // Along (a, ±b): over a, so the slope keeps to one root.
-      const slope = root(over(k.b2, k.a2));
-      for (const m of [neg(slope), slope]) line(origin, [sub(c, times(m, s)), add(s, times(m, c))], "asymptote");
+      for (const d of k.asymptotes) line(origin, d, "asymptote");
       return out;
     }
     case "latus": {
@@ -187,7 +194,7 @@ function lineText(p: ExactPt, [dx, dy]: ExactPt, written: (v: Surd) => string): 
   const m = over(dy, dx);
   if (tiny(m.v, 1)) return `y=${written(p[1])}`;
   const [slope, up] = [written(m), sub(p[1], times(m, p[0]))];
-  const mx = slope === "1" ? "x" : slope === "-1" ? "-x" : `${slope}*x`;
+  const mx = slope === "1" ? "x" : slope === "-1" ? "-x" : isSum(m) ? `(${slope})*x` : `${slope}*x`;
   const k = written(up);
   return `y=${mx}${tiny(up.v, 1) ? "" : k.startsWith("-") ? k : `+${k}`}`;
 }

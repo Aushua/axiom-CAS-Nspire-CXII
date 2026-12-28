@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { typeChar } from "../math/editor";
 import { listsKey, pasteCells, setCellColour, startFill, startResize } from "../lists/sheet";
 import type { Key } from "../keys";
-import { newPage, type CalculatorPage, type CasDocument, type DataStatsPage, type GeometryPage, type ListsPage, type Page } from "./document";
+import { newPage, type CalculatorPage, type CasDocument, type DataStatsPage, type GeometryPage, type GraphsPage, type ListsPage, type Page } from "./document";
 import { carrySheet, joinSteps, recordDrag, recordStep, undoStep, type Settle, type StepContext, type UndoStacks } from "./undo";
 
 const doc = (p: Page): CasDocument => ({ title: "t", active: 0, pages: [p] });
@@ -30,6 +30,44 @@ describe("undo", () => {
     recordStep(all, b, done, false);
     expect(all.get(a.id)!.past).toEqual([]);
     expect(undoStep(doc(done), true, all)).toEqual(doc(done));
+  });
+  it("a mark Analyze Graph left is undone on its own, and redo puts it back", () => {
+    const all = new Map<number, UndoStacks>();
+    const a = newPage("graphs") as GraphsPage;
+    const b: GraphsPage = { ...a, marks: [{ kind: "slope", fn: 1, x: 1, y: 1, value: 2 }] };
+    recordStep(all, a, b, false);
+    const back = undoStep(doc(b), true, all);
+    expect((back.pages[0] as GraphsPage).marks).toEqual([]);
+    expect((undoStep(back, false, all).pages[0] as GraphsPage).marks).toEqual(b.marks);
+  });
+  it("undoes a picture's nudges as one step and its insertion as another, on Graphs and Geometry pages", () => {
+    for (const kind of ["graphs", "geometry"] as const) {
+      const all = new Map<number, UndoStacks>();
+      const a = newPage(kind) as GraphsPage | GeometryPage;
+      const image = { src: "data:,", x: 0.2, y: 0.2, w: 0.5, h: 0.4 };
+      const step = (p: GraphsPage | GeometryPage, more: Partial<GraphsPage>) => {
+        const n = { ...p, ...more } as typeof p;
+        recordStep(all, p, n, false);
+        return n;
+      };
+      const put = step(a, { image, imageSel: true });
+      const moved = step(step(put, { image: { ...image, x: 0.3 } }), { image: { ...image, x: 0.4 } });
+      const once = undoStep(doc(moved), true, all);
+      expect((once.pages[0] as GraphsPage).image).toEqual(image);
+      const twice = undoStep(once, true, all);
+      expect((twice.pages[0] as GraphsPage).image).toBeUndefined();
+      expect((undoStep(undoStep(twice, false, all), false, all).pages[0] as GraphsPage).image).toMatchObject({ x: 0.4 });
+    }
+  });
+
+  it("undoing typing on a Graphs page leaves its marks as they are now", () => {
+    const all = new Map<number, UndoStacks>();
+    const a: GraphsPage = { ...(newPage("graphs") as GraphsPage), marks: [{ kind: "slope", fn: 1, x: 1, y: 1, value: 2 }] };
+    const b = { ...a, edit: typeChar(a.edit, "1") };
+    recordStep(all, a, b, true);
+    // A slider moved it since.
+    const followed: GraphsPage = { ...b, marks: [{ kind: "slope", fn: 1, x: 1, y: 2, value: 4 }] };
+    expect((undoStep(doc(followed), true, all).pages[0] as GraphsPage).marks).toEqual(followed.marks);
   });
   it("one drag of a point is one step, and redo puts it back", () => {
     const all = new Map<number, UndoStacks>();

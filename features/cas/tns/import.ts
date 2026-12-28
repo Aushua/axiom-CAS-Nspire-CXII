@@ -14,10 +14,10 @@
  */
 import { parse } from "../math/ast";
 import { astToRow, chars, rowToLinear, type Row } from "../math/tree";
-import { newId, newPage, type CasDocument, type GeoSettings, type GraphsPage, type HistoryEntry, type ListsColumn, type Page } from "../state/document";
+import { newId, newPage, type CasDocument, type GeoSettings, type GraphsPage, type HistoryEntry, type ListsColumn, type Page, type PagePicture } from "../state/document";
 import { readNotesCard } from "../notes/tns";
 import { toBase64, type TnsContents } from "./decode";
-import { drawable } from "./picture";
+import { cardBox, drawable, seenBox } from "./picture";
 import { pageFunctions, readGeoGrapher, readSliders, regionView, type RawObj } from "./geographer";
 import { geometryRegion } from "./geometry-write";
 import { onItsGraph } from "./marks";
@@ -506,20 +506,19 @@ function dataGrapherFields(w: Element): RawDataGrapher {
 }
 
 /**
- * A Graphs page's picture from its Image widget's fields: the file it names
+ * A Graphs or Geometry page's picture from its Image widget's fields: the file it names
  * (a .BMP, as TI's software writes it) as a data URL the browser can draw, and its box from the
- * ratio fields, fractions of the page (checked on a real CX II CAS: 0.05,
- * 0, 0.89, 1 fills the page's height, a little in from either side). Null
- * when the file isn't in the document or the box is empty.
+ * ratio fields, fractions of the page (seenBox). Null when the file isn't in
+ * the document or the box is empty.
  */
-export function graphsImage(f: Record<string, string>, files: Map<string, Uint8Array>): GraphsPage["image"] | null {
+export function graphsImage(f: Record<string, string>, files: Map<string, Uint8Array>): PagePicture | null {
   const name = f.name ?? "";
   const bytes = files.get(name);
   const [x, y, w, h] = [f.ratiox, f.ratioy, f.ratiow, f.ratioh].map(Number) as [number, number, number, number];
   if (!bytes || !(w > 0) || !(h > 0)) return null;
   // TI's BMPs aren't ones a browser draws (picture.ts): made drawable here, the file itself kept for export.
   const pic = drawable(name, bytes);
-  return { src: `data:${pic.mime};base64,${toBase64(pic.bytes)}`, x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0, w, h };
+  return { src: `data:${pic.mime};base64,${toBase64(pic.bytes)}`, ...seenBox({ x: Number.isFinite(x) ? x : 0, y: Number.isFinite(y) ? y : 0, w, h }) };
 }
 
 /**
@@ -557,6 +556,9 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       .filter((s) => s.getAttribute("type") === "Slider")
       .map((s) => Object.fromEntries(Array.from(s.children).map((k) => [k.localName, k.textContent?.trim() ?? ""]))),
   );
+  // A picture behind the page (Insert ▸ Image) is a widget of its own too; its file stays in the document for export.
+  const picture = kids(w, "wdgt").find((s) => s.getAttribute("type") === "Image");
+  const image = picture && graphsImage(Object.fromEntries(Array.from(picture.children).map((k) => [k.localName, k.textContent?.trim() ?? ""])), files);
   if (g.app === "geometry")
     return {
       kind: "geometry",
@@ -573,6 +575,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       view: g.view,
       ...(g.texts.length ? { texts: g.texts } : {}),
       ...(sliders.length ? { sliders } : {}),
+      ...(image ? { image } : {}),
       ...(xml ? { xml } : {}),
     };
   const page = newPage("graphs", problem);
@@ -641,13 +644,10 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
     });
   if (g.customPlots.length) page.customPlots = g.customPlots;
   if (g.hiddenLabels.length) page.hiddenLabels = g.hiddenLabels;
-  page.marks = g.marks.filter((m) => onItsGraph(m, page.functions, degree));
+  page.marks = g.marks.map((m) => (onItsGraph(m, page.functions, degree) ? m : { ...m, gone: true }));
   if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));
   if (g.deSettings) page.deSettings = g.deSettings;
   if (sliders.length) page.sliders = sliders;
-  // A picture behind the graph (Insert ▸ Image) is a widget of its own too; its file stays in the document for export.
-  const picture = kids(w, "wdgt").find((s) => s.getAttribute("type") === "Image");
-  const image = picture && graphsImage(Object.fromEntries(Array.from(picture.children).map((k) => [k.localName, k.textContent?.trim() ?? ""])), files);
   if (image) page.image = image;
   page.editing = null;
   page.window = g.window;
@@ -854,6 +854,8 @@ export function importTns(contents: TnsContents, title: string): Imported {
       groups.push(group);
       // A Geometry page's view is its region's, not the whole screen's.
       for (const p of here) if (p.kind === "geometry" && p.view) p.view = regionView(p.view, geometryRegion([group], p.id));
+      // Nor is the edge round a picture.
+      for (const p of here) if ((p.kind === "geometry" || p.kind === "graphs") && p.image) p.image = { src: p.image.src, ...seenBox(cardBox(p.image), geometryRegion([group], p.id)) };
     }
     // A named column whose list TI left out of <sym> (a long one): defined from the column's cells.
     const fromColumns = pages.flatMap((p) =>

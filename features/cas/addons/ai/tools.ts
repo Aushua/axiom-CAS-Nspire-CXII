@@ -14,6 +14,7 @@ import type { Menu, MenuAction, MenuItem } from "../../menus/types";
 import { letter } from "../../lists/sheet";
 import { graphMeasures, pageLabel, type AppKind, type CasDocument, type GeometryPage, type GraphsPage, type Page } from "../../state/document";
 import { addSpec, describe as describeGeometry, geoAngleOf, graphAngleOf, remove as removeGeometry, type GeoSpec } from "../../geometry/model";
+import { graphName } from "../../graphs/family";
 import { sameMark, type AnalyzeKind, type Mark } from "../../graphs/model";
 import { runText } from "../../notes/model";
 import { badge, highlightsSaid, resolveHighlights, targetSaid, type Highlight, type HighlightInput } from "../../screen/highlights";
@@ -222,7 +223,7 @@ export function pageContent(doc: CasDocument, i: number, values: Record<string, 
         scatterPlots: p.scatters ?? [],
         sliders: (p.sliders ?? []).map((s) => ({ name: s.name, value: s.value, min: s.min, max: s.max })),
         window: p.window,
-        marks: JSON.parse(JSON.stringify(p.marks, (k, v) => (k === "row" ? undefined : v))) as unknown,
+        marks: JSON.parse(JSON.stringify(p.marks.filter((m) => !m.gone), (k, v) => (k === "row" ? undefined : v))) as unknown,
         entryLine: p.editing === null ? null : { n: p.editing, kind: p.entryKind ?? "function", text: rowToLinear(p.edit.row) },
         ...(p.pick !== undefined ? { selectedGraph: `f${p.pick}` } : {}),
         // Geometry tools used on the graph: the construction over it, in the graph's coordinates.
@@ -349,8 +350,9 @@ export function describeScreen(s: AgentSnapshot): string {
         const hidden = p.functions.filter((f) => f.hidden);
         if (hidden.length) out.push(`Hidden: ${hidden.map((f) => `f${f.n}`).join(", ")}.`);
         if (p.relations?.length) out.push(`Relations: ${p.relations.map((r) => r.text).join("; ")}.`);
-        if (p.marks.length)
-          out.push(`Marked: ${p.marks.map((m) => (m.kind === "area" ? `area ${said(m.value)} under f${m.fn} on [${said(m.a)}, ${said(m.b)}]` : m.kind === "slope" ? `dy/dx ${said(m.value)} of f${m.fn} at x=${said(m.x)}` : m.kind === "line" ? `${m.title} ${m.text ?? `${said(m.a)}x+${said(m.b)}y=${said(m.c)}`}` : m.kind === "chord" ? `${m.title} ${m.text}` : m.kind === "value" ? `${m.title} ${m.text ?? said(m.value)}` : `${m.title ?? "point"} (${m.text ? m.text.join(", ") : `${said(m.x)}, ${said(m.y)}`})`)).join("; ")}.`);
+        const marks = p.marks.filter((m) => !m.gone);
+        if (marks.length)
+          out.push(`Marked: ${marks.map((m) => (m.kind === "area" ? `area ${said(m.value)} under ${graphName(m.fn)} on [${said(m.a)}, ${said(m.b)}]` : m.kind === "slope" ? `dy/dx ${said(m.value)} of ${graphName(m.fn)} at x=${said(m.x)}` : m.kind === "line" ? `${m.title} ${m.text ?? `${said(m.a)}x+${said(m.b)}y=${said(m.c)}`}` : m.kind === "chord" ? `${m.title} ${m.text}` : m.kind === "value" ? `${m.title} ${m.text ?? said(m.value)}` : `${m.title ?? "point"} (${m.text ? m.text.join(", ") : `${said(m.x)}, ${said(m.y)}`})`)).join("; ")}.`);
         if (p.sliders?.length) out.push(`Sliders: ${p.sliders.map((x) => `${x.name} = ${x.value}`).join(", ")}.`);
         if (p.geo?.objects.length && p.view !== "3d" && !p.table) {
           const objs = describeGeometry(p.geo.objects, graphEnvOf(p, s.geoValues, s.settings));
@@ -763,7 +765,7 @@ export const TOOLS: AgentTool[] = [
       // Nothing found shows the handheld's error; something found is on the page once it has drawn.
       await until(() => {
         const q = active(h);
-        return mark ? q?.kind === "graphs" && q.marks.some((m) => sameMark(m, mark)) : Boolean(h.snapshot().dialog);
+        return mark ? q?.kind === "graphs" && q.marks.some((m) => !m.gone && sameMark(m, mark)) : Boolean(h.snapshot().dialog);
       }, 5000);
       const s = h.snapshot();
       if (s.dialog?.kind === "error") {

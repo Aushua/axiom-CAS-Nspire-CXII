@@ -166,7 +166,7 @@ describe("export", () => {
     addLoss(total, r);
     addLoss(total, { dropped: 1, droppedKinds: ["Data & Statistics"], unwritten: { picture: 1 } });
     expect(droppedMessage(total, { rest: false })).toBe(
-      "1 page made here can't be written to .tns yet (Data & Statistics). A differential equation that doesn't start at the first one's x₀, a differential equation of a second Graphs page, 2 recursive sequences starting before n=0 and a picture behind a graph can't be written to .tns yet, so they're left out. " +
+      "1 page made here can't be written to .tns yet (Data & Statistics). A differential equation that doesn't start at the first one's x₀, a differential equation of a second Graphs page, 2 recursive sequences starting before n=0 and a picture behind a page can't be written to .tns yet, so they're left out. " +
         "A hidden object is written without its Show When condition, so it stays hidden on the handheld.",
     );
     // Only something written as it stands: a warning, but nothing is missing from the file.

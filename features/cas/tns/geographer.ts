@@ -257,9 +257,15 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const sequences: GeoGrapherPage["sequences"] = [];
   const customPlots: CustomPlot[] = [];
   const hiddenLabels: string[] = [];
-  /** A shown graph whose label isn't: one hidden is kept with asho 0, one deleted isn't in the file (both checked on a real CX II CAS). */
-  const checkLabel = (o: RawObj, name: string | undefined) => {
-    if (name && shown(o) && !labels.has(o.fields.id ?? "")) hiddenLabels.push(`label:${name}`);
+  /**
+   * A shown graph whose label isn't: one hidden is kept with asho 0, one deleted isn't in the file (both checked on
+   * a real CX II CAS). its: a field the handheld always writes on a kind of curve Axiom once wrote with no label: a
+   * file straight from then has neither, and hid nothing.
+   */
+  const checkLabel = (o: RawObj, name: string | undefined, its?: string) => {
+    const id = o.fields.id ?? "";
+    if (its && o.fields[its] === undefined && !raw.some((l) => l.type === "label" && l.fields.par?.trim() === id)) return;
+    if (name && shown(o) && !labels.has(id)) hiddenLabels.push(`label:${name}`);
   };
   const { marks, taken } = readMarks(raw, at);
   const texts: GeoGrapherPage["texts"] = [];
@@ -516,6 +522,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const attrs = m && member ? graphAttrs(member, Number(m[1])) : undefined;
         if (text) functions.push({ ...(m ? { n: Number(m[1]) } : {}), text, ...(member && !shown(member) ? { hidden: true } : {}), ...(attrs ? { attrs } : {}) });
         else lose(o);
+        if (text && member) checkLabel(member, m?.[0], "alas");
         break;
       }
       case "graph":
@@ -538,6 +545,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         const colour = curveHex(o.fields.alco);
         if (text && op) relations.push({ n: m ? Number(m[1]) : relations.length + 1, text, op, ...(shown(o) ? {} : { hidden: true }), ...(colour ? { colour } : {}) });
         else lose(o);
+        if (text && op) checkLabel(o, m?.[0], "alas");
         break;
       }
       case "graphp":
@@ -553,6 +561,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
         if (x && (polar || y) && [tmin, tmax, tstep].every(Number.isFinite) && tstep > 0)
           parametrics.push({ n: m ? Number(m[1]) : parametrics.length + 1, x, y, tmin, tmax, tstep, ...(polar ? { polar } : {}), ...(shown(o) ? {} : { hidden: true }), ...(colour ? { colour } : {}) });
         else lose(o);
+        if (x && (polar || y)) checkLabel(o, m?.[0], "adsp");
         break;
       }
       case "graphseq": {

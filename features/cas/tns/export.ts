@@ -23,9 +23,10 @@
  */
 import { definedFunctions } from "../engine/client";
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
-import { problemOf, type CasDocument, type GraphsPage, type Page } from "../state/document";
+import { problemOf, type CasDocument, type GeometryPage, type GraphsPage, type Page } from "../state/document";
 import { buildTns } from "./encode";
 import { fromBase64 } from "./decode";
+import { pictureXml, tiBmp, unpng } from "./picture";
 import { readDefinition, type Definition } from "../engine/program";
 import { accessFlags, blockText, definedVars, symType, toSymChars, typedLines, type SymVar } from "./sym";
 import { tiLine, tiText, tiTree } from "./program-text";
@@ -607,7 +608,7 @@ const UNWRITTEN_NAMES: Record<UnwrittenKind, [one: string, many: string]> = {
   arc: ["a circle arc", "circle arcs"],
   cond: ["a hidden object's condition", "hidden objects' conditions"],
   mark: ["a result Analyze Graph marked", "results Analyze Graph marked"],
-  picture: ["a picture behind a graph", "pictures behind graphs"],
+  picture: ["a picture behind a page", "pictures behind pages"],
   settings: ["a page's own Graphs & Geometry Settings", "pages' own Graphs & Geometry Settings"],
 };
 /** Left out of the file altogether (the rest are written as they stand). */
@@ -814,6 +815,25 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
   const [degree, geo] = [degreeIn(settings, gg.graphAngle), degreeIn(settings, gg.geoAngle)];
   count(Array<UnwrittenKind>(others).fill("settings"));
   const pyNames = pythonFileNames(doc.pages);
+  /** The card with the page's picture on it: the opened file's own where it's still that one, else a new entry. One from an opened JPEG can't be written. */
+  const withPicture = (card: string, p: GraphsPage | GeometryPage) => {
+    if (!p.image) return card;
+    const px = unpng(fromBase64(p.image.src.slice(p.image.src.indexOf(",") + 1)));
+    if (!px) {
+      count(["picture"]);
+      return card;
+    }
+    const bmp = tiBmp(px.width, px.height, px.rgba);
+    const same = (b: Uint8Array) => b.length === bmp.length && b[18] === bmp[18] && b[19] === bmp[19] && b.every((v, i) => i < 66 || v === bmp[i]);
+    const theirs = Object.keys(doc.tnsFiles ?? {}).filter((k) => /\.bmp$/i.test(k));
+    let name = [...files].find(([k, b]) => /\.bmp$/i.test(k) && same(b))?.[0] ?? theirs.find((k) => same(fromBase64(doc.tnsFiles![k]!)));
+    if (!name) {
+      let k = 1;
+      while (files.has(`IMAGE${k}.BMP`) || doc.tnsFiles?.[`IMAGE${k}.BMP`]) k++;
+      files.set((name = `IMAGE${k}.BMP`), bmp);
+    }
+    return card.replace(/<\/wdgt><\/card>$/, () => `${pictureXml(esc(name), px, p.image!, geometryRegion(doc.groups, p.id))}</wdgt></card>`);
+  };
   /** The original file's entries a page written afresh replaces (an edited program's .pyt). */
   const leaveOut = new Set<string>();
   problems.forEach((n, i) => {
@@ -878,11 +898,11 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
         );
       else if ((p.kind === "notes" || p.kind === "unsupported" || p.kind === "graphs" || p.kind === "datastats" || p.kind === "geometry") && p.xml) cards.push(p.xml);
       else if (p.kind === "graphs") {
-        cards.push(graphsCard(p, degree));
+        cards.push(withPicture(graphsCard(p, degree), p));
         count(graphsUnwritten(p, definedFunctions(defs ?? [])));
       } else if (p.kind === "geometry") {
         // In a Page Layout, the view is the region's, so the same part of the plane is in the middle.
-        cards.push(geometryCard(p, geometryRegion(doc.groups, p.id), degree, geo));
+        cards.push(withPicture(geometryCard(p, geometryRegion(doc.groups, p.id), degree, geo), p));
         count(geometryUnwritten(p, degree, geo));
       }
       else if (p.kind === "datastats") cards.push(dataGrapherCard(p, lists));

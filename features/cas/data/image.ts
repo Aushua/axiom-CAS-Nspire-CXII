@@ -7,16 +7,24 @@
  * Positions are fractions of the page, so the image keeps its place at any
  * screen size. The picture is shrunk before it's kept, since it lives in the
  * document (and the Scratchpad's few megabytes).
+ *
+ * A Graphs or a Geometry page takes one the same way (Actions ▸ Select ▸
+ * Image); screen/page-picture.tsx draws it.
  */
-import type { DataStatsPage } from "../state/document";
+import type { DataStatsPage, GeometryPage, GraphsPage } from "../state/document";
 
 export type PageImage = NonNullable<DataStatsPage["image"]>;
 
 /** The longest side an inserted picture is kept at, in pixels. */
 const MAX_SIDE = 640;
+/** And on a Graphs or a Geometry page: half as sharp again as the handheld's 318-pixel page, where its .tns holds every pixel uncompressed. */
+export const PAGE_SIDE = 480;
 
-/** A picture file as a data URL no bigger than MAX_SIDE on its long side, and its height over its width. */
-export async function shrinkImage(file: File): Promise<{ src: string; aspect: number }> {
+/**
+ * A picture file as a data URL no bigger than maxSide on its long side, and its height over its width.
+ * pngOnly: for a Graphs or a Geometry page, whose picture goes in a .tns (tns/picture.ts reads only a PNG there).
+ */
+export async function shrinkImage(file: File, maxSide = MAX_SIDE, pngOnly = false): Promise<{ src: string; aspect: number }> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -25,7 +33,7 @@ export async function shrinkImage(file: File): Promise<{ src: string; aspect: nu
       el.onerror = () => reject(new Error("that file isn't a picture the browser can read"));
       el.src = url;
     });
-    const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.max(1, Math.round(img.naturalWidth * k));
     const h = Math.max(1, Math.round(img.naturalHeight * k));
     const c = document.createElement("canvas");
@@ -36,6 +44,7 @@ export async function shrinkImage(file: File): Promise<{ src: string; aspect: nu
     g.drawImage(img, 0, 0, w, h);
     // PNG keeps transparency and sharp diagrams; a photo is far smaller as JPEG.
     const png = c.toDataURL("image/png");
+    if (pngOnly) return { src: png, aspect: h / w };
     const jpeg = c.toDataURL("image/jpeg", 0.85);
     return { src: png.length <= jpeg.length * 1.5 ? png : jpeg, aspect: h / w };
   } finally {
@@ -55,12 +64,15 @@ const STEP = 0.02;
 const GROW = 1.1;
 
 /** Select Image's keys: the arrows move it, + and − size it, Del takes it off the page, Esc or Enter let it go. */
-export function imageKey(p: DataStatsPage, key: { k: string; c?: string }): DataStatsPage | null {
+export function imageKey<P extends DataStatsPage | GraphsPage | GeometryPage>(p: P, key: { k: string; c?: string }): P | null {
   const im = p.image;
   if (!im) return { ...p, imageSel: undefined };
   const move = (dx: number, dy: number) => ({ ...p, image: { ...im, x: clamp(im.x + dx, -im.w + 0.05, 0.95), y: clamp(im.y + dy, -0.9, 0.95) } });
   // Sized from its top left corner, which stays put.
-  const size = (k: number) => ({ ...p, image: { ...im, w: clamp(im.w * k, 0.05, 3) } });
+  const size = (k: number) => {
+    const w = clamp(im.w * k, 0.05, 3);
+    return { ...p, image: { ...im, w, ...("h" in im ? { h: (im.h * w) / im.w } : {}) } };
+  };
   switch (key.k) {
     case "left":
       return move(-STEP, 0);

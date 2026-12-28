@@ -30,7 +30,7 @@ export function geometryMenu(p: GeometryPage): Menu {
   return [
     sub("Actions", [
       app("Pointer", "geoSelect"),
-      SELECT,
+      select(p),
       app("Hide/Show", "geoHideShow"),
       rule(app("Attributes", "geoAttrs")),
       mode("Set Conditions", "conditions"),
@@ -91,8 +91,8 @@ export function geometryMenu(p: GeometryPage): Menu {
   ];
 }
 
-/** Select ▸: Region drags a box; a Geometry page has no image, and no grid in Plane Geometry, as the handheld greys them. */
-const SELECT = sub("Select", [app("Region", "geoMode:region"), na("Image", "there's no image on this page"), na("Grid", "there's no grid in Plane Geometry")]);
+/** Select ▸: Region drags a box, Image takes the picture behind the page; with none it's greyed, and so is Grid in Plane Geometry, as on the handheld. */
+const select = (p: GeometryPage) => sub("Select", [app("Region", "geoMode:region"), p.image ? app("Image", "geoImage") : na("Image", "there's no image on this page"), na("Grid", "there's no grid in Plane Geometry")]);
 
 /** Window / Zoom ▸, as in Graphs: the view across the plane. */
 const WINDOW_ZOOM = sub("Window / Zoom", [
@@ -260,7 +260,7 @@ export function geometryContextMenu(p: GeometryPage, recent: RecentItem[] = [], 
       na("Show Dot Grid", "there's no grid in Plane Geometry"),
       na("Show Lined Grid", "there's no grid in Plane Geometry"),
     ]),
-    SELECT,
+    select(p),
     WINDOW_ZOOM,
     app("Text", "geoText"),
     app("Delete all", "geoClear"),

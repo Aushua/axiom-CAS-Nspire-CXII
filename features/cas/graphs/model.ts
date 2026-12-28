@@ -7,6 +7,7 @@
  */
 import { geoFormat, labelNumber } from "../geometry/numeric";
 import { chars, type Row } from "../math/tree";
+import { memberIndex, ownerFn } from "./family";
 
 export type GraphWindow = {
   xmin: number;
@@ -144,7 +145,8 @@ export type Tool =
   | { kind: "bounds"; type: AnalyzeKind; fn: number; stage: "graph" | "lower" | "upper"; lower?: number; x: number }
   | { kind: "dydx"; fn: number; x: number };
 
-export type Mark =
+/** gone: its graph has changed and the result isn't there now (no zero between the bounds): kept, not shown, and back when it is (checked on a real CX II CAS). */
+export type Mark = { gone?: true } & (
   /**
    * rel: the point is on a relation (Analyze Conics), not a function. within: the bounds it was looked for
    * between, and other: an intersection's second function, which a .tns keeps with it (tns/marks.ts).
@@ -154,7 +156,7 @@ export type Mark =
   | { kind: "point"; fn: number; x: number; y: number; title?: string; rel?: number; within?: [number, number]; other?: number; text?: [string, string]; i?: number }
   /** other: Bounded Area's second function; without it the area is under fn (∫). */
   | { kind: "area"; fn: number; a: number; b: number; value: number; other?: number }
-  /** dy/dx at a point of a function's graph, as the handheld leaves it (from a .tns). */
+  /** dy/dx at a point of a function's graph. */
   | { kind: "slope"; fn: number; x: number; y: number; value: number }
   /**
    * Analyze Conics: a line a·x + b·y = c (an axis, a directrix, an asymptote), a chord (a latus rectum) and a value
@@ -164,30 +166,21 @@ export type Mark =
    */
   | { kind: "line"; rel: number; a: number; b: number; c: number; title: string; text?: string; i?: number }
   | { kind: "chord"; rel: number; from: [number, number]; to: [number, number]; value: number; title: string; text: string; i?: number }
-  | { kind: "value"; rel: number; title: string; value: number; text?: string; at?: [number, number]; spoke?: { from: [number, number]; to: [number, number] } };
-
-/**
- * A page's marks once function n has a new expression: the points and areas
- * found on the old one are dropped (they'd sit where the new curve isn't);
- * unchanged, the marks stay as they are.
- */
-export function marksAfterEdit(p: { functions: { n: number; text: string }[]; marks: Mark[] }, n: number, text: string): Mark[] {
-  const old = p.functions.find((f) => f.n === n);
-  if (!old || old.text === text) return p.marks;
-  return functionMarks(p.marks, (k) => k === n);
-}
+  | { kind: "value"; rel: number; title: string; value: number; text?: string; at?: [number, number]; spoke?: { from: [number, number]; to: [number, number] } }
+);
 
 /** The marks left without some functions' own: found on one of them, or between one and another. */
 export const functionMarks = (marks: Mark[], gone: (n: number) => boolean): Mark[] =>
-  marks.filter((m) => !(m.kind === "area" || m.kind === "slope" || (m.kind === "point" && m.rel === undefined)) || !(gone(m.fn) || ("other" in m && m.other !== undefined && gone(m.other))));
+  marks.filter((m) => !(m.kind === "area" || m.kind === "slope" || (m.kind === "point" && m.rel === undefined)) || !(gone(ownerFn(m.fn)) || ("other" in m && m.other !== undefined && gone(ownerFn(m.other)))));
 
-/** A page's marks once relation n changes: what Analyze Conics found on the old one goes. */
+/** The marks left without relation n's own (Analyze Conics). */
 export const relationMarks = (marks: Mark[], n: number): Mark[] => marks.filter((m) => !("rel" in m) || m.rel !== n);
 
 /** Whether two marks are the same feature: the same kind on the same graph, at the same place to rounding. */
 export function sameMark(m: Mark, n: Mark): boolean {
   const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
   if (m.kind === "point" && n.kind === "point") return m.fn === n.fn && m.rel === n.rel && m.title === n.title && near(m.x, n.x) && near(m.y, n.y);
+  if (m.kind === "slope" && n.kind === "slope") return m.fn === n.fn && near(m.x, n.x);
   if (m.kind === "area" && n.kind === "area") return m.fn === n.fn && m.other === n.other && near(m.a, n.a) && near(m.b, n.b);
   if (m.kind === "line" && n.kind === "line") return m.rel === n.rel && m.title === n.title && near(m.a, n.a) && near(m.b, n.b) && near(m.c, n.c);
   if (m.kind === "chord" && n.kind === "chord") return m.rel === n.rel && [0, 1].every((i) => near(m.from[i]!, n.from[i]!) && near(m.to[i]!, n.to[i]!));
@@ -458,22 +451,43 @@ export function fmt3(v: number): string {
  * its point as on the handheld, or else below left, above right or above left,
  * whichever is on screen and clear of the other labels, every dot and the axes' numbers. Two
  * points close together (the roots and vertex of a parabola) would otherwise
- * print their numbers over each other.
+ * print their numbers over each other. With none of those clear (a tilted
+ * conic's coordinates are as wide as half the page) it goes to the nearest place that is, `far`
+ * from its point. along: a line's equation, written beside the line from (x1, y1) to
+ * (x2, y2) wherever it's clear, two thirds of the way along first.
  */
 export function placePointLabels(
-  pts: { x: number; y: number; w: number; h: number }[],
+  pts: { x: number; y: number; w: number; h: number; along?: [number, number, number, number] }[],
   W: number,
   H: number,
   dot: number,
   /** Other writing on the graph to keep clear of (the axes' numbers). */
   avoid: { left: number; top: number; w: number; h: number }[] = [],
-): { left: number; top: number }[] {
+): { left: number; top: number; far?: boolean }[] {
   type Box = { left: number; top: number; w: number; h: number };
   const overlap = (a: Box, b: Box) =>
     Math.max(0, Math.min(a.left + a.w, b.left + b.w) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.top + a.h, b.top + b.h) - Math.max(a.top, b.top));
-  const dots = pts.map((p): Box => ({ left: p.x - dot, top: p.y - dot, w: dot * 2, h: dot * 2 }));
+  const dots = pts.map((p): Box => (p.along ? { left: 0, top: 0, w: 0, h: 0 } : { left: p.x - dot, top: p.y - dot, w: dot * 2, h: dot * 2 }));
   const g = dot * 0.6;
-  const spots = pts.map((p) => ([[g, g], [-p.w - g, g], [g, -p.h - g], [-p.w - g, -p.h - g]] as const).map(([dx, dy]): Box => ({ left: p.x + dx, top: p.y + dy, w: p.w, h: p.h })));
+  const beside = (p: { w: number; h: number }, x: number, y: number) =>
+    ([[g, g], [-p.w - g, g], [g, -p.h - g], [-p.w - g, -p.h - g]] as const).map(([dx, dy]): Box => ({ left: x + dx, top: y + dy, w: p.w, h: p.h }));
+  const within = (v: number, size: number, all: number) => Math.max(2, Math.min(v, all - size - 2));
+  /** What a spot costs for being away from the best one, whatever it's clear of. */
+  const away: number[][] = [];
+  const spots = pts.map((p, i) => {
+    if (p.along) {
+      const [x1, y1, x2, y2] = p.along;
+      const boxes = [0.68, 0.55, 0.8, 0.42, 0.9, 0.3, 0.18, 0.08].flatMap((t) => beside(p, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)).map((b) => ({ ...b, left: within(b.left, p.w, W), top: within(b.top, p.h, H) }));
+      away[i] = boxes.map((_, k) => k * p.h * 0.3);
+      return boxes;
+    }
+    const near = beside(p, p.x, p.y);
+    const far: Box[] = [];
+    for (let k = 1; k <= 6; k++)
+      for (const dy of [k * 0.7 * p.h, -(k * 0.7 + 1) * p.h]) for (const dx of [0, -0.5, -1]) far.push({ left: within(p.x + dx * p.w, p.w, W), top: within(p.y + dy, p.h, H), w: p.w, h: p.h });
+    away[i] = [...near.map(() => 0), ...far.map((b) => p.h * (0.2 * p.h + 0.05 * Math.hypot(b.left + b.w / 2 - p.x, b.top + b.h / 2 - p.y)))];
+    return [...near, ...far];
+  });
   const pick = spots.map(() => 0);
   // A few rounds in which each label takes its best spot given where the others are now: one greedy pass can't
   // move an earlier label out of a later one's way.
@@ -481,13 +495,15 @@ export function placePointLabels(
     spots.forEach((options, i) => {
       let bestCost = Infinity;
       options.forEach((box, k) => {
-        let cost = (box.w * box.h - overlap(box, { left: 0, top: 0, w: W, h: H })) * 4;
-        pick.forEach((o, j) => j !== i && (cost += overlap(box, spots[j]![o]!) + overlap(box, dots[j]!)));
+        let cost = (box.w * box.h - overlap(box, { left: 0, top: 0, w: W, h: H })) * 4 + away[i]![k]!;
+        pick.forEach((o, j) => j !== i && (cost += overlap(box, spots[j]![o]!)));
+        // A dot covered is a place lost, small as it is.
+        for (const d of dots) cost += overlap(box, d) * 8;
         for (const a of avoid) cost += overlap(box, a);
         if (cost < bestCost - 0.5) [pick[i], bestCost] = [k, cost];
       });
     });
-  return spots.map((options, i) => ({ left: options[pick[i]!]!.left, top: options[pick[i]!]!.top }));
+  return spots.map((options, i) => ({ left: options[pick[i]!]!.left, top: options[pick[i]!]!.top, ...(!pts[i]!.along && pick[i]! > 3 ? { far: true } : {}) }));
 }
 
 /** A number in a page's Display Digits (Graphs ▸ Settings), as geoFormat writes it, with a plain minus; what's left of a curve's 0 (1E−16) is 0. */
@@ -541,7 +557,11 @@ export function autoScale(lo: number, hi: number, axis: "x" | "y" = "x"): number
  * The plain name f1 is also defined, for the Calculator (the latest
  * definition wins, as on the handheld).
  */
-export const fnName = (page: number, n: number) => `g${page}f${n}_`;
+export const fnName = (page: number, n: number) => {
+  const name = `g${page}f${ownerFn(n)}_`;
+  // One of a family's graphs (graphs/family.ts): that element of the list its function gives.
+  return memberIndex(n) < 0 ? name : `((Xm_)->${name}(Xm_)[${memberIndex(n)}])`;
+};
 export const relName = (page: number, n: number) => `g${page}r${n}_`;
 /** A polar curve's pair has names of its own: r1 and x1 are two curves (numbered apart, as on the handheld). */
 export const parNames = (page: number, n: number, polar?: boolean): [string, string] =>

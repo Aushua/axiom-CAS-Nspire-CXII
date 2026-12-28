@@ -5,6 +5,8 @@ import { expect } from "e2e";
 import type { Screen } from "e2e";
 import { DEFAULT_SETTINGS } from "../features/cas/engine/evaluate";
 import { shareFragment } from "../features/cas/files/share";
+import { parse } from "../features/cas/math/ast";
+import { astToRow } from "../features/cas/math/tree";
 import { newPage, type GraphsPage } from "../features/cas/state/document";
 import { openCalculator, openGraphs } from "./helpers";
 
@@ -218,6 +220,75 @@ describe("pages", () => {
     await expect(screen.getByRole("status")).toHaveText("f1, x 2, zero");
   });
 
+  test("Analyze Graph ▸ dy/dx leaves the slope at its point, and ctrl Z takes it off", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const k of ["x", "^", "2", "ArrowRight", "*", "0", ".", "7", "Enter"]) await calculator.press(k);
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Analyze Graph$/).tap();
+    await screen.getByRole("menuitem", /dy\/dx$/).tap();
+    await screen.getByText("position?").waitFor();
+    for (let i = 0; i < 10; i++) await calculator.press("ArrowRight");
+    await calculator.press("Enter");
+    const status = screen.getByRole("status");
+    await status.filter({ hasText: "dy/dx" }).waitFor();
+    const said = await status.textContent();
+    // The value stays beside its point once the tool has ended.
+    const value = screen.getByText("2.8", { exact: true });
+    const left = await value.count();
+
+    await calculator.press("Control+z");
+
+    expect(said).toBe("dy/dx of f1 at x 2: 2.8");
+    expect(left).toBe(1);
+    await expect(value).toHaveCount(0);
+  });
+
+  test("a zero follows its function when it's edited, hides with none between its bounds, comes back, and stays through a zoom", async ({ app, screen }) => {
+    const text = "x^2-3";
+    const graphs: GraphsPage = { ...(newPage("graphs") as GraphsPage), editing: null, functions: [{ n: 1, text, row: astToRow(parse(text)) }], marks: [{ kind: "point", fn: 1, x: Math.sqrt(3), y: 0, title: "zero", within: [0, 5] }] };
+    await app.open(`/${shareFragment({ doc: { title: "marked", pages: [graphs], active: 0 }, settings: DEFAULT_SETTINGS, definitions: [] })}`);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const mark = (x: string) => screen.getByText(new RegExp(`^\\(\\s*${x},0\\s*\\)$`));
+    await mark("1\\.732").waitFor();
+    const edit = async (to: string) => {
+      await calculator.press("Tab");
+      await calculator.press("ArrowUp");
+      for (let i = 0; i < 2; i++) await calculator.press("Backspace");
+      for (const k of [...to, "Enter"]) await calculator.press(k);
+    };
+
+    await edit("-4");
+    await mark("2").waitFor();
+    await edit("+1");
+    await mark("2").waitFor({ state: "hidden" });
+    await edit("-1");
+    await mark("1").waitFor();
+    // And stays when the window changes under it.
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    for (const item of [/Window \/ Zoom/, /Quadrant 1/]) await screen.getByRole("menuitem", item).tap();
+    await screen.getByText("Quadrant 1").waitFor({ state: "hidden" });
+
+    await expect(mark("1")).toBeVisible();
+  });
+
+  test("Analyze Graph ▸ Zero on f1(x)={1,2,3}·x−2 asks which graph, and marks f1_2's", async ({ app, screen }) => {
+    const text = "{1,2,3}*x-2";
+    const graphs: GraphsPage = { ...(newPage("graphs") as GraphsPage), editing: null, functions: [{ n: 1, text, row: astToRow(parse(text)) }] };
+    await app.open(`/${shareFragment({ doc: { title: "family", pages: [graphs], active: 0 }, settings: DEFAULT_SETTINGS, definitions: [] })}`);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    // A graph for each number of the list, each with its own name.
+    for (const name of ["f1_1", "f1_2", "f1_3"]) await screen.getByText(name).waitFor();
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    for (const item of [/Analyze Graph/, /Zero/]) await screen.getByRole("menuitem", item).tap();
+    for (const k of ["ArrowDown", "Enter", "Enter"]) await calculator.press(k);
+    for (let i = 0; i < 35; i++) await calculator.press("ArrowRight");
+
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("zero, f1_2: (1, 0)");
+  });
+
   test("draws a graph only on the domain given after |", async ({ app, screen }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
@@ -276,6 +347,40 @@ describe("pages", () => {
 
     await expect(screen.getByRole("status")).toHaveText("b. Result: 7");
     await expect(screen.getByRole("button", /^Page \d\.1$/)).toHaveCount(3);
+  });
+
+  test("Analyze Conics ▸ Radius goes where it's clicked, one undo takes it off, and Asymptotes says a circle has none", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");
+    await menu.tap();
+    for (const k of "32x^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "+y^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "=49") await calculator.press(k);
+    await calculator.press("Enter");
+    const box = (await screen.getByRole("img", /^Graph of/).boundingBox())!;
+    await menu.tap();
+    for (const item of [/Analyze Graph/, /Analyze Conics/, /Radius/]) await screen.getByRole("menuitem", item).tap();
+    await screen.getByRole("status").filter({ hasText: "radius of rel1: 7. Click where it goes" }).waitFor();
+    // On the graph, and then the keypad's 7 key.
+    const sevens = screen.getByText("7", { exact: true });
+
+    await browser.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.7);
+    await browser.mouse.down();
+    await browser.mouse.up();
+    await browser.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);
+
+    const at = (await sevens.first().boundingBox())!;
+    expect([(at.x - box.x) / box.width, (at.y - box.y) / box.height].map((v) => Math.round(v * 10) / 10)).toEqual([0.6, 0.7]);
+    await calculator.press("Control+z");
+    await expect(sevens).toHaveCount(1);
+    // One that a circle hasn't got: said, with no error to put away.
+    await menu.tap();
+    for (const item of [/Analyze Graph/, /Analyze Conics/, /Asymptotes/]) await screen.getByRole("menuitem", item).tap();
+    await expect(screen.getByText("No asymptotes to mark on a circle").first()).toBeVisible();
+    await expect(screen.getByRole("alertdialog")).toHaveCount(0);
   });
 
   test("a Geometry page's top bar shows its own angle, degrees, in a radian document", async ({ app, screen }) => {

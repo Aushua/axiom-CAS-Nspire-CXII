@@ -44,7 +44,7 @@ import { libraryDefinition, loadLibraries } from "./files/library";
 import { DEFAULT_SETTINGS, evaluate, withAnswer, type Settings } from "./engine/evaluate";
 import type { ProgramIO } from "./engine/eval-program";
 import { formatFloat, unrounded } from "./engine/format";
-import { analyze, valueAt } from "./graphs/analyze";
+import { analyze, conicOf, followMarks, slopeMark, valueAt } from "./graphs/analyze";
 import {
   graphKey,
   nextFree,
@@ -61,6 +61,7 @@ import {
   rowOf,
   startZoomAt,
   startZoomBox,
+  placeValue,
   zoomBoxAt,
   openRelation,
   startTool,
@@ -74,13 +75,13 @@ import * as fnt from "./table/fn-table";
 import type { FnTableState, TableFn } from "./table/fn-table";
 import { columnMenu, tableContextMenu } from "./table/table-menu";
 import { curveSettings, deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
+import { graphName, graphsOf } from "./graphs/family";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { graph3dDone, graph3dView, graph3dWizard, refused3d, turn3d } from "./graphs/view3d";
-import { exactConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
-import { readSurd } from "./graphs/surd";
+import { feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { seqCalls, seqDefinition, seqFaulty } from "./graphs/sequence";
-import { autoScale, fitLastX, fitWindow, fnName, functionMarks, isPar, marksAfterEdit, pageNumber, parNames, relationMarks, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
+import { autoScale, fitLastX, fitWindow, fnName, functionMarks, isPar, pageNumber, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
@@ -168,7 +169,9 @@ import { blockedCommands, parsePtt, PTT, PTT_OPTIONS, pttLines, setPtt, type Pre
 import { digitsOf, settingsFields, settingsFrom } from "./state/doc-settings";
 import { setBlocked } from "./engine/restrict";
 import { PttPill } from "./screen/ptt-pill";
-import { placeImage, shrinkImage } from "./data/image";
+import { PictureFrame } from "./screen/page-picture";
+import { geometryRegion } from "./tns/geometry-write";
+import { imageKey, PAGE_SIDE, placeImage, shrinkImage } from "./data/image";
 import { HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
 import { useBackup } from "./screen/backup-settings";
@@ -362,6 +365,8 @@ const freshScratch = (): Saved => ({ doc: withScratchPages(newDocument()), setti
 const stem = (name: string) => name.replace(/\.tns$/i, "");
 
 /** A Graphs or Geometry page as it's drawn: with Display Digits Auto as the document's. */
+/** A number with no exact form as Analyze Conics writes it: in Approximate mode in the page's Display Digits, not the document's (checked on a real CX II CAS). */
+const conicDecimal = (p: GraphsPage, settings: Settings) => (v: number) => (settings.mode === "approx" ? pageNumber(p, v) : formatFloat(v, settings.digits));
 const withDigits = <P extends GraphsPage | GeometryPage>(p: P, settings: Settings): P => (p.gsettings?.digits === "Auto" ? { ...p, gsettings: { ...p.gsettings, digits: digitsOf(p, settings) } } : p);
 
 /**
@@ -1378,7 +1383,6 @@ export function CasApp() {
                 ? {
                     ...pg,
                     functions: [...pg.functions.filter((f) => f.n !== n), { n, text, row }].sort((a, b) => a.n - b.n),
-                    marks: marksAfterEdit(pg, n, text),
                     selected: undefined,
                   }
                 : pg,
@@ -1570,9 +1574,8 @@ export function CasApp() {
         offerSliders([text], ["x"], p);
         setGraphs((g) => {
           const rest = g.functions.filter((f) => f.n !== n);
-          const marks = marksAfterEdit(g, n, text);
           // A label hidden on its own comes back with its graph entered again.
-          return showLabel({ ...g, functions: [...rest, { n, text, row }].sort((a, b) => a.n - b.n), marks, ...(marks !== g.marks ? { selected: undefined } : {}) }, { kind: "fn", n });
+          return showLabel({ ...g, functions: [...rest, { n, text, row }].sort((a, b) => a.n - b.n) }, { kind: "fn", n });
         });
       } else if ("relation" in effect) {
         // rel1: x²+y²=4 becomes rel1_(x,y) = left − right, which the graph
@@ -1615,8 +1618,7 @@ export function CasApp() {
         offerSliders([text], ["x", "y"], p);
         setGraphs((g) => {
           const rest = (g.relations ?? []).filter((r) => r.n !== n);
-          const old = g.relations?.find((r) => r.n === n);
-          return { ...g, relations: [...rest, { n, text, row, op }].sort((a, b) => a.n - b.n), ...(old && old.text !== text ? { marks: relationMarks(g.marks, n) } : {}) };
+          return { ...g, relations: [...rest, { n, text, row, op }].sort((a, b) => a.n - b.n) };
         });
       } else if ("parametric" in effect) {
         // x1(t), y1(t) become xp1_(t), yp1_(t); the t range is worked out to numbers.
@@ -1859,9 +1861,15 @@ export function CasApp() {
           };
           return { ...g, des: [...rest, de].sort((a, b) => a.n - b.n) };
         });
+      } else if ("slope" in effect) {
+        const { fn, x } = effect.slope;
+        const mark = await slopeMark(e.giacIn(graphAngleOf(p, settings.angle)), fn, fnName(p.id, fn), x);
+        if (!mark) return setError(`Error: ${graphName(fn)}(x) has no slope at x = ${pageNumber(withDigits(p, settings), x)}`);
+        setGraphs((g) => (g.marks.some((m) => sameMark(m, mark)) ? g : { ...g, marks: [...g.marks, mark] }));
+        say(markSaid(mark));
       } else {
         const { type, fn, a, b } = effect.analyze;
-        const other = effect.analyze.other ?? p.functions.find((f) => !f.hidden && f.n !== fn)?.n;
+        const other = effect.analyze.other ?? graphsOf(p).find((n) => n !== fn);
         const mark = await analyze(
           e.giacIn(graphAngleOf(p, settings.angle)),
           type,
@@ -2245,6 +2253,13 @@ export function CasApp() {
         const { page: next, effect } = calcKey(page, key, max);
         setCalc(() => next);
         if (effect) void runEvaluate(next, effect.evaluate === "approx");
+      } else if (page?.kind === "graphs" && page.imageSel) {
+        // Select ▸ Image has the picture behind the page: the arrows and + and − are its own.
+        const next = imageKey(page, key);
+        if (next) setGraphs(() => next);
+      } else if (page?.kind === "geometry" && page.imageSel) {
+        const next = imageKey(page, key);
+        if (next) setGeo(() => next);
       } else if (page?.kind === "graphs" && key.k === "esc" && page.pick !== undefined && !page.tool && page.editing === null) {
         setGraphs((g) => ({ ...g, pick: undefined }));
       } else if (page?.kind === "graphs" && (page.geo?.tool || page.geo?.sel || page.geo?.mode) && geometryKey(geoOfGraph(page), key)) {
@@ -2888,7 +2903,7 @@ export function CasApp() {
       const ys = nums(await e.giac(`evalf(${translate(parse(sc.y), settings).giac})`));
       xs.forEach((x, i) => pts.push([x, ys[i]!]));
     }
-    setGraphs((q) => ({ ...q, window: zoomDataWindow(q.window, pts), marks: [] }));
+    setGraphs((q) => ({ ...q, window: zoomDataWindow(q.window, pts) }));
   };
 
   /**
@@ -2905,7 +2920,7 @@ export function CasApp() {
     const past: Samples[] = [];
     for (const s of plotted) past.push({ n: s.n, xs: [x], ys: [await valueAt(e.giacIn(graphAngleOf(g, settings.angle)), fnName(g.id, s.n), x)] });
     const points = fitPoints.current;
-    setGraphs((q) => (q.window !== w ? q : { ...q, window: fitWindow(q.window, [...plotted, ...past], points), marks: [] }));
+    setGraphs((q) => (q.window !== w ? q : { ...q, window: fitWindow(q.window, [...plotted, ...past], points) }));
   };
 
   /** The page's graphs by name (f1, rel1, x1 or r1, u1, s1, d1), for the Actions dialogs. */
@@ -3054,7 +3069,7 @@ export function CasApp() {
         setGraphs((q) => ({ ...startZoomBox(q), zoomBox: { ...startZoomBox(q).zoomBox!, select: true } }));
         return true;
       case "selectImage":
-        setError("Error: This page has no image to select");
+        setGraphs((q) => (q.image ? { ...q, imageSel: true, tool: null, editing: null, zoomBox: undefined, mathDraw: undefined, selected: undefined } : q));
         return true;
       case "selectGrid":
         setWizard(openWizard({ kind: "wizard", title: "Grid", arrows: false, fields: [{ label: "Grid:", value: { none: "No Grid", dot: "Dot Grid", line: "Lined Grid" }[g.grid], options: ["No Grid", "Dot Grid", "Lined Grid"] }], build: "gridtype:{0}" }));
@@ -3287,25 +3302,14 @@ export function CasApp() {
     if (!e || !g) return;
     for (const r of g.relations ?? []) {
       if (r.hidden || r.op !== "=") continue;
-      const P = `expand(${relName(g.id, r.n)}(X_,Y_))`;
-      // Ax²+Bxy+Cy²+Dx+Ey+F from the derivatives at the origin.
-      const at0 = (d: string) => `subst(${d},[X_,Y_],[0,0])`;
-      const terms = [at0("diff(P_,X_,2)/2"), at0("diff(diff(P_,X_),Y_)"), at0("diff(P_,Y_,2)/2"), at0("diff(P_,X_)"), at0("diff(P_,Y_)"), at0("P_")];
-      await e.giac(`P_:=${P}`);
-      // Second degree in x and y together, or it isn't a conic.
-      const degree = Number((await e.giac("degree(subst(P_,[X_,Y_],[T_*X_,T_*Y_]),T_)")).trim());
-      const read = async (of: string) => (degree === 2 ? await e.giac(of) : "").trim().replace(/^\[|\]$/g, "").split(",");
-      const exact = await read(`[${terms.join(",")}]`);
-      const coeffs = (await read(`evalf([${terms.join(",")}])`)).map(Number);
-      await e.giac("purge(P_)");
-      if (coeffs.length !== 6 || coeffs.some((v) => !Number.isFinite(v))) continue;
-      // Exact answers from exact coefficients, as the handheld gives them; decimals in Approximate mode.
-      const k = exactConic(coeffs.map((v, i) => (settings.mode === "approx" || exact.length !== 6 ? { v, exact: null } : readSurd(exact[i]!, v))));
+      const k = await conicOf(e.giac, relName(g.id, r.n), settings.mode === "approx");
       if (!k) continue;
-      // In Approximate mode the page's Display Digits, not the document's (checked on a real CX II CAS).
-      const res = conicFeature(k, f, (v) => (settings.mode === "approx" ? pageNumber(g, v) : formatFloat(v, settings.digits)));
-      if (!res) return setError(`Error: This ${k.kind} has no ${f === "latus" ? "latus rectum" : f === "axes" ? "axes of symmetry" : f}`);
-      // The handheld puts a value where it's clicked: here, in from the top left, under any already there.
+      const res = conicFeature(k, f, conicDecimal(g, settings));
+      // The handheld says nothing at all here (checked on a real CX II CAS), which leaves a student wondering, and one
+      // with a screen reader not knowing: a word at the foot of the page, but no error to put away.
+      if (!res) return void toast(`No ${{ latus: "latus rectum", axes: "axes of symmetry" }[f as string] ?? f} to mark on ${k.kind === "ellipse" ? "an" : "a"} ${k.kind}`);
+      // A value goes where it's clicked, as on the handheld (placing); until then, and for a student with no pointer,
+      // it's in from the top left, under any already there.
       const w = g.window;
       const under = g.marks.filter((m) => m.kind === "value" && m.at).length;
       const marks: Mark[] = [
@@ -3314,8 +3318,10 @@ export function CasApp() {
         ...res.chords.map((c, i) => ({ kind: "chord" as const, rel: r.n, ...c, i })),
         ...res.values.map((v) => ({ kind: "value" as const, rel: r.n, ...v, at: [w.xmin + (w.xmax - w.xmin) * 0.12, w.ymax - (w.ymax - w.ymin) * (0.1 + 0.12 * under)] as [number, number] })),
       ];
-      setGraphs((q) => ({ ...q, marks: [...q.marks, ...marks.filter((m) => !q.marks.some((o) => sameMark(o, m)))] }));
-      say(marks.map(markSaid).join(". "));
+      const fresh = marks.filter((m) => !g.marks.some((o) => sameMark(o, m)));
+      const placing = fresh.some((m) => m.kind === "value") || undefined;
+      setGraphs((q) => ({ ...q, marks: [...q.marks, ...marks.filter((m) => !q.marks.some((o) => sameMark(o, m)))], placing, ...(placing ? { tool: null, editing: null } : {}) }));
+      say(marks.map(markSaid).join(". ") + (placing ? ". Click where it goes, or move it with the arrows and press Enter." : ""));
       return;
     }
     setError("Error: No conic on this page: enter one as a relation, such as x^2+y^2=4");
@@ -3342,12 +3348,12 @@ export function CasApp() {
         );
       }
       // The window last set in Window Settings or by Zoom – In, Out or Box, its scales Auto (checked on a real CX II CAS).
-      if (id === "zoomUser") return setGraphs((g) => ({ ...g, window: withAutoScales(g.userWindow ?? STANDARD), marks: [] }));
+      if (id === "zoomUser") return setGraphs((g) => ({ ...g, window: withAutoScales(g.userWindow ?? STANDARD) }));
       if (id === "zoomData") return void zoomToData();
       if (id === "zoomFit") return void zoomToFit();
       if (id.startsWith("zoom")) {
         // The page's Graphing Angle, or the document's when it's Auto.
-        setGraphs((g) => ({ ...g, window: zoomed(id, g.window, samples.current, 1.5, fitPoints.current, graphAngleOf(g, settings.angle)), marks: [] }));
+        setGraphs((g) => ({ ...g, window: zoomed(id, g.window, samples.current, 1.5, fitPoints.current, graphAngleOf(g, settings.angle)) }));
       } else if (id === "windowSettings" && page?.kind === "graphs") {
         const w = page.window;
         // As the handheld shows them: up to 13 decimal places (−6.6666666666667), or the text an end was set as (2*π).
@@ -3732,7 +3738,7 @@ export function CasApp() {
     }
     if (home)
       updatePage(home.id, (q) =>
-        q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === Number(n) ? { ...f, text } : f)), marks: marksAfterEdit(q, Number(n), text), selected: undefined } : q,
+        q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === Number(n) ? { ...f, text } : f)), selected: undefined } : q,
       );
   };
 
@@ -3891,8 +3897,8 @@ export function CasApp() {
           .catch(() => setError("Error: The browser didn't allow reading the clipboard. Use Ctrl+V."));
       else if (action.id === "editDelete") pageKey({ k: "delete" });
       else if (action.id === "insertImage") {
-        if (page?.kind === "datastats") imageInput.current?.click();
-        else setError("Error: An image goes on a Data & Statistics page");
+        if (page?.kind === "datastats" || page?.kind === "geometry" || (page?.kind === "graphs" && page.view !== "3d")) imageInput.current?.click();
+        else setError("Error: An image goes on a Graphs, Geometry or Data & Statistics page");
       }
       else if (action.id === "editCopyLatex" || action.id === "editCopyMathml") copyAs(action.id === "editCopyLatex" ? "latex" : "mathml");
       else if (action.id === "pageSorter") setSorter(doc.active);
@@ -4224,6 +4230,7 @@ export function CasApp() {
         const shapes = () => resolveGeo(page.objects);
         if (id.startsWith("geoTool:")) setGeo((p) => ({ ...p, tool: { name: id.slice(8) as GeoTool, picked: [] }, mode: null, sel: null }));
         else if (id === "geoSelect") setGeo((p) => ({ ...p, tool: null, mode: null }));
+        else if (id === "geoImage") setGeo((p) => (p.image ? { ...p, imageSel: true, tool: null, mode: null, sel: null, multi: undefined } : p));
         else if (id.startsWith("geoMode:")) {
           const kind = id.slice(8) as "calculate" | "redefine" | "conditions" | "trace" | "mathdraw" | "region" | "zoombox";
           setGeo((p) => ({ ...p, tool: null, mode: p.mode?.kind === kind && kind === "mathdraw" ? null : { kind }, sel: null, multi: undefined }));
@@ -5468,7 +5475,7 @@ export function CasApp() {
       return programMenu({ readOnly: Boolean(page.readOnly), back: prgBack.current !== null });
     }
     return page?.kind === "graphs"
-      ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale, functions: page.functions.some((f) => f.text.trim() !== ""), traced: Boolean(page.geoTrace), tableFocus: page.tableFocus, tableState: page.tableState, view3d: page.view3d })
+      ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale, functions: page.functions.some((f) => f.text.trim() !== ""), traced: Boolean(page.geoTrace), tableFocus: page.tableFocus, tableState: page.tableState, view3d: page.view3d, image: Boolean(page.image) })
       : calculatorMenu;
   }, [page, listsInfo]);
   // The packs' commands go in a submenu after the handheld's last item, so no handheld key moves (extend.ts).
@@ -5757,6 +5764,7 @@ export function CasApp() {
             pinAll: page.pinAll,
             traced: Boolean(page.geoTrace),
             selection: Boolean(page.picked?.length || page.selected),
+            image: Boolean(page.image),
             // A second-degree relation may be a conic; a line isn't, and its Analyze Conics is greyed.
             conic: Boolean(rel && /[xy]\s*\^\s*\(?\s*2|x\s*\*?\s*y\b/.test(rel.text)),
           };
@@ -7991,6 +7999,18 @@ export function CasApp() {
                   {...sliderProps(setGeoSlider, page.sliders)}
                 />
               )}
+              {view === "doc" && (page?.kind === "graphs" || page?.kind === "geometry") && page.image && page.imageSel && (
+                <PictureFrame
+                  image={page.image}
+                  // Under a Graphs page's top rule.
+                  top={page.kind === "graphs" ? "top-[0.6cqw]" : "top-0"}
+                  onMove={(to) => {
+                    const moved = <P extends GraphsPage | GeometryPage>(p: P): P => (to ? { ...p, image: p.image && { ...p.image, ...to } } : { ...p, imageSel: undefined });
+                    setGraphs(moved);
+                    setGeo(moved);
+                  }}
+                />
+              )}
               {view === "doc" && page?.kind === "unsupported" && <UnsupportedApp page={page} />}
               {view === "doc" && page?.kind === "python" && (
                 <PythonEditor
@@ -8066,6 +8086,11 @@ export function CasApp() {
                   ready={engineReady}
                   onSamples={(s) => (samples.current = s)}
                   onPoints={(p) => (fitPoints.current = p)}
+                  onFollow={(giac, cancelled) =>
+                    void followMarks(giac, page, settings.mode === "approx", conicDecimal(page, settings)).then((now) => {
+                      if (!cancelled() && now.size) updatePage(page.id, (g) => (g.kind === "graphs" ? { ...g, marks: g.marks.map((m) => now.get(m) ?? m) } : g));
+                    })
+                  }
                   onWindow={(window) => setGraphs((g) => ({ ...g, window }))}
                   onToolX={onToolX}
                   onTraceStops={onTraceStops}
@@ -8096,12 +8121,13 @@ export function CasApp() {
                     )
                   }
                   onConfirm={(x) => {
-                    // Set the bound where the click landed, then confirm it as Enter does.
-                    if (page.tool?.kind !== "bounds") return;
+                    // Set the bound (or dy/dx's point) where the click landed, then confirm it as Enter does.
+                    if (page.tool?.kind !== "bounds" && page.tool?.kind !== "dydx") return;
                     const { page: next, effect } = graphKey({ ...page, tool: { ...page.tool, x } }, { k: "enter" });
                     setGraphs(() => next);
                     if (effect) void runGraphEffect(next, effect);
                   }}
+                  onPlace={(x, y, done) => setGraphs((g) => ({ ...placeValue(g, x, y), ...(done ? { placing: undefined } : {}) }))}
                   onEditFn={(n) => setGraphs((g) => openEntry(g, n))}
                   onEditRel={(n) => setGraphs((g) => openRelation(g, n))}
                   onEditPar={(n, polar) => setGraphs((g) => (polar ? openPolar(g, settings.angle === "deg", n) : openParametric(g, settings.angle === "deg", n)))}
@@ -8364,8 +8390,18 @@ export function CasApp() {
           const f = e.target.files?.[0];
           e.target.value = "";
           if (!f) return;
-          shrinkImage(f)
+          const behind = page?.kind === "graphs" || page?.kind === "geometry";
+          (behind ? shrinkImage(f, PAGE_SIDE, true) : shrinkImage(f))
             .then(({ src, aspect }) => {
+              if (behind) {
+                // As tall as it should be for this page, which a Page Layout makes narrower or lower (318 by 212 of the handheld's pixels whole).
+                const r = geometryRegion(doc.groups, page.id);
+                const pageAspect = (212 * r.h) / (318 * r.w);
+                const { aspect: _, ...at } = placeImage(aspect, pageAspect);
+                const image = { src, ...at, h: (at.w * aspect) / pageAspect };
+                setGraphs((p) => ({ ...p, image, imageSel: true, tool: null, editing: null }));
+                setGeo((p) => ({ ...p, image, imageSel: true, tool: null, mode: null, sel: null }));
+              }
               // The screen is 4:3; the page's height is about three quarters of its width.
               setData((p) => ({ ...p, image: { src, ...placeImage(aspect, 0.7) }, imageSel: true }));
               say("Image inserted and selected: the arrows move it, plus and minus size it, Esc lets it go.");
@@ -8567,9 +8603,9 @@ function pageTakesEsc(page: Page | undefined, py: { status: PyStatus; canvas: Dr
     case "calculator":
       return page.sel !== null;
     case "graphs":
-      return Boolean(page.table && page.tableFocus) || page.tool !== null || page.editing !== null || page.pick !== undefined || Boolean(page.geo?.tool || page.geo?.sel || page.geo?.mode || page.zoomBox || page.mathDraw || page.pathPlot || page.selected || (page.view === "3d" && page.view3d?.mode));
+      return Boolean(page.table && page.tableFocus) || page.tool !== null || page.editing !== null || page.pick !== undefined || Boolean(page.geo?.tool || page.geo?.sel || page.geo?.mode || page.zoomBox || page.mathDraw || page.pathPlot || page.selected || page.imageSel || page.placing || (page.view === "3d" && page.view3d?.mode));
     case "geometry":
-      return Boolean(page.tool || page.sel || page.mode || page.multi?.length);
+      return Boolean(page.tool || page.sel || page.mode || page.multi?.length || page.imageSel);
     case "datastats":
       return dataTakesEsc(page);
     case "lists":

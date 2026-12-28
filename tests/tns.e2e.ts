@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
-import { openCalculator } from "./helpers";
+import { openCalculator, openGraphs } from "./helpers";
 import { exportTns } from "../features/cas/tns/export";
 import { decodeTns } from "../features/cas/tns/decode";
+import { bmp565, png } from "../features/cas/tns/picture";
 import { DEFAULT_SETTINGS } from "../features/cas/engine/evaluate";
 import { DE_DEFAULTS, newPage, type CasDocument } from "../features/cas/state/document";
 import { parse } from "../features/cas/math/ast";
@@ -514,6 +515,30 @@ describe("tns files", () => {
 
     await screen.getByRole("img", /^Graph of/).waitFor();
     await expect(screen.getByText("2.468")).toBeVisible();
+  });
+
+  test("doc ▸ Insert ▸ Image puts a picture behind a graph, and it goes into the .tns as the handheld's bitmap", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const keypad = screen.getByRole("group", "Keypad");
+    // 60 × 30, red over blue.
+    const rgba = new Uint8Array(60 * 30 * 4).map((_, i) => (i % 4 === 3 || i % 4 === (i < 60 * 15 * 4 ? 0 : 2) ? 255 : 0));
+
+    await keypad.getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /Insert$/).tap();
+    await screen.getByRole("menuitem", /Image/).setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from(png(60, 30, rgba)) });
+    await screen.getByRole("status").filter({ hasText: "Image inserted" }).waitFor();
+    await calculator.press("ArrowRight");
+    await calculator.press("Escape");
+    await keypad.getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /File$/).tap();
+    const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+
+    const tns = decodeTns(new Uint8Array(readFileSync(file.absolutePath)));
+    const bmp = bmp565(tns.files.get("IMAGE1.BMP")!)!;
+    expect([bmp.width, bmp.height, ...bmp.rgba.slice(0, 3), ...bmp.rgba.slice(-4, -1)]).toEqual([60, 30, 255, 0, 0, 0, 0, 255]);
+    // Half the page across and centred, one step right, in the handheld's box 5 of its pixels round it.
+    expect(tns.xml.get("Problem1.xml")).toMatch(/<gg:ratiox>0.254277<\/gg:ratiox>.*<gg:ratiow>0.531447<\/gg:ratiow>/);
   });
 
   test("Analyze Graph ▸ Analyze Conics ▸ Vertices marks an ellipse's two, exactly, and they go into the .tns", async ({ app, screen, browser }) => {

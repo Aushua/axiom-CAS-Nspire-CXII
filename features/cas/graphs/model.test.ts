@@ -2,7 +2,7 @@
 // Tests for the Graphs model's pure helpers.
 import { describe, expect, it } from "vitest";
 import { chars } from "../math/tree";
-import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, labelRow, marksAfterEdit, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, tickNumber, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
+import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, labelRow, pageNumber, placePointLabels, relationMarks, sameMark, STANDARD, tickNumber, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
 
 describe("placePointLabels", () => {
   type Box = { left: number; top: number; w: number };
@@ -31,43 +31,46 @@ describe("placePointLabels", () => {
   });
 });
 
+describe("placePointLabels with labels as wide as a tilted conic's", () => {
+  type Box = { left: number; top: number; w: number; h: number };
+  const apart = (a: Box, b: Box) => a.left >= b.left + b.w || b.left >= a.left + a.w || a.top >= b.top + b.h || b.top >= a.top + a.h;
+  // x²+x·y+3·y²=9's vertices and foci on a page 640 by 424, each written with roots of roots.
+  const pts = [[419, 236, 395, 62], [221, 188, 395, 62], [404, 232, 325, 62], [236, 192, 325, 62]].map(([x, y, w, h]) => ({ x: x!, y: y!, w: w!, h: h! }));
+
+  it("goes farther out sooner than over another label, a dot or the graph's own name, and says so", () => {
+    const name = { left: 396, top: 180, w: 222, h: 28 };
+    const at = placePointLabels(pts, 640, 424, 4.5, [name]);
+    const boxes = at.map((a, i) => ({ left: a.left, top: a.top, w: pts[i]!.w, h: pts[i]!.h }));
+    boxes.forEach((b, i) => {
+      expect(b.left >= 0 && b.top >= 0 && b.left + b.w <= 640 && b.top + b.h <= 424).toBe(true);
+      expect(apart(b, name)).toBe(true);
+      for (const p of pts) expect(apart(b, { left: p.x - 4, top: p.y - 4, w: 8, h: 8 })).toBe(true);
+      for (const c of boxes.slice(i + 1)) expect(apart(b, c)).toBe(true);
+    });
+    expect(at.some((a) => a.far)).toBe(true);
+  });
+
+  it("writes a line's equation beside the line, somewhere clear", () => {
+    const lines = [[0, 140, 640, 290], [270, 424, 370, 0]].map((e) => ({ x: 0, y: 0, w: 130, h: 30, along: e as [number, number, number, number] }));
+    const at = placePointLabels(lines, 640, 424, 4.5, [{ left: 340, top: 90, w: 300, h: 60 }]);
+    const [a, b] = at.map((p) => ({ ...p, w: 130, h: 30 }));
+    expect(apart(a!, b!)).toBe(true);
+    expect(apart(b!, { left: 340, top: 90, w: 300, h: 60 })).toBe(true);
+  });
+});
+
 describe("what Analyze Conics marked", () => {
   const focus = (rel: number, x: number) => ({ kind: "point" as const, fn: 0, rel, x, y: 0, title: "focus" });
   const axis = { kind: "line" as const, rel: 1, a: 0, b: 1, c: 0, title: "axis of symmetry" };
   it("goes with the relation it was found on, and leaves another's and a function's", () => {
     const zero = { kind: "point" as const, fn: 1, x: 2, y: 0 };
     expect(relationMarks([focus(1, 3), axis, focus(2, 3), zero], 1)).toEqual([focus(2, 3), zero]);
-    expect(marksAfterEdit({ functions: [{ n: 0, text: "x" }], marks: [focus(1, 3), axis] }, 0, "x^2")).toEqual([focus(1, 3), axis]);
   });
   it("is the same mark again when the item is picked twice", () => {
     expect(sameMark(focus(1, 3), focus(1, 3 + 1e-12))).toBe(true);
     expect(sameMark(focus(1, 3), focus(1, -3))).toBe(false);
     expect(sameMark(axis, { ...axis })).toBe(true);
     expect(sameMark(axis, { ...axis, title: "asymptote" })).toBe(false);
-  });
-});
-
-describe("marksAfterEdit", () => {
-  const page = {
-    functions: [
-      { n: 1, text: "x^2-4" },
-      { n: 2, text: "x" },
-    ],
-    marks: [
-      { kind: "point" as const, fn: 1, x: 2, y: 0 },
-      { kind: "point" as const, fn: 2, x: 0, y: 0 },
-      { kind: "area" as const, fn: 2, other: 1, a: 0, b: 1, value: 1 },
-    ],
-  };
-  it("drops the old function's points and areas when it changes", () => {
-    expect(marksAfterEdit(page, 1, "x^2-9")).toEqual([page.marks[1]]);
-  });
-  it("drops an intersection when either of its functions changes", () => {
-    const met = { ...page, marks: [{ kind: "point" as const, fn: 1, other: 2, x: 2.56, y: 2.56, title: "intersection" }] };
-    expect(marksAfterEdit(met, 2, "x+1")).toEqual([]);
-  });
-  it("keeps everything when the expression is the same", () => {
-    expect(marksAfterEdit(page, 1, "x^2-4")).toBe(page.marks);
   });
 });
 

@@ -28,6 +28,7 @@
 import { resolve, type GeoObj } from "../geometry/model";
 import { evalNumber, freeNames } from "../geometry/numeric";
 import { autoColour } from "../graphs/colours";
+import { familyMembers, memberFn } from "../graphs/family";
 import { windowNumber, type GraphWindow } from "../graphs/model";
 import { bin, mapAst, num, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
@@ -229,59 +230,6 @@ export function tiExpression(text: string, condition?: string): string {
   const both = conds.map(unchain).map((c) => (conds.length > 1 && /\s(?:or|xor)\s/.test(c) ? `(${c})` : c));
   const out = conds.length ? `piecewise(${expr},${both.join(" and ")})` : expr;
   return toTiChars(out);
-}
-
-/**
- * The lists written out in an expression ({1,2,3}), outside strings and not
- * inside another list: where each starts and ends, and its elements.
- */
-function listLiterals(s: string): { start: number; end: number; items: string[] }[] {
-  const out: { start: number; end: number; items: string[] }[] = [];
-  let quoted = false;
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === '"') quoted = !quoted;
-    if (quoted || s[i] !== "{") continue;
-    const items: string[] = [];
-    let depth = 0;
-    let from = i + 1;
-    let j = i;
-    for (; j < s.length; j++) {
-      const c = s[j]!;
-      if ("([{".includes(c)) depth++;
-      else if (")]}".includes(c)) depth--;
-      if (depth === 1 && c === ",") {
-        items.push(s.slice(from, j).trim());
-        from = j + 1;
-      }
-      if (depth === 0) break;
-    }
-    if (j >= s.length) break;
-    items.push(s.slice(from, j).trim());
-    out.push({ start: i, end: j + 1, items });
-    i = j;
-  }
-  return out;
-}
-
-/**
- * A function giving a list, one expression per element (a*x+{1,2,3} is
- * a*x+1, a*x+2, a*x+3; two lists go element by element), or null when it
- * holds no list written out. A list kept in a variable isn't seen here.
- */
-export function familyMembers(text: string): string[] | null {
-  const lists = listLiterals(text).filter((l) => l.items.length && l.items.every(Boolean));
-  if (!lists.length) return null;
-  const n = Math.min(...lists.map((l) => l.items.length));
-  return Array.from({ length: n }, (_, k) => {
-    let out = "";
-    let at = 0;
-    for (const l of lists) {
-      const item = l.items[k]!;
-      out += text.slice(at, l.start) + (/^[\w.]+$/u.test(item) ? item : `(${item})`);
-      at = l.end;
-    }
-    return out + text.slice(at);
-  });
 }
 
 export type AxesOptions = {
@@ -510,8 +458,6 @@ export function graphsUnwritten(p: GraphsPage, functions?: ReadonlyMap<string, {
     ...unwritten3d(p, functions),
     // What Analyze Graph found and left marked, where the card has no such thing (marks.ts).
     ...n("mark", marksUnwritten(p)),
-    // A picture that came in with the file: an unedited page writes its card back with it.
-    ...n("picture", p.image ? 1 : 0),
   ];
 }
 
@@ -894,6 +840,21 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
     ["apth", WEIGHT[attrs?.weight ?? ""] ?? 1],
   ];
 
+  /**
+   * A curve's label, an object of its own with the graph its parent: without it the handheld draws the curve with no
+   * label (checked on a real CX II CAS). how: its element and where along the curve it sits; key: its name on the page.
+   */
+  const label = (how: [string, string], graph: number, words: string, colour: number, key: string, hidden: boolean | undefined, small = 0) =>
+    objs.add("label", how, [graph], [
+      ["chrs", chrs("1 1 3 0 0 0", words)],
+      ["deta", 1],
+      ["atta", 1],
+      ["atco", colour],
+      ["afon", small],
+      ["asho", labelShown(p, key, hidden)],
+    ]);
+  const onFunction: [string, string] = ["lbl_g", "<gg:t>2</gg:t><gg:dx>0</gg:dx><gg:dy>−0.5</gg:dy><gg:pset>0</gg:pset><gg:eqnm>0</gg:eqnm>"];
+
   for (const f of [...p.functions].sort((a, b) => a.n - b.n)) {
     const colour = colourOf(p, "fn", f.n, f.attrs?.colour);
     const text = tiExpression(f.text, f.condition?.text);
@@ -904,16 +865,18 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       // f4_1, f4_2 …, as the handheld writes it (checked on a real CX II CAS).
       const e = expression(text, "x", `f${f.n}`, colour, text, 0);
       const family = objs.add("funcfamily", "foc", [e, sys]);
-      members.forEach((m, i) =>
-        objs.add("graph", ["obj_seq", `<gg:i>${i}</gg:i>`], [family], [
+      members.forEach((m, i) => {
+        const graph = objs.add("graph", ["obj_seq", `<gg:i>${i}</gg:i>`], [family], [
           ["expr", m],
           ["pref", `f${f.n}_${i + 1}`],
           ["type", 0],
           ["alco", colour],
           ...look(f.attrs),
           ["asho", f.hidden ? 0 : 1],
-        ]),
-      );
+        ]);
+        graphs.set(memberFn(f.n, i), graph);
+        label(onFunction, graph, `f${f.n}_${i + 1}`, colour, `f${f.n}`, f.hidden, 1);
+      });
       continue;
     }
     const e = expression(text, "x", `f${f.n}`, colour);
@@ -928,17 +891,8 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["alas", 2],
     ]);
     graphs.set(f.n, graph);
-    // The "f1(x)=x^2" beside the curve is an object of its own, its parent the graph:
-    // without it the handheld draws the curve with no label, and without alas 2 the
-    // label is only "f1" (both checked on a real CX II CAS).
-    objs.add("label", ["lbl_g", "<gg:t>2</gg:t><gg:dx>0</gg:dx><gg:dy>−0.5</gg:dy><gg:pset>0</gg:pset><gg:eqnm>0</gg:eqnm>"], [graph], [
-      ["chrs", chrs("1 1 3 0 0 0", functionLabel(f.n, text))],
-      ["deta", 1],
-      ["atta", 1],
-      ["atco", colour],
-      ["afon", 0],
-      ["asho", labelShown(p, `f${f.n}`, f.hidden)],
-    ]);
+    // "f1(x)=x^2": without alas 2 on the graph it's only "f1" (checked on a real CX II CAS).
+    label(onFunction, graph, functionLabel(f.n, text), colour, `f${f.n}`, f.hidden);
   }
 
   for (const r of [...(p.relations ?? [])].sort((a, b) => a.n - b.n)) {
@@ -956,8 +910,10 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["alco", colour],
       ["afco", colour],
       ["asho", r.hidden ? 0 : 1],
+      ["alas", 2],
     ]);
     relations.set(r.n, { graph, colour });
+    label(["lbl_gr", "<gg:t>0</gg:t><gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:pset>0</gg:pset><gg:eqnm>1</gg:eqnm>"], graph, text, colour, `rel${r.n}`, r.hidden);
   }
 
   // Polar curves are numbered apart from parametric ones (x1 and r1 both).
@@ -967,20 +923,22 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
     if (c.polar) {
       const r = tiExpression(c.x);
       const e = expression(r, "θ", `r${c.n}`, colour);
-      objs.add("graphpol", ["graphpol_e", range], [sys, e], [
+      const graph = objs.add("graphpol", ["graphpol_e", range], [sys, e], [
         ["exp", r],
         ["pre", `r${c.n}`],
         ["pvar", "θ"],
         ["alco", colour],
         ["asho", c.hidden ? 0 : 1],
       ]);
+      // Halfway along, as the handheld puts it.
+      label(["lbl_gpol", `<gg:thta>${ggNum((c.tmin + c.tmax) / 2)}</gg:thta><gg:dx>0</gg:dx><gg:dy>0</gg:dy>`], graph, `r${c.n}(θ)=${r}`, colour, `r${c.n}`, c.hidden);
       continue;
     }
     const [x, y] = [tiExpression(c.x), tiExpression(c.y)];
     const ex = expression(x, "t", `x${c.n}`, colour);
     const ey = expression(y, "t", `y${c.n}`, colour);
     const pair = objs.add("systexpression", "r_systexpr", [ex, ey]);
-    objs.add("graphp", ["graphp_e", range], [sys, pair], [
+    const graph = objs.add("graphp", ["graphp_e", range], [sys, pair], [
       ["expu", x],
       ["expv", y],
       ["preu", `x${c.n}`],
@@ -989,6 +947,7 @@ export function graphsCard(p: GraphsPage, degree = Math.PI / 180): string {
       ["alco", colour],
       ["asho", c.hidden ? 0 : 1],
     ]);
+    label(["lbl_gp", `<gg:t>${ggNum(c.tmin)}</gg:t><gg:dx>0</gg:dx><gg:dy>0</gg:dy>`], graph, `system(x${c.n}(t)=${x},y${c.n}(t)=${y})`, colour, `x${c.n}`, c.hidden);
   }
 
   for (const s of [...(p.scatters ?? [])].sort((a, b) => a.n - b.n)) {

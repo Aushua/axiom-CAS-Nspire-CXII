@@ -5,6 +5,7 @@ import { mathStack } from "../math/font";
 import type { Highlight } from "../screen/highlights";
 import type { Key } from "../keys";
 import { FlagBadge, flagHex } from "../screen/flag";
+import { PagePicture } from "../screen/page-picture";
 import { conditionColour, dashPattern, NAMED_COLOURS, weightFactor } from "../graphs/colours";
 import { SliderMenu } from "../graphs/graphs-app";
 import { recogniseShape } from "../graphs/mathdraw";
@@ -656,6 +657,7 @@ export function GeometryApp({
 
   return (
     <div className={overlay ? "pointer-events-none absolute inset-x-0 bottom-0 top-[0.6cqw] font-casui" : "absolute inset-0 bg-casScreen font-casui"} ref={box}>
+      {page.image && !overlay && <PagePicture image={page.image} />}
       {size.w > 0 && (
         <svg
           width={size.w}

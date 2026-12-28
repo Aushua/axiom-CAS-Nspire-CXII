@@ -8,7 +8,8 @@ import { readGeoGrapher, readSliders, type RawObj } from "./geographer";
 import { exactConic, feature } from "../graphs/conics";
 import { whole } from "../graphs/surd";
 import { onItsGraph } from "./marks";
-import { deSym, familyMembers, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, otherSystems, solvedRelation, textWidth, tiExpression, toPage, unchain } from "./geographer-write";
+import { familyMembers } from "../graphs/family";
+import { deSym, geoGrapherCard, ggColour, ggNum, GgObjects, graphsCard, graphsSym, graphsUnwritten, otherSystems, solvedRelation, textWidth, tiExpression, toPage, unchain } from "./geographer-write";
 
 type Node = { name: string; kids: Node[]; text: string };
 
@@ -66,6 +67,22 @@ describe("graphsCard", () => {
     expect(g.functions.map((f) => f.hidden)).toEqual([undefined, undefined, true]);
     // Delete on a label takes its object out of the file altogether.
     expect(readGeoGrapher(raw.filter((o) => !(o.type === "label" && o.fields.chrs?.includes("f2(x)")))).hiddenLabels).toEqual(["label:f1", "label:f2", "label:u2", "label:p1"]);
+  });
+  it("labels relations, parametric and polar curves and a family's members, and keeps one hidden on its own hidden", () => {
+    const curve = (n: number, x: string, y = "") => ({ n, x, y, xRow: [], yRow: [], tmin: 0, tmax: 6, tstep: 0.1, ...(y ? {} : { polar: true }) });
+    const page = graphs({
+      functions: [fn(1, "{1,2}*x"), fn(2, "{1,2}*x^2")],
+      relations: [{ n: 1, text: "x^2+y^2=4", row: [], op: "=" }, { n: 2, text: "y>x", row: [], op: ">" }],
+      parametrics: [curve(1, "cos(t)", "sin(t)"), curve(2, "t", "t"), curve(1, "θ"), curve(2, "2")],
+      hiddenLabels: ["label:f1", "label:rel1", "label:x1", "label:r1"],
+    });
+    const raw = rawObjects(graphsCard(page));
+    const label = (text: string) => raw.find((o) => o.type === "label" && o.fields.chrs?.includes(text))?.fields.asho;
+    expect(["f1_1", "f1_2", "f2_2", "x^2+y^2=4", "y>x", "system(x1(t)=cos(t),y1(t)=sin(t))", "x2(t)=t", "r1(θ)=θ", "r2(θ)=2"].map(label)).toEqual(["0", "0", "1", "0", "1", "0", "1", "0", "1"]);
+    expect(readGeoGrapher(raw).hiddenLabels).toEqual(page.hiddenLabels);
+    // A file from before Axiom wrote these labels hid none of them.
+    const old = raw.filter((o) => o.type !== "label" || o.fields.chrs?.includes("f1")).map((o) => ({ ...o, fields: Object.fromEntries(Object.entries(o.fields).filter(([k]) => k !== "alas")) }));
+    expect(readGeoGrapher(old).hiddenLabels).toEqual(["label:f1"]);
   });
   it("writes functions, shown and hidden, that read back in order", () => {
     const card = graphsCard(graphs({ functions: [fn(1, "x^2"), fn(2, "sin(x)", { hidden: true }), fn(3, "2*x+1", { attrs: { colour: "Green", weight: "Thick", style: "Dashed" } })] }));
@@ -545,6 +562,9 @@ describe("familyMembers", () => {
     expect(familyMembers("{1,-2}*x+{0,x^2}")).toEqual(["1*x+0", "(-2)*x+(x^2)"]);
     expect(familyMembers("x^2")).toBeNull();
     expect(familyMembers('x+"{1,2}"')).toBeNull();
+    // A list a function takes whole, or gives one element of, leaves one graph.
+    expect(familyMembers("max({x,1})+{1,2,3}[2]")).toBeNull();
+    expect(familyMembers("{1,2}*sum({3,4})*x")).toEqual(["1*sum({3,4})*x", "2*sum({3,4})*x"]);
   });
 });
 
@@ -726,7 +746,7 @@ describe("what Analyze Graph marked", () => {
     expect(m).toMatchObject({ title: "zero", within: [expect.closeTo(Math.sqrt(3) - 0.1, 9), expect.closeTo(Math.sqrt(3) + 0.1, 9)] });
   });
 
-  it("counts the marks the card can't hold: an old ellipse's third vertex, a family's, and an intersection with no second graph", () => {
+  it("counts the marks the card can't hold: an old ellipse's third vertex, one on a whole family, and an intersection with no second graph", () => {
     const vertex = (x: number, y: number) => ({ kind: "point" as const, fn: 0, x, y, title: "vertex", rel: 1 });
     const page = graphs({
       functions: [...functions, fn(3, "{1,2}*x")],
@@ -742,6 +762,23 @@ describe("what Analyze Graph marked", () => {
     });
     expect(graphsUnwritten(page)).toEqual(["mark", "mark", "mark"]);
     expect(readGeoGrapher(rawObjects(graphsCard(page))).marks).toHaveLength(3);
+  });
+
+  it("holds what's marked on a family's graphs, each on its own", () => {
+    const family = [fn(1, "{1,2,3}*x-2"), fn(2, "x^2-2")];
+    const on: GraphsPage["marks"] = [
+      { kind: "point", fn: 1.002, x: 1, y: 0, title: "zero", within: [-1, 3] },
+      { kind: "slope", fn: 1.001, x: 6, y: 4, value: 1 },
+      { kind: "point", fn: 1.003, x: 3, y: 7, title: "intersection", within: [2, 5], other: 2 },
+      { kind: "area", fn: 1.001, a: -2, b: 0, value: 4, other: 1.003 },
+    ];
+    const page = graphs({ functions: family, marks: on });
+    const g = readGeoGrapher(rawObjects(graphsCard(page)));
+    expect(g.marks).toEqual(on.map((m) => ("y" in m ? { ...m, x: expect.closeTo(m.x, 9), y: expect.closeTo(m.y, 9) } : m)));
+    expect(g.functions.map((f) => f.text)).toEqual(["{1,2,3}*x-2", "x^2-2"]);
+    expect([g.objects, g.lost, graphsUnwritten(page)]).toEqual([[], 0, []]);
+    expect(on.map((m) => onItsGraph(m, family, 1))).toEqual([true, true, true, true]);
+    expect(onItsGraph({ ...on[0]!, fn: 1.003 } as (typeof on)[0], family, 1)).toBe(false);
   });
 
   it("holds dy/dx: the point on the graph and the slope there", () => {
@@ -810,6 +847,24 @@ describe("what Analyze Conics marked", () => {
     const sorted = (ms: GraphsPage["marks"]) => ms.map(scaled).sort((a, b) => order(a).localeCompare(order(b)));
     expect(sorted(g.marks)).toEqual(sorted(page.marks).map(close));
     expect([g.objects, g.lost, graphsUnwritten(page)]).toEqual([[], 0, []]);
+  });
+
+  it("draws an Approximate file's lines where they are, not where their rounded equations say", () => {
+    const rounded = (text: string, terms: number[], decimals: string[], title: string) => {
+      const page = analyzed(text, terms);
+      let n = 0;
+      const marks = page.marks.filter((m) => m.kind === "line" && m.title === title).map((m) => ({ ...m, text: decimals[n++]! }));
+      return readGeoGrapher(rawObjects(graphsCard({ ...page, marks }))).marks.map(scaled);
+    };
+    const x = 7 / Math.sqrt(3);
+    expect(rounded("x^2/7+y^2/4=1", [4, 0, 7, 0, 0, -28], ["x=-4.041", "x=4.041"], "directrix")).toEqual([
+      expect.objectContaining({ a: 1, b: 0, c: expect.closeTo(-x, 11), text: "x=-4.041" }),
+      expect.objectContaining({ a: 1, b: 0, c: expect.closeTo(x, 11), text: "x=4.041" }),
+    ]);
+    const m = Math.sqrt(3 / 5);
+    expect(rounded("x^2/5-y^2/3=1", [3, 0, -5, 0, 0, -15], ["y=-0.7746*x", "y=0.7746*x"], "asymptote").map((l) => "a" in l && l.a).sort()).toEqual([-m, m].map((v) => expect.closeTo(v, 11)));
+    // An equation that isn't one of its lines is taken at its word.
+    expect(rounded("x^2/7+y^2/4=1", [4, 0, 7, 0, 0, -28], ["x=-3.9", "x=3.9"], "directrix")).toEqual([expect.objectContaining({ c: -3.9 }), expect.objectContaining({ c: 3.9 })]);
   });
 
   it("leaves out a parabola's second directrix, which the handheld keeps with no equation", () => {

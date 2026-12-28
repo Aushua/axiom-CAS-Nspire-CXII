@@ -22,7 +22,8 @@
  *     form (tge); a line's equation is the only place the file keeps the line.
  */
 import { evalNumber, geoFormat } from "../geometry/numeric";
-import { classify } from "../graphs/conics";
+import { classify, exactConic, feature } from "../graphs/conics";
+import { graphsIn, graphText, memberFn } from "../graphs/family";
 import { acrossWindow, type Mark } from "../graphs/model";
 import type { GraphsPage } from "../state/document";
 import type { RawObj } from "./geographer";
@@ -46,8 +47,8 @@ const PAIRS: Record<string, string> = {
 /** A line of text's height on the page (cm). */
 const TEXT_H = 2.2138364779874;
 
-/** The functions a page graphs as one curve each: a family's (a list of them) has no graph of its own for a mark to be on. */
-const curves = (p: GraphsPage) => new Set(p.functions.filter((f) => !/[{}]/.test(f.text)).map((f) => f.n));
+/** The graphs a card draws of a page's functions, each of a family's its own (graphs/family.ts). */
+const curves = (p: GraphsPage) => new Set(graphsIn(p.functions));
 
 /** Which of its pair a conic's mark is: as it says, or for one from before they were numbered, by its place among them. */
 const pairIndex = (p: GraphsPage, m: Extract<Mark, { rel?: number }>) =>
@@ -221,7 +222,7 @@ export function markObjects(
       const value = number(m.other === undefined ? "intg_g" : "area_gg", [...on, ...ends], m.value, 0);
       // The handheld writes the value halfway along, down from the (first) graph.
       const mid = (m.a + m.b) / 2;
-      const y = evalNumber(p.functions.find((f) => f.n === m.fn)!.text, { x: mid }, angleOf(degree));
+      const y = evalNumber(graphText(p.functions, m.fn)!, { x: mid }, angleOf(degree));
       const words = geoFormat(m.value);
       text(["text_", "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0.5</gg:t>"], [value], `1 1 1 0 0 1 ${words}\n`, textWidth(words), mid, Number.isFinite(y) ? y : 0);
       objs.add(m.other === undefined ? "integral_hint" : "area_hint", m.other === undefined ? "intg_hint" : "area_gg_hint", [...on, ...ends, value], [
@@ -259,20 +260,27 @@ export function markObjects(
 function start(p: GraphsPage, n: number, degree: number): [number, number] | null {
   const relation = p.relations?.find((r) => r.n === n)?.text ?? "";
   const vars = Object.fromEntries((p.sliders ?? []).map((s) => [s.name, s.value]));
-  const [left, right] = relation.split("=");
-  const at = (x: number, y: number, of = `(${left})-(${right})`) => evalNumber(of, { ...vars, x, y }, angleOf(degree));
+  const at = (x: number, y: number, of: string) => evalNumber(of, { ...vars, x, y }, angleOf(degree));
   const solved = solvedRelation(relation);
   const from: [number, number] | null = solved && (solved.for === "y" ? [0, at(0, 0, solved.text)] : [at(0, 0, solved.text), 0]);
   if (from) return from.every(Number.isFinite) ? from : null;
-  const [f, px, mx, py, my, pp] = [at(0, 0), at(1, 0), at(-1, 0), at(0, 1), at(0, -1), at(1, 1)] as [number, number, number, number, number, number];
-  const [a, c, d, e] = [(px + mx) / 2 - f, (py + my) / 2 - f, (px - mx) / 2, (py - my) / 2];
-  const terms = [a, pp - a - c - d - e - f, c, d, e, f];
-  const k = terms.every(Number.isFinite) ? classify(terms) : null;
+  const terms = conicTerms(relation, vars, angleOf(degree));
+  const k = terms && classify(terms);
   if (!k || k.kind === "parabola") return null;
   const [x, y] = k.centre;
   if (k.kind === "circle") return [x + k.r, y];
   if (k.kind === "ellipse" && Math.abs(Math.cos(k.angle)) < 1e-9) return [x + k.b, y];
   return [x + k.a * Math.cos(k.angle), y + k.a * Math.sin(k.angle)];
+}
+
+/** A relation's left − right as Ax² + Bxy + Cy² + Dx + Ey + F, taking it for a conic, or null where it can't be worked out here. */
+function conicTerms(relation: string, vars: Record<string, number> = {}, angle?: ReturnType<typeof angleOf>): number[] | null {
+  const [left, right] = relation.split("=");
+  const at = (x: number, y: number) => evalNumber(`(${left})-(${right})`, { ...vars, x, y }, angle);
+  const [f, px, mx, py, my, pp] = [at(0, 0), at(1, 0), at(-1, 0), at(0, 1), at(0, -1), at(1, 1)] as [number, number, number, number, number, number];
+  const [a, c, d, e] = [(px + mx) / 2 - f, (py + my) / 2 - f, (px - mx) / 2, (py - my) / 2];
+  const terms = [a, pp - a - c - d - e - f, c, d, e, f];
+  return terms.every(Number.isFinite) ? terms : null;
 }
 
 /** A point on a function's graph at x. */
@@ -294,8 +302,12 @@ export function readMarks(raw: RawObj[], at: (o: RawObj) => Pt | null): { marks:
   const num = (s: string | undefined) => (s === undefined || !s.trim() ? NaN : Number(s.replace(/−/g, "-").replaceAll(TI_E, "E")));
   const functionOf = (id: string | undefined) => {
     const graph = byId.get(id ?? "");
-    const n = graph?.type === "graph" ? /^f(\d+)$/.exec(byId.get(parents(graph)[1] ?? "")?.fields.lbl?.trim() ?? "") : null;
-    return n ? Number(n[1]) : undefined;
+    if (graph?.type !== "graph") return undefined;
+    // One of a family's graphs is an element of it, and the family has the function.
+    const family = byId.get(parents(graph)[0] ?? "");
+    const i = family?.type === "funcfamily" ? num(graph.fields["obj_seq.i"]) : NaN;
+    const n = /^f(\d+)$/.exec(byId.get((Number.isFinite(i) ? parents(family)[0] : parents(graph)[1]) ?? "")?.fields.lbl?.trim() ?? "");
+    return n ? (Number.isFinite(i) ? memberFn(Number(n[1]), i) : Number(n[1])) : undefined;
   };
   /** A relation's number, for one Axiom draws from its equation. */
   const relationOf = (id: string | undefined) => {
@@ -332,6 +344,7 @@ export function readMarks(raw: RawObj[], at: (o: RawObj) => Pt | null): { marks:
 
   /** One of Analyze Conics' pairs. */
   const pair = (seq: RawObj, rel: number) => {
+    const relation = fromTiText((byId.get(parents(seq)[0] ?? "")?.fields.rlst ?? "").trim());
     const title = Object.keys(PAIRS).find((t) => PAIRS[t]! in seq.fields);
     if (!title) return;
     taken.add(seq.fields.id ?? "");
@@ -344,7 +357,7 @@ export function readMarks(raw: RawObj[], at: (o: RawObj) => Pt | null): { marks:
       const length = all.find((n) => n.type === "number" && parents(n).includes(o.fields.id ?? ""));
       const label = o.type === "line" ? under(o)[0] : length && under(length)[0];
       const text = words(label);
-      const line = o.type === "line" ? lineOf(text) : null;
+      const line = o.type === "line" ? conicLine(relation, title, text) : null;
       const ends = o.type === "segment" ? endsOf(o) : null;
       if (line) take({ kind: "line", rel, ...line, title, text, i }, [o, label!]);
       else if (ends && length && /\d.* u$/.test(text)) take({ kind: "chord", rel, from: ends.from, to: ends.to, value: num(length.fields.num), title, text: text.replace(/ u$/, ""), i }, [o, ...ends.of, length, label!]);
@@ -401,6 +414,27 @@ export function readMarks(raw: RawObj[], at: (o: RawObj) => Pt | null): { marks:
   return { marks, taken };
 }
 
+/**
+ * One of a conic's lines from its equation. In Approximate mode the equation is
+ * rounded as it's shown (x=4.041) and the file keeps nothing closer, so the line
+ * is the relation's own that rounds to it.
+ */
+function conicLine(relation: string, title: string, equation: string): ReturnType<typeof lineOf> {
+  const said = lineOf(equation);
+  const terms = said && equation.includes(".") ? conicTerms(relation) : null;
+  const k = terms && exactConic(terms.map((v) => ({ v, exact: null })));
+  const own = k && feature(k, title === "directrix" ? "directrix" : title === "asymptote" ? "asymptotes" : "axes")?.lines;
+  // Both as an equation says a line: x=c, or y=m·x+c.
+  const upright = said?.b === 0;
+  for (const l of own || []) {
+    const by = upright ? l.a : l.b;
+    if (Math.abs(by) <= 1e-9 * Math.hypot(l.a, l.b)) continue;
+    const [a, b, c] = upright ? [1, 0, l.c / by] : [l.a / by, 1, l.c / by];
+    if ([a - said!.a, b - said!.b, c - said!.c].every((d, i) => Math.abs(d) <= 1e-3 * Math.max(1, Math.abs([a, b, c][i]!)))) return { a, b, c };
+  }
+  return said;
+}
+
 /** The line a·x + b·y = c an equation says (x=1, y=3/2*x), or null where it isn't one that can be worked out. */
 function lineOf(equation: string): { a: number; b: number; c: number } | null {
   const [side, is] = [equation[0], equation.slice(2)];
@@ -421,8 +455,8 @@ function lineOf(equation: string): { a: number; b: number; c: number } | null {
 export function onItsGraph(m: Mark, functions: GraphsPage["functions"], degree: number): boolean {
   if ((m.kind !== "point" && m.kind !== "slope") || ("rel" in m && m.rel !== undefined)) return true;
   return [m.fn, "other" in m ? m.other : undefined].every((n) => {
-    const f = functions.find((g) => g.n === n);
-    const y = f ? evalNumber(f.text, { x: m.x }, angleOf(degree)) : NaN;
+    const text = n === undefined ? undefined : graphText(functions, n);
+    const y = text !== undefined ? evalNumber(text, { x: m.x }, angleOf(degree)) : NaN;
     return !Number.isFinite(y) || Math.abs(y - m.y) <= 1e-4 * Math.max(1, Math.abs(y));
   });
 }

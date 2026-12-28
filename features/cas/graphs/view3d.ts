@@ -241,8 +241,10 @@ const TAKEN_STORED = new Set(
     ["sin", "cos", "tan", "csc", "sec", "cot"].flatMap((f) => [f, `a${f}`, `${f}h`, `a${f}h`]),
   ),
 );
-/** What has no name and isn't taken either: x!, a list, a matrix, text, an integral, 5% and 30°. */
-const SIGNS = /[!{["∫%°]/;
+/** What has no name and isn't taken either: x!, a list, a matrix, text, an integral, 5%, 30° and x and true. */
+const SIGNS = /[!{["∫%°]|(?<![\p{L}\p{N}_])(?:and|or|not|xor|nand|nor)(?![\p{L}\p{N}_(])/u;
+/** 5% and (x+1)° as the engine keeps them in a function: ((5)/100), brackets only a % writes, and (x+1)*acos(-1)/180. */
+const STORED_SIGNS = /\(\([\w.]+\)\/100\)|\)\*acos\(-1\)\/180/;
 /** round, which the engine keeps worked out (translate.ts). */
 const ROUND = "(1+10^(-13))";
 
@@ -277,6 +279,7 @@ export function refused3d(text: string, functions: ReadonlyMap<string, { body: s
       const why = seen.get(name!);
       if (why) return why;
     }
+    if (taken === TAKEN_STORED && STORED_SIGNS.test(t)) return "°%";
     return SIGNS.exec(t)?.[0] ?? null;
   };
   return refused(text, TAKEN);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { classify, exactConic, feature, type ConicFeature } from "./conics";
-import { readSurd } from "./surd";
+import { add, over, readSurd, root, sub, surdText, times, whole } from "./surd";
 
 const close = (a: number[], b: number[]) => a.forEach((v, i) => expect(v).toBeCloseTo(b[i]!, 9));
 
@@ -90,13 +90,67 @@ describe("Analyze Conics, as the handheld answers", () => {
     expect(shown(k, "eccentricity")).toEqual(["√(2)"]);
     expect(shown(k, "latus")).toEqual(["4*√(2)", "4*√(2)"]);
   });
-  it("a conic given in decimals, or turned to no simple angle, answers in decimals", () => {
+  it("a conic turned to no simple angle keeps roots of roots: x²+x·y+3·y²=9", () => {
+    const k = conic("1", "1", "3", "0", "0", "-9");
+    expect(shown(k, "vertices")).toEqual(["(3*√(55*(13*√(5)+30))/55,-3*√(55*(10-3*√(5)))/55)", "(-3*√(55*(13*√(5)+30))/55,3*√(55*(10-3*√(5)))/55)"]);
+    expect(shown(k, "foci")).toEqual(["(3*√(22*(√(5)+2))/11,-3*√(22*(√(5)-2))/11)", "(-3*√(22*(√(5)+2))/11,3*√(22*(√(5)-2))/11)"]);
+    // The handheld writes this slope (√(125)+10)/5.
+    expect(shown(k, "axes")).toEqual(["y=(2-√(5))*x", "y=(√(5)+2)*x"]);
+  });
+  it("a conic given in decimals answers in decimals", () => {
     const k = conic("0.4", "0", "2/3", "0", "0", "-1");
     expect(feature(k, "vertices", (v) => v.toFixed(5))!.points.map((q) => q.text)).toEqual([["1.58114", "0.00000"], ["-1.58114", "0.00000"]]);
     expect(feature(k, "foci")!.points[0]!.x).toBeCloseTo(1, 12);
-    const turned = conic("1", "1", "3", "0", "0", "-9");
-    const [v] = feature(turned, "vertices", (n) => n.toFixed(5))!.points;
-    // 3·√(55·(13·√5+30))/55 and −3·√(55·(10−3·√5))/55 on the handheld.
-    expect(v!.text).toEqual(["3.10899", "-0.73393"]);
+  });
+});
+
+describe("exact answers", () => {
+  const FEATURES: ConicFeature[] = ["center", "vertices", "foci", "axes", "directrix", "asymptotes", "radius", "eccentricity", "latus"];
+  const worth = (text: string, x = 0) => Function(`return ${text.replace(/√/g, "Math.sqrt").replace(/x/g, `(${x})`)}`)() as number;
+
+  it("are the numbers they're for, whatever the conic, and none is left in decimals", () => {
+    let seed = 7;
+    const upTo = (n: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return ((seed >> 8) % (2 * n + 1)) - n;
+    };
+    let checked = 0;
+    for (let i = 0; i < 400; i++) {
+      const terms = [upTo(4), upTo(4), upTo(4), upTo(5), upTo(5), upTo(9)];
+      const k = exactConic(terms.map(whole));
+      if (!k) continue;
+      for (const f of FEATURES) {
+        const r = feature(k, f, () => "decimal");
+        if (!r) continue;
+        const pairs: [string, number][] = [
+          ...r.points.flatMap((p): [string, number][] => [[p.text[0], p.x], [p.text[1], p.y]]),
+          ...[...r.chords, ...r.values].map((m): [string, number] => [m.text, m.value]),
+          ...r.lines.flatMap((l): [string, number][] => {
+            const [side, rhs] = l.text.split("=") as [string, string];
+            return side === "x" ? [[rhs, l.c / l.a]] : [-1, 2].map((x) => [rhs.replace(/x/g, `(${x})`), (l.c - l.a * x) / l.b]);
+          }),
+        ];
+        for (const [text, v] of pairs) {
+          expect(Math.abs(worth(text) - v), `${terms} ${f} ${text}`).toBeLessThan(1e-6 * Math.max(1, Math.abs(v)));
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(3000);
+  });
+
+  it("puts roots of roots together where they're the same, and takes them apart where they come apart", () => {
+    const n = (v: number, r: number) => times(whole(v), root(whole(r)));
+    // √(3+2√2) = 1+√2; √(5−2√6) = √3−√2.
+    expect(surdText(root(add(whole(3), n(2, 2))))).toBe("√(2)+1");
+    expect(surdText(root(sub(whole(5), n(2, 6))))).toBe("√(3)-√(2)");
+    // √(2−√2)·(1+√2) = √(2+√2).
+    const [a, b] = [root(add(whole(2), n(1, 2))), root(sub(whole(2), n(1, 2)))];
+    expect(surdText(sub(times(b, add(whole(1), n(1, 2))), a))).toBe("0");
+    expect(surdText(add(times(b, add(whole(1), n(1, 2))), a))).toBe("2*√(√(2)+2)");
+    expect(surdText(over(whole(1), a))).toBe("√(2*(2-√(2)))/2");
+    // Not √(p+q√n): only its decimal is left.
+    expect(root(add(n(1, 2), n(1, 3))).exact).toBeNull();
+    expect(root(a).exact).toBeNull();
   });
 });
