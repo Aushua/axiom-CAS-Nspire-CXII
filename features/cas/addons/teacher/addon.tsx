@@ -388,7 +388,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
             </div>
 
             {students.length ? (
-              <div className="grid gap-2">
+              <div className="grid grid-cols-1 gap-2">
                 {students.map((s) => {
                   const open = expanded === s.code;
                   const score = scoreOf(s);
@@ -418,7 +418,7 @@ function TeacherPanel({ surface, setSurface, host }: Pick<AddonProps, "surface" 
                             initial={{ opacity: 0, y: -4 }}
                             animate={{ opacity: 1, y: 0, transition: { duration: 0.18, ease: [0.23, 1, 0.32, 1] } }}
                             exit={{ opacity: 0, transition: { duration: 0.1 } }}
-                            className="grid gap-2"
+                            className="grid grid-cols-1 gap-2"
                           >
                             <Input label="Their name" value={s.report.name} onChange={(v) => rename(s.code, v)} data-cuelume-type />
                             {quiz.items.map((i, n) => {
