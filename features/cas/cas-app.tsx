@@ -85,6 +85,7 @@ import { seqFaulty } from "./graphs/sequence";
 import { autoScale, fitLastX, fitWindow, framedWindow, fnName, functionMarks, isPar, pageNumber, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, wheelZoom, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
+import { KeyQueue } from "./key-queue";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
 import { bin, isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
@@ -362,6 +363,11 @@ function withScratchPages(doc: CasDocument): CasDocument {
 }
 const freshScratch = (): Saved => ({ doc: withScratchPages(newDocument()), settings: docDefaults(), definitions: [] });
 
+/** What went wrong, for an error dialog. */
+const errorText = (err: unknown) => {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.startsWith("Error") ? message : `Error: ${message}`;
+};
 const stem = (name: string) => name.replace(/\.tns$/i, "");
 
 /** A Graphs or Geometry page as it's drawn: with Display Digits Auto as the document's. */
@@ -479,7 +485,15 @@ export function CasApp() {
   const samples = useRef<Samples[]>([]);
   /** The Graphs page's parametric, polar and scatter points, which Zoom – Fit takes in too. */
   const fitPoints = useRef<[number, number][]>([]);
-  const busy = useRef(false);
+  /** Entries being worked out, on a Calculator page or in Notes: what's typed meanwhile waits its turn (key-queue.ts). */
+  const busy = useRef(0);
+  const waiting = useRef(new KeyQueue());
+  /** What's running has waited its turn already, or is a key's own doing. */
+  const passing = useRef(false);
+  /** Bumped when an entry ends and as each waiting key is done, so the next is given the screen as that left it. */
+  const [turn, setTurn] = useState(0);
+  /** An entry has taken a moment: the screen says so. */
+  const [long, setLong] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const screenBox = useRef<HTMLDivElement>(null);
   // Read out through the live region; n changes so a repeat is read again.
@@ -869,6 +883,8 @@ export function CasApp() {
     }
     const from = shownProblem.current;
     if (!e || from === activeProblem) return;
+    // An entry still being worked out is the other problem's.
+    e.stop();
     shownProblem.current = activeProblem;
     const leaving = engineDefs();
     const arriving: string[] = latestDoc.current.problems?.[String(activeProblem)] ?? [];
@@ -1037,11 +1053,12 @@ export function CasApp() {
     [],
   );
 
-  /** Update the active page if it's of the given kind. */
+  /** Update the active page, or the one with an id, if it's of the given kind. */
   const update = useCallback(
-    <K extends Page["kind"]>(kind: K, fn: (p: Extract<Page, { kind: K }>) => Page) => {
+    <K extends Page["kind"]>(kind: K, fn: (p: Extract<Page, { kind: K }>) => Page, id?: number) => {
       setDoc((d) => {
-        const p = d.pages[d.active];
+        const at = id === undefined ? d.active : d.pages.findIndex((q) => q.id === id);
+        const p = d.pages[at];
         if (!p || p.kind !== kind) return d;
         const pages = d.pages.slice();
         let next = fn(p as Extract<Page, { kind: K }>);
@@ -1049,12 +1066,61 @@ export function CasApp() {
         // (not when only its tool, selection or entry line changes).
         if ((next.kind === "graphs" || next.kind === "datastats" || next.kind === "notes" || next.kind === "geometry") && next.xml && editsContent(p, next)) next = { ...next, xml: undefined };
         recordUndo(p, next);
-        pages[d.active] = next;
+        pages[at] = next;
         return { ...d, pages };
       });
     },
     [recordUndo],
   );
+
+  /** Keeps something the student did for when the entry being worked out is done; false when it can be done now. */
+  const hold = useCallback((run: () => void): boolean => {
+    if (passing.current || (!busy.current && !waiting.current.size)) return false;
+    waiting.current.push(run);
+    return true;
+  }, []);
+  /** An entry begins: keys wait until the function given back is called, at its end. */
+  const begin = useCallback(() => {
+    busy.current++;
+    const t = setTimeout(() => {
+      setLong(true);
+      say("Working. Esc stops it.");
+    }, 800);
+    return () => {
+      clearTimeout(t);
+      if (!--busy.current) setLong(false);
+      setTurn((n) => n + 1);
+    };
+  }, [say]);
+  /** Another page of the document on screen, after what was typed before it. */
+  const showPage = useCallback(
+    (active: number) => {
+      const show = () => setDoc((d) => ({ ...d, active }));
+      if (!hold(show)) show();
+    },
+    [hold],
+  );
+  /** Esc, On or another document: the entries being worked out stop, and the keys behind them go. */
+  const halt = useCallback(() => {
+    waiting.current.clear();
+    engine.current?.stop();
+  }, []);
+  // One waiting key at a time, each once the page shows what the one before it did.
+  useEffect(() => {
+    if (busy.current || definingDoc || !waiting.current.size) return;
+    const t = setTimeout(() => {
+      // An error is shown instead of an answer: keys typed for what came after would only close it, or join the line it left.
+      if (latest.current.error) return waiting.current.clear();
+      passing.current = true;
+      try {
+        waiting.current.take()?.();
+      } finally {
+        passing.current = false;
+        setTurn((n) => n + 1);
+      }
+    });
+    return () => clearTimeout(t);
+  }, [turn, definingDoc]);
 
   /** Ctrl+Z (back) and Ctrl+Shift+Z or Ctrl+Y (forward) on the active page. */
   const settleUndo = useRef<(s: Settle) => void>(() => undefined);
@@ -1112,16 +1178,19 @@ export function CasApp() {
   const notesEvaluate = useCallback(async (text: string, approx: boolean) => {
     const e = engine.current;
     if (!e) return { ok: false, text: "Error: The engine isn't loaded" };
+    const done = begin();
     try {
-      const r = await evaluate(text, e.giac, { settings: current.current.settings, approx });
+      const r = await e.entry((giac) => evaluate(text, giac, { settings: current.current.settings, approx }));
       if (!r.ok) return { ok: false, text: r.error };
       for (const d of definitionsOf(r)) e.remember(d);
       setDefined(definedNames(e.saved));
       return { ok: true, text: r.outputText, warn: r.warning?.text.join(" ") };
     } catch (err) {
-      return { ok: false, text: `Error: ${(err as Error).message}` };
+      return { ok: false, text: errorText(err) };
+    } finally {
+      done();
     }
-  }, []);
+  }, [begin]);
   /** The problem's lists, for Data & Statistics' variable menus: named columns, and list variables in the engine. */
   const listNames = useCallback((): string[] => {
     const d = latestDoc.current;
@@ -1355,11 +1424,11 @@ export function CasApp() {
     async (p: CalculatorPage, approx: boolean) => {
       const e = engine.current;
       if (!e || busy.current) return;
-      busy.current = true;
+      const done = begin();
       const text = rowToLinear(p.edit.row);
       try {
         const ans = lastAns.current ?? shownAnswer(p);
-        const res = await evaluate(text, e.giac, { settings, ans, approx, io: programIO, typed: true });
+        const res = await e.entry((giac, stopped) => evaluate(text, giac, { settings, ans, approx, io: { ...programIO, stopped }, typed: true }));
         if (!res.ok) {
           setError(res.error);
           return;
@@ -1387,7 +1456,7 @@ export function CasApp() {
           ...(res.warning && { warning: res.warning.text }),
           ...(res.display && { display: res.display }),
         };
-        setCalc((cur) => ({ ...cur, edit: emptyEdit(), history: [...cur.history, entry] }));
+        update("calculator", (cur) => ({ ...cur, edit: emptyEdit(), history: [...cur.history, entry] }), p.id);
         say(historySaid(entry));
         ext.emit("evaluated", { input: text, output: res.outputText });
         if (res.regEqn) {
@@ -1420,12 +1489,15 @@ export function CasApp() {
             ),
           }));
         }
+      } catch (err) {
+        // Stopped, or out of time (CasEngine.entry).
+        setError(errorText(err));
       } finally {
-        busy.current = false;
+        done();
         setBasicDraw((d) => (d && !d.done ? { ...d, done: true } : d));
       }
     },
-    [settings, setCalc, say, doc.pages, ext],
+    [settings, update, say, doc.pages, ext, begin],
   );
 
   /** The trace point or bound moved: x on a function, the position along a relation or parametric curve. */
@@ -2292,6 +2364,7 @@ export function CasApp() {
           });
         return;
       }
+      if (hold(() => latest.current.pageKey(key))) return;
       if (page?.kind === "calculator") {
         // The selected history item says how far it can scroll (history.tsx).
         const max = Number(document.querySelector("[data-cas-max-scroll]")?.getAttribute("data-cas-max-scroll") ?? 0);
@@ -2401,6 +2474,7 @@ export function CasApp() {
 
   /** Clear all: one empty Calculator page and no variables. The settings stay. */
   const clearAll = useCallback(() => {
+    halt();
     shownProblem.current = 1;
     opening.current = null;
     setDoc((d) => (current.current.openPath ? { ...newDocument(), title: d.title } : withScratchPages(newDocument())));
@@ -2449,6 +2523,7 @@ export function CasApp() {
   const openSaved = useCallback(async (kept: Saved, path: string | null, scratch = false, wasDirty = false) => {
     const e = engine.current;
     if (!e) return;
+    halt();
     const saved = { ...kept, doc: withPlanes(kept.doc) };
     skipSave.current = true;
     // Another document: no thread's until one claims it (the assistant's tools, or a thread being reopened).
@@ -3970,7 +4045,7 @@ export function CasApp() {
 
   const runAction = useCallback(
     (action: MenuAction | undefined) => {
-      if (!action) return;
+      if (!action || hold(() => latest.current.runAction(action))) return;
       // Recent ▸ in the context menus: the last items used from the page's menu.
       if (action.kind === "app" && (page?.kind === "geometry" || page?.kind === "graphs")) noteRecent(page, action.id);
       // On a Notes page, the Calculations menu types into the current maths box (or a new one).
@@ -5671,9 +5746,16 @@ export function CasApp() {
     [prepWizard, wizardDone],
   );
 
+  /** Something open over the page has the keys. */
+  const asked = Boolean(confirm || error || warning || sliderPrompt || catalog || palette !== null || menu || wizard || finance || sorter !== null);
   const handleKey = useCallback(
     (key: Key) => {
       keyRef.current = handleKey;
+      // While an entry is worked out, only what's open over the page (a program's Request) takes keys; the rest wait.
+      if (!passing.current && !asked) {
+        if ((key.k === "esc" || key.k === "homeScreen") && (busy.current || waiting.current.size)) return halt();
+        if (hold(() => latest.current.handleKey(key))) return;
+      }
       // The touchpad's click is Enter everywhere but a dialog's fields and buttons (wizard.tsx).
       const click = key.k === "click";
       if (click) key = { k: "enter" };
@@ -6064,6 +6146,7 @@ export function CasApp() {
   // none is lost (each handleKey call would start from the same render).
   const handleKeys = useCallback(
     (keys: Key[]) => {
+      if (!asked && hold(() => latest.current.handleKeys(keys))) return;
       if (menu || catalog || palette !== null) keys.forEach(handleKey);
       else if (finance) {
         let f: FinanceState | null = finance;
@@ -6131,13 +6214,20 @@ export function CasApp() {
     const packKey = combo ? ext.keyed(combo, view === "doc" ? page?.kind : null) : undefined;
     if (packKey && !error && !warning && !sliderPrompt && !wizard && !finance && !catalog && palette === null && !menu) {
       e.preventDefault();
-      packKey.run();
+      if (!hold(packKey.run)) packKey.run();
       return;
     }
     const key = keyFromEvent(e);
     if (!key) return;
     e.preventDefault();
+    // A key held down adds nothing to what's waiting: Enter would run the last entry again and again.
+    if (e.repeat && (busy.current || waiting.current.size)) return;
     tapped([key]);
+    typedKey(key);
+  };
+  /** A key from the keyboard, with what Ctrl+C, Ctrl+X and Ctrl+Z do here. */
+  function typedKey(key: Key) {
+    if (["copy", "cut", "undo", "redo"].includes(key.k) && hold(() => latest.current.typedKey(key))) return;
     // Ctrl+C and Ctrl+X on a spreadsheet's cells (a block, a picked row or column, or one cell) do what its Copy and Cut do.
     const onCells = page?.kind === "lists" && !page.edit && !page.table && !error && !warning && !wizard && !menu && palette === null;
     if ((key.k === "copy" || key.k === "cut") && onCells) {
@@ -6163,7 +6253,7 @@ export function CasApp() {
       return;
     }
     handleKey(key);
-  };
+  }
 
   /**
    * Ctrl+C on a selected history item copies its text, as on the handheld;
@@ -6321,9 +6411,13 @@ export function CasApp() {
     e.preventDefault();
     // Lines or tabs are kept as cells for Lists & Spreadsheet; everywhere else they're one line of text.
     const grid = sheet.clipboardGrid(raw)?.map((row) => row.map(pasted));
+    if (!wizard && hold(() => latest.current.paste(text, grid))) return;
+    paste(text, grid);
+  };
+  function paste(text: string, grid: string[][] | undefined) {
     if (wizard) handleKey({ k: "text", text });
     else handleKey(grid ? { k: "paste", text, grid } : { k: "paste", text });
-  };
+  }
 
   const pickMenu = (path: number[]) => {
     if (!menu) return;
@@ -6529,8 +6623,8 @@ export function CasApp() {
   }, []);
 
   // The window-wide key listener below reads the newest state through a ref.
-  const latest = useRef({ doc, page, runAction, handleKey, addPage, setCalc, tapped });
-  latest.current = { doc, page, runAction, handleKey, addPage, setCalc, tapped };
+  const latest = useRef({ doc, page, runAction, handleKey, handleKeys, pageKey, typedKey, paste, addPage, setCalc, tapped, error });
+  latest.current = { doc, page, runAction, handleKey, handleKeys, pageKey, typedKey, paste, addPage, setCalc, tapped, error };
 
   // On a computer the calculator takes the keyboard as the page opens, so
   // typing works without a click first. Counted as pointer focus: no ring.
@@ -7049,7 +7143,7 @@ export function CasApp() {
     const items: CommandItem[] = [];
     const go = (i: number) => {
       setSorter(null);
-      setDoc((d) => ({ ...d, active: i }));
+      showPage(i);
     };
     // Where to go: each page (one entry per layout, as the tabs have one), and each
     // problem once the document has more than one.
@@ -7197,7 +7291,7 @@ export function CasApp() {
       dirty,
       settings,
       engine: status,
-      busy: busy.current,
+      busy: busy.current > 0 || waiting.current.size > 0,
       dialog: dialogNow(),
       menu: menu?.items ?? null,
       // The pages' own copies of their curves (g12f1_) are plumbing, not the student's variables.
@@ -7621,12 +7715,13 @@ export function CasApp() {
     },
     onPanel: (p) => {
       hap("light");
-      setMenu({ items: p.items, state: openMenu(p.cols) });
+      const open = () => setMenu({ items: p.items, state: openMenu(p.cols) });
+      if (asked || !hold(open)) open();
     },
     onOpen: (o) => {
       hap("light");
-      if (o.open === "templates") setPalette(0);
-      else setCatalog(openCatalog(o.tab));
+      const open = () => (o.open === "templates" ? setPalette(0) : setCatalog(openCatalog(o.tab)));
+      if (asked || !hold(open)) open();
     },
     layout: setup.keypad,
   };
@@ -7989,7 +8084,7 @@ export function CasApp() {
                 }
               }}
               angle={view === "doc" ? shownAngle : settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD"}
-              onSelectPage={(u) => setDoc((d) => ({ ...d, active: units(d)[u]?.pages[0] ?? d.active }))}
+              onSelectPage={(u) => showPage(units(doc)[u]?.pages[0] ?? doc.active)}
               // A page with its own angle setting keeps it: the click changes only the document's.
               onToggleAngle={view === "doc" && ownAngle && ownAngle !== "Auto" ? undefined : () => {
                 const next: Settings = { ...settings, angle: settings.angle === "rad" ? "deg" : settings.angle === "deg" ? "grad" : "rad" };
@@ -8107,10 +8202,10 @@ export function CasApp() {
                 />
               )}
               {view === "doc" && sorter !== null && (
-                <PageSorter doc={doc} sel={sorter} names={PAGE_APPS} onPick={(i, open) => (open ? (setDoc((d) => ({ ...d, active: i })), setSorter(null)) : setSorter(i))} />
+                <PageSorter doc={doc} sel={sorter} names={PAGE_APPS} onPick={(i, open) => (open ? (showPage(i), setSorter(null)) : setSorter(i))} />
               )}
               {view === "doc" && sorter === null && (
-              <LayoutFrame doc={doc} renderOther={renderOther} splitting={splitting} onFocus={(id) => setDoc((d) => ({ ...d, active: Math.max(0, d.pages.findIndex((p) => p.id === id)) }))} onEmpty={askRegion}>
+              <LayoutFrame doc={doc} renderOther={renderOther} splitting={splitting} onFocus={(id) => showPage(Math.max(0, doc.pages.findIndex((p) => p.id === id)))} onEmpty={askRegion}>
               {view === "doc" && page?.kind === "lists" && !page.table && (
                 <ListsApp
                   page={page}
@@ -8369,6 +8464,11 @@ export function CasApp() {
               {status === "loading" && (
                 <Notice>
                   <TextShimmer className="text-casLabel">Loading</TextShimmer>
+                </Notice>
+              )}
+              {long && status !== "loading" && !asked && (
+                <Notice>
+                  <TextShimmer className="text-casLabel">Working. Esc stops it</TextShimmer>
                 </Notice>
               )}
               {status === "failed" && (

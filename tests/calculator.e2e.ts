@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
-import { openCalculator } from "./helpers";
+import { openCalculator, slowEngine } from "./helpers";
 
 // What only the browser can prove: a key goes through the shell, the Giac
 // worker evaluates it and the screen shows what the handheld would. `npm test`
@@ -497,5 +497,40 @@ describe("calculator", () => {
     await calculator.press("Enter");
 
     await expect(screen.getByRole("status")).toContainText("Result: 2*(cos(x))^2-1");
+  });
+
+  // The handheld drops what's typed while it works; here it waits its turn. Either way no two lines run together.
+  test("takes a second entry typed while the first is being worked out as an entry of its own", async ({ app, screen, browser }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await browser.evaluate(slowEngine, 60);
+
+    await calculator.pressSequentially("x:=5");
+    await calculator.press("Enter");
+    await calculator.pressSequentially("x+100");
+    await calculator.press("Enter");
+    await calculator.pressSequentially("x*3");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("x*3. Result: 15");
+    await expect(calculator).toContainText(/\+\s*100[\s\S]*105/);
+  });
+
+  test("stops a program that never ends at Esc, and answers the next entry", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const line of ["n:=1", "Define q()=Prgm:While n>0:n:=n+1:EndWhile:EndPrgm"]) {
+      await calculator.pressSequentially(line);
+      await calculator.press("Enter");
+    }
+    await calculator.pressSequentially("q()");
+    await calculator.press("Enter");
+    await expect(screen.getByRole("status")).toHaveText("Working. Esc stops it.");
+
+    await calculator.press("Escape");
+    await expect(screen.getByRole("status")).toHaveText("Error: Break");
+    for (const k of ["Enter", "Control+a", "Backspace", "2", "+", "2", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("2+2. Result: 4");
   });
 });

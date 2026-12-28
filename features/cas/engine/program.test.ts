@@ -110,6 +110,12 @@ describe("programs run step by step", () => {
     expect(r.display).toEqual([["1"], ["4"], ["9"], ["4"], ["7"]]);
     expect(r.temps).toEqual(["i_prgm_"]);
   });
+  it("ends once its entry is stopped, whatever its Try would catch", async () => {
+    let n = 0;
+    const host = { ...fake(), stopped: () => ++n > 20 };
+    await expect(runProgram(compileProgram(splitLines("Lbl a:Try:boom:Else:ClrErr:EndTry:Goto a")), [], [], host)).rejects.toThrow("Error: Break");
+  });
+
   it("Try catches an error", async () => {
     const host = fake();
     const run = host.run;

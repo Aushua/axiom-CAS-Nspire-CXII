@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The engine handle's restart and replay, against a stand-in worker (no Giac).
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDefinition, CasEngine, definedFunctions, definedNames, definitionsFor } from "./client";
 import { DEFAULT_SETTINGS } from "./evaluate";
 
-/** A worker that answers each command with itself, and fails on any containing "bad". */
+/** A worker that answers each command with itself, fails on any containing "bad" and never answers one containing "hang". */
 class FakeWorker {
   static all: FakeWorker[] = [];
   received: string[] = [];
@@ -18,7 +18,7 @@ class FakeWorker {
   postMessage({ id, cmd }: { id: number; cmd: string }) {
     this.received.push(cmd);
     setTimeout(() => {
-      if (this.dead) return;
+      if (this.dead || cmd.includes("hang")) return;
       this.onmessage?.({ data: cmd.includes("bad") ? { id, error: "bad input" } : { id, out: cmd } });
     }, 0);
   }
@@ -48,6 +48,56 @@ describe("CasEngine", () => {
     const w = FakeWorker.all.at(-1)!;
     expect(w.received.slice(-3)).toEqual(["a:=1", "b:=2", "a+b"]);
     expect(e.status).toBe("ready");
+  });
+
+  it("stops an entry at once, with its variables back and nothing more of it run", async () => {
+    const e = new CasEngine(DEFAULT_SETTINGS);
+    await e.giac("1");
+    e.remember("a:=1");
+    let later: Promise<unknown> | undefined;
+    const entry = e.entry(async (giac, stopped) => {
+      await giac("hang").catch(() => undefined);
+      expect(stopped()).toBe(true);
+      later = giac("more").catch((err: Error) => err.message);
+      return later;
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    e.stop();
+    await expect(entry).rejects.toThrow("Error: Break");
+    expect(await e.giac("a")).toBe("a");
+    expect(await later).toBe("Error: Break");
+    expect(FakeWorker.all.at(-1)!.received.slice(-2)).toEqual(["a:=1", "a"]);
+  });
+
+  it("stops one that's waiting for something else than the engine, and nothing when there's no entry", async () => {
+    const e = new CasEngine(DEFAULT_SETTINGS);
+    await e.giac("1");
+    e.stop();
+    expect(FakeWorker.all.length).toBe(1);
+    const entry = e.entry(() => new Promise(() => undefined));
+    e.stop();
+    await expect(entry).rejects.toThrow("Error: Break");
+  });
+
+  it("lets an entry go on past one command that runs out of time, and ends it at the second", async () => {
+    vi.useFakeTimers();
+    try {
+      const e = new CasEngine(DEFAULT_SETTINGS);
+      const run = (cmds: string[]) =>
+        e.entry(async (giac) => {
+          const out: string[] = [];
+          for (const c of cmds) out.push(await giac(c));
+          return out;
+        }).catch((err: Error) => err.message);
+      const once = run(["hang", "2"]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await once).toEqual(["Error: Interrupted", "2"]);
+      const twice = run(["hang", "hang", "2"]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await twice).toMatch(/took too long/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("runs a page's commands in its own angle, and the rest in the document's, whatever comes between", async () => {

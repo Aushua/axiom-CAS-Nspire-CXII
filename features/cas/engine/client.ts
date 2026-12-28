@@ -16,6 +16,9 @@ export type EngineStatus = "loading" | "ready" | "busy" | "failed";
 export type EngineProgress = { loaded: number; total: number };
 
 const TIMEOUT_MS = 20000;
+/** What an entry says when it's stopped (Esc), as a program does, and when it has run out of time. */
+const BREAK = "Error: Break";
+const TOO_LONG = "Error: This took too long to work out and was stopped";
 
 type Pending = { resolve: (out: string) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout>; timedOut?: boolean };
 
@@ -173,6 +176,45 @@ export class CasEngine {
     this.setStatus("busy");
     return this.raw(cmd);
   };
+
+  private entries = new Set<(why: string) => void>();
+  /**
+   * An entry worked out with a giac of its own, so it can be ended as a whole, whatever it's in
+   * the middle of: by stop(), or once a second of its commands has run out of time. (After the
+   * first it goes on: it may well have another way.) What's left of it then runs nothing more.
+   */
+  async entry<T>(run: (giac: Giac, stopped: () => boolean) => Promise<T>): Promise<T> {
+    let over: Error | null = null;
+    let timeouts = 0;
+    let end: (why: string) => void = () => undefined;
+    const ended = new Promise<never>((_, reject) => {
+      end = (why) => reject((over ??= new Error(why)));
+    });
+    const stopped = () => over !== null;
+    const giac: Giac = async (cmd) => {
+      if (stopped()) throw over;
+      await this.whenReady();
+      if (stopped()) throw over;
+      this.setStatus("busy");
+      const { out, timedOut } = await this.send(cmd);
+      if (timedOut && ++timeouts > 1) end(TOO_LONG);
+      if (stopped()) throw over;
+      return out;
+    };
+    this.entries.add(end);
+    try {
+      return await Promise.race([run(giac, stopped), ended]);
+    } finally {
+      this.entries.delete(end);
+    }
+  }
+
+  /** End the entries being worked out, at once: the engine starts again with its variables. */
+  stop() {
+    if (!this.entries.size) return;
+    for (const end of this.entries) end(BREAK);
+    this.restart();
+  }
 
   private inAngle: { [angle in Settings["angle"]]?: Giac } = {};
   /**

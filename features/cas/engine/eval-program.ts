@@ -37,6 +37,8 @@ export type ProgramIO = {
   request?(prompt: string, text: boolean): Promise<string | null>;
   message?(text: string): Promise<void>;
   draw?(step: DrawStep): void;
+  /** Whether the entry that ran it has been stopped. */
+  stopped?(): boolean;
 };
 
 /**
@@ -241,6 +243,7 @@ async function execute(
       },
       request: opts.io?.request,
       message: opts.io?.message,
+      stopped: opts.io?.stopped,
     }, { func, level });
     temps = r.temps;
     return {

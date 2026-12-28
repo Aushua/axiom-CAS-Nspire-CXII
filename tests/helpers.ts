@@ -15,6 +15,16 @@ export async function openGraphs(app: App, screen: Screen) {
   await screen.getByRole("img", /^Graph of no functions/).waitFor();
 }
 
+/** Run in the page: each command to the engine takes this many ms longer, so keys surely arrive while it works. */
+export function slowEngine(ms: number) {
+  const post = Worker.prototype.postMessage as (this: Worker, m: unknown) => void;
+  let last = 0;
+  Worker.prototype.postMessage = function (this: Worker, m: unknown) {
+    const at = (last = Math.max(performance.now(), last) + ms);
+    setTimeout(() => post.call(this, m), at - performance.now());
+  };
+}
+
 export type Tools = Record<string, { execute(args: object): Promise<unknown> }>;
 /** A stand-in for the browser's WebMCP, which the Assistant offers its tools to as it's installed. */
 function takeTools() {

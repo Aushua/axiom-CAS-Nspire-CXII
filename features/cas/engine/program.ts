@@ -570,6 +570,8 @@ export type ProgramHost = {
   request?(prompt: string, text: boolean): Promise<string | null>;
   /** Show a message and wait for OK (Text). */
   message?(text: string): Promise<void>;
+  /** Whether the entry that ran it has been stopped: no Try catches that. */
+  stopped?(): boolean;
 };
 
 const MAX_STEPS = 200_000;
@@ -645,6 +647,7 @@ export async function runProgram(
   const start = Date.now();
   while (pc < prog.ops.length) {
     if (++steps > MAX_STEPS || Date.now() - start > MAX_MS) throw new ProgramError("Error: The program ran too long and was stopped");
+    if (host.stopped?.()) throw new ProgramError("Error: Break");
     const o = prog.ops[pc]!;
     try {
       switch (o.op) {
