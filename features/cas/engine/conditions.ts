@@ -82,6 +82,18 @@ function terms(a: Ast, not = false): Bin[][] | null {
   return all.length > LIMIT ? null : all;
 }
 
+/** Equations joined by or, xor or not as the ones joined by and that each make it true: (x=1 or x=2) and y=3 is x=1 and y=3, or x=2 and y=3. null where there's nothing to take apart. */
+export function alternatives(a: Ast): Ast[] | null {
+  let apart = false;
+  const look = (x: Ast): void => {
+    if (x.k === "not" || (isJoin(x) && x.op !== "and")) apart = true;
+    else if (isJoin(x)) (look(x.a), look(x.b));
+  };
+  look(a);
+  if (!apart) return null;
+  return terms(a)?.map((t) => (t.length ? t.reduce((p, q): Bin => ({ k: "bin", op: "and", a: p, b: q })) : sym("true"))) ?? null;
+}
+
 /** A number's value, at the precision it was worked out to; null for anything else, and for sin(1), which depends on the angle. */
 function number(a: Ast): number | null {
   if (/\b(sin|cos|tan)\(/.test(print(a))) return null;

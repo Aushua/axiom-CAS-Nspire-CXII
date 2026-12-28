@@ -26,7 +26,8 @@ export type Ast =
   | { k: "num"; v: string; full?: string }
   | { k: "sym"; name: string }
   | { k: "str"; v: string }
-  | { k: "call"; f: string; args: Ast[] }
+  /** held: left as it is by the engine, a letter in it having no value yet (eval-held.ts). */
+  | { k: "call"; f: string; args: Ast[]; held?: boolean }
   | { k: "bin"; op: BinOp; a: Ast; b: Ast; implicit?: boolean }
   | { k: "neg"; a: Ast }
   | { k: "not"; a: Ast }
@@ -53,6 +54,12 @@ export type BinOp =
   | "|"
   | "→"
   | ":="
+  /** Element by element, a list's or matrix's: [1,2].*[3,4] is [3,8]. */
+  | ".+"
+  | ".-"
+  | ".*"
+  | "./"
+  | ".^"
   /** Several commands on one line, run in turn: 1→a:2→b:a+b. */
   | ":"
   /** Polar form, r∠θ. */
@@ -83,7 +90,7 @@ type Tok =
 
 /** Characters that are one-character names on their own. */
 // ? stands for each element in countIf and sumIf criteria (?<5, 2<?<8).
-const SYMBOL_CHARS = new Set(["π", "ℯ", "∞", "𝑖", "θ", "?"]);
+const SYMBOL_CHARS = new Set(["π", "ℯ", "∞", "𝑖", "?"]);
 /** Prefix operators that take a parenthesised argument: √(x), ∫(…), Σ(…). */
 const PREFIX_FUNCS = new Set(["√", "∫", "Σ", "Π", "∂"]);
 const POSTFIX = new Set(["!", "%", "°", "ʳ", "ᵍ", "'", "ᵀ", "⁻¹", "²", "³"]);
@@ -174,7 +181,9 @@ export const isReservedName = (name: string) => COMMANDS.has(name.toLowerCase())
 const isDigit = (c: string) => c >= "0" && c <= "9";
 const isIdStart = (c: string) =>
   /\p{L}/u.test(c) && !SYMBOL_CHARS.has(c) && !PREFIX_FUNCS.has(c) && c !== "ᵀ" && c !== "ʳ" && c !== "ᵍ" && c !== "ᴇ";
-const isIdPart = (c: string) => isIdStart(c) || isDigit(c) || c === "_";
+/** x₁ is a name, as on the handheld. */
+const isSubscript = (c: string) => c >= "₀" && c <= "₉";
+const isIdPart = (c: string) => isIdStart(c) || isDigit(c) || c === "_" || isSubscript(c);
 
 /**
  * The member of a variable group, after the dot in stat.x̄ or aa.b: the
@@ -330,6 +339,14 @@ export function tokenize(src: string, asTyped = false): Tok[] {
       space = false;
       continue;
     }
+    // .+ .− .· ./ and .^ (Matrix & Vector ▸ Element Operations): 2.+3 is the number 2. and a +.
+    const dotted = c === "." ? /^[-+*/^−–·×÷]/.exec(peek(1))?.[0] : undefined;
+    if (dotted) {
+      out.push({ t: "op", v: `.${{ "−": "-", "–": "-", "·": "*", "×": "*", "÷": "/" }[dotted] ?? dotted}`, space });
+      i += 2;
+      space = false;
+      continue;
+    }
     const two = c + peek(1);
     const TWO: Record<string, string> = { ":=": ":=", "<=": "≤", ">=": "≥", "/=": "≠", "->": "→", "⁻¹": "⁻¹" };
     const twoOp = TWO[two];
@@ -383,12 +400,18 @@ const BIN_PREC: Record<string, number> = {
   "∠": 6.5,
   "+": 7,
   "-": 7,
+  "±": 7,
   "*": 8,
   "/": 8,
   // "a"&"b"*2 is 2·"ab" and −"a"&"b" is −"ab", but "a"&"b"^2 is an error: & binds
   // tighter than × and negation, looser than ^ (checked on a real CX II CAS).
   "&": 9.5,
   "^": 10,
+  ".+": 7,
+  ".-": 7,
+  ".*": 8,
+  "./": 8,
+  ".^": 10,
 };
 /** Everything binds tighter than the ":" between commands. */
 const STATEMENT_PREC = 1;
@@ -496,10 +519,15 @@ class Parser {
       if (t.t === "op" && prec !== undefined) {
         if (prec < minPrec) break;
         this.next();
+        // 3±x is 3+±x: one sum, with the ± its own sign.
+        if (t.v === "±") {
+          left = { k: "bin", op: "+", a: left, b: { k: "call", f: "±", args: [this.expr(prec + 1)] } };
+          continue;
+        }
         // ^ is right-associative; its exponent may carry a sign (2^-3). So is :=,
         // whose right side takes a "|": f(t):=ℯ^(−kt)|k=ln(3).
         // & sits half a step below ^, so its right side still takes a power ("a"&"b"^2).
-        const right = t.v === "^" || t.v === ":=" ? this.expr(prec) : this.expr(t.v === "&" ? prec + 0.25 : prec + 1);
+        const right = t.v === "^" || t.v === ".^" || t.v === ":=" ? this.expr(prec) : this.expr(t.v === "&" ? prec + 0.25 : prec + 1);
         left = { k: "bin", op: t.v as BinOp, a: left, b: right };
         continue;
       }
@@ -529,6 +557,10 @@ class Parser {
     if (this.isOp("+")) {
       this.next();
       return this.expr(PREC_NEG);
+    }
+    if (this.isOp("±")) {
+      this.next();
+      return { k: "call", f: "±", args: [this.expr(PREC_NEG)] };
     }
     if (this.isOp("not")) {
       this.next();

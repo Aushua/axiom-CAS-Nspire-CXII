@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { parse } from "../math/ast";
-import { translate } from "./translate";
+import { lettersInGiac, RENAME_IN, translate, userName } from "./translate";
 
 const giac = (s: string) => translate(parse(s), { angle: "rad" }).giac;
 
@@ -45,5 +45,24 @@ describe("& between strings", () => {
     const out = giac('"ab"&s');
     expect(out).toContain('type(P_)==DOM_STRING and type(Q_)==DOM_STRING,P_+Q_,error("Wrong kind of input")');
     expect(out).toContain('("ab",s)');
+  });
+});
+
+describe("names with letters Giac can't work with", () => {
+  it("are sent as plain ones", () => {
+    expect(giac("ω")).toBe("uc__969_u");
+    expect(giac("xα")).toBe("uc_x_945_u");
+    expect(giac("x₁")).toBe("uc_x_8321_u");
+    expect(giac("θ")).toBe("theta");
+    expect(giac("θ1")).toBe("uc__952_1u");
+  });
+  it("reads each back", () => {
+    for (const n of ["ω", "é", "xα", "x₁", "a_é", "θ1", "αx"]) expect(userName(RENAME_IN[n]!)).toBe(n);
+    for (const n of ["x", "uc_x", "π", "ℯ", "stat.x̄"]) expect(RENAME_IN[n]).toBeUndefined();
+  });
+  it("gives what an earlier Axiom saved the same names, strings and held parameters aside", () => {
+    expect(lettersInGiac('α:=5')).toBe(`${RENAME_IN["α"]}:=5`);
+    expect(lettersInGiac('f(α_p_):=α_p_^2+x')).toBe(`f(${RENAME_IN["α"]}_p_):=${RENAME_IN["α"]}_p_^2+x`);
+    expect(lettersInGiac('s:="α"')).toBe('s:="α"');
   });
 });

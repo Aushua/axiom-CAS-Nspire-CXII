@@ -75,7 +75,7 @@ function scan(row: Row): Tok[] {
       let text = "";
       for (; j < row.length; j++) {
         const m = ch(j);
-        if (m === null || !(isLetter(m) || /[0-9_▶]/.test(m))) break;
+        if (m === null || !(isLetter(m) || /[0-9_▶₀-₉]/.test(m))) break;
         text += m;
       }
       // sin⁻¹ is one name.
@@ -116,6 +116,7 @@ const OPS_TEX: Record<string, string> = {
   "≤": "\\le ",
   "≥": "\\ge ",
   "≠": "\\ne ",
+  "±": "\\pm ",
   "→": "\\to ",
   "∠": "\\angle ",
   "∞": "\\infty ",

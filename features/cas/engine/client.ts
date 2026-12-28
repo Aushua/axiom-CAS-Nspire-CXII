@@ -4,7 +4,7 @@ import { angleCommand, setupCommands, type Giac, type Settings } from "./evaluat
 import { inRadiansOnly } from "./eval-limit";
 import { readSource } from "./eval-source";
 import { noteIn } from "./program";
-import { userName } from "./translate";
+import { lettersInGiac, userName } from "./translate";
 
 /**
  * The page's handle on the Giac worker (public/cas/worker.js). One command at
@@ -204,9 +204,9 @@ export class CasEngine {
   }
 
   async restore(defs: string[]) {
-    this.definitions = defs.slice();
+    this.definitions = defs.map(lettersInGiac);
     await this.whenReady();
-    for (const c of defs) await this.raw(c);
+    for (const c of this.definitions.slice()) await this.raw(c);
   }
 
   async applySettings(s: Settings) {
@@ -262,7 +262,7 @@ export function addDefinition(defs: string[], cmd: string): string[] {
 export function definedNames(defs: string[]): Set<string> {
   const out = new Set<string>();
   for (const raw of defs) {
-    const d = raw.trim();
+    const d = lettersInGiac(raw.trim());
     const purge = /^purge\((.*)\)$/.exec(d);
     if (purge) {
       for (const n of purge[1]!.split(",")) out.delete(userName(n.trim()));

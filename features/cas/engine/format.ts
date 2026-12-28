@@ -3,8 +3,11 @@
 import { mapAst, parse, sym, type Ast } from "../math/ast";
 import { canonical } from "./canonical";
 import { styled } from "./number-style";
+import { apart, factored, mixed } from "./mixed";
+import { evenOdd, hasSigns, plusMinus } from "./plus-minus";
 import { NO_VALUE, STORES_OUTSIDE } from "./program";
-import { RENAME_OUT, SEQ_MISUSED, userName, type Hint } from "./translate";
+import { decimal, isSum, letters, sum, terms } from "./roots";
+import { RENAME_OUT, SEQ_MISUSED, unheld, userName, type Hint } from "./translate";
 import { hasUnitSymbols } from "./units";
 
 /**
@@ -36,6 +39,12 @@ export type FormatOptions = {
   realSolutions?: boolean;
   /** tCollect: terms over one denominator in one fraction, (cos(2x)+1)/2. */
   combine?: boolean;
+  /** comDenom's and completeSquare's answers: their sums keep the numbers they have in common. */
+  asGiven?: boolean;
+  /** A derivative, integral, limit or solve with a decimal in it: every number in the answer is one, 5.·x+3. */
+  spread?: boolean;
+  /** expand's answer: its powers of ℯ stay apart, ℯ·ℯ^x. */
+  apart?: boolean;
 };
 
 export class EngineError extends Error {}
@@ -61,22 +70,51 @@ export function format(raw: string, opts: FormatOptions): Ast {
   if (opts.listify) ast = listify(ast);
   if (opts.realSolutions) ast = realOnlyAnswers(ast);
   ast = dress(ast, opts);
-  ast = canonical(ast, { ascending: opts.hint === "series" });
+  // A matrix's values are each worked out on their own: [1.5,1/3] keeps its 1/3.
+  if (opts.hint === "plain" && ast.k === "mat" && opts.decimal === true) opts = { ...opts, decimal: false };
+  const signs = hasSigns(ast);
+  if (signs) ast = evenOdd(ast);
+  ast = canonical(ast, { ascending: opts.hint === "series", asGiven: opts.asGiven || (opts.decimal === true && opts.spread !== false), apart: opts.apart });
   // A system's values over one denominator, minus outside: x=−(c1−7)/2.
   if (opts.hint === "solve" && (opts.vars?.length ?? 0) > 1) ast = mapAst(ast, (x) => (x.k === "bin" && x.op === "=" ? { ...x, b: overOne(x.b) } : x));
   if (opts.combine) ast = overOne(ast, false);
   ast = complexParts(ast);
   if (opts.realOnly && containsI(ast)) throw new EngineError("Error: The result isn't a real number");
-  const dec = opts.decimal;
+  // An answer with no letter in it is one number, a decimal: 0.5·x−0.5·x is 0.
+  const dec = opts.spread === false && opts.decimal === true && letters(ast) ? false : opts.decimal;
   // With a decimal in the input, constant parts are worked out at full precision before
   // rounding: n>−ln(20.)/ln(5./6.) is n>16.4306.
   if (dec === true) ast = foldDecimals(ast, 15);
   if (Array.isArray(dec) && ast.k === "list" && ast.items.length === dec.length) {
-    ast = { ...ast, items: ast.items.map((x, i) => floats(x, opts.digits, dec[i]!)) };
-  } else ast = floats(ast, opts.digits, dec === true);
+    const spread = opts.spread !== false;
+    ast = { ...ast, items: ast.items.map((x, i) => floats(spread || !dec[i] || !letters(x) ? x : canonical(mixed(x), { asGiven: true }), opts.digits, dec[i]! && (spread || !letters(x)))) };
+  } else {
+    // Numbers beside a decimal, but not with it, stay exact: 2·x+0.5 (mixed.ts).
+    if (opts.spread !== undefined && decimal(ast) && !containsI(ast) && !hasUnitSymbols(ast)) {
+      if (dec === true) {
+        const pi = (x: Ast): Ast => (x.k === "sym" && x.name === "π" ? shownDecimal(Math.PI, 15) : x);
+        ast = mapAst(floats(ast, 15, true), (x) => (x.k === "bin" && (x.op === "+" || x.op === "-") ? { ...x, a: pi(x.a), b: pi(x.b) } : x));
+      }
+      ast = mixed(ast);
+      if (opts.hint === "desolve") ast = mapAst(ast, (x) => (x.k === "bin" && x.op === "=" ? { ...x, b: apart(x.b) } : x));
+      if (opts.hint === "factors") ast = factored(ast);
+      ast = canonical(ast, { asGiven: true, apart: opts.apart });
+      ast = floats(ast, opts.digits, false);
+    } else ast = floats(ast, opts.digits, dec === true);
+  }
   // And after: an exact answer (ln(20)/ln(5/6)) only becomes decimals here.
   if (dec === true) ast = foldDecimals(ast, opts.digits);
-  return ast;
+  return signs ? plusMinus(ast) : ast;
+}
+
+/** A typed sum of constants: 2−π, the positive of two first, and −√(3)−√(2)+5, its number last. A value keeps its bracket: tan(π/12) is −(√(3)−2). */
+export function constantSum(a: Ast): Ast {
+  if (!(isSum(a) || (a.k === "neg" && isSum(a.a))) || letters(a) || containsI(a) || decimal(a)) return a;
+  const ts = terms(a);
+  const [p, q] = ts;
+  if (ts.length === 2 && p!.neg !== q!.neg) return sum(p!.neg ? [q!, p!] : [p!, q!]);
+  const number = ({ t }: { t: Ast }) => t.k === "num" || (t.k === "bin" && t.op === "/" && t.a.k === "num" && t.b.k === "num");
+  return sum([...ts.filter((t) => !number(t)), ...ts.filter(number)]);
 }
 
 /**
@@ -411,6 +449,8 @@ function renameWith(input: Ast, nMap: Map<string, string>, cMap: Map<string, str
         if (n && m !== null && n % 2) return power(r.k === "bin" ? r.a : r, m * Math.sign(n), Math.abs(n));
         if (n) return power(r, Math.sign(n), Math.abs(n));
       }
+      const kept = unheld(a.f);
+      if (kept) return { ...a, f: kept, held: true };
       const f = FN_OUT[a.f] ?? (userName(a.f) !== a.f ? userName(a.f) : undefined);
       if (f) return { ...a, f };
     }
@@ -644,7 +684,9 @@ function solveForm(a: Ast, vars: string[], counters?: { c: number; n: number }):
   const one = vars[0]!;
   const sols: Ast[] = [];
   const systems: Ast[][] = [];
-  for (const it of items) {
+  for (const row of items) {
+    // A system in one name (x²=4 and x³=8) has rows of one: x=2, not x={2}.
+    const it = vars.length === 1 && row.k === "list" && row.items.length === 1 ? row.items[0]! : row;
     // A system: one list of values per solution, in variable order.
     if (it.k === "list" && vars.length > 1) {
       systems.push(it.items);
@@ -734,6 +776,9 @@ export function numericValue(a: Ast): number {
   }
 }
 
+/** An answer worked on after it was read (sumsWorked), its decimals to the display setting again. */
+export const redisplayed = (a: Ast, digits: number): Ast => (decimal(a) ? floats(canonical(mixed(a), { asGiven: true }), digits, false) : a);
+
 /**
  * Decimals to the display setting (Float 6 by default), handheld style.
  * With a decimal in the input, whole numbers in the answer are decimals too
@@ -757,7 +802,7 @@ function floats(a: Ast, digits: number, decimal: boolean, inExponent = false): A
     case "post":
       return { ...a, a: f(a.a, inExponent) };
     case "call":
-      return { ...a, args: a.args.map((x) => f(x)) };
+      return { ...a, args: a.args.map((x) => (a.held ? floats(x, digits, false) : f(x))) };
     case "list":
       return { ...a, items: a.items.map((x) => f(x)) };
     case "mat":

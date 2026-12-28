@@ -32,10 +32,26 @@ const PREC: Record<string, number> = {
   "*": 8,
   "/": 8,
   "^": 10,
+  ".+": 7,
+  ".-": 7,
+  ".*": 8,
+  "./": 8,
+  ".^": 10,
 };
 
 /** A postfix operator's precedence: ▶ to units takes everything before it, as the handheld writes 1·_m▶_ft. */
 export const postPrec = (op: string) => (op.startsWith("▶_") ? 2 : 11);
+
+/**
+ * Whether what a postfix sign follows is bracketed. ʳ and ᵍ bracket anything
+ * but a whole number or a name, as the handheld writes them: (1.5)ʳ, (√(2))ʳ,
+ * but −3ʳ and xʳ (checked on a real CX II CAS); ° doesn't: 85.9437°.
+ */
+export const postBracketed = (op: string, a: Ast): boolean => {
+  if (op !== "ʳ" && op !== "ᵍ") return precOf(a) < postPrec(op);
+  const u = a.k === "neg" ? a.a : a;
+  return !(u.k === "sym" ? u === a : u.k === "num" && /^-?\d+$/.test(u.v));
+};
 
 export function precOf(a: Ast): number {
   switch (a.k) {
@@ -43,6 +59,8 @@ export function precOf(a: Ast): number {
       return PREC[a.op] ?? 0;
     case "neg":
       return 9;
+    case "call":
+      return a.f === "±" ? 9 : 12;
     case "not":
       return 5;
     case "define":
@@ -80,6 +98,7 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
       // A quote in the string is written twice, as the handheld writes it.
       return `"${a.v.replace(/"/g, '""')}"`;
     case "call":
+      if (a.f === "±" && a.args[0]) return `±${wrap(a.args[0], precOf(a.args[0]) < 8 || a.args[0].k === "neg")}`;
       if (a.f === "index") return `${p(a.args[0]!)}[${a.args.slice(1).map(p).join(",")}]`;
       return `${a.f}(${a.args.map(p).join(",")})`;
     case "list":
@@ -98,7 +117,7 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
     case "not":
       return `not ${wrap(a.a, precOf(a.a) < 5)}`;
     case "post":
-      return `${wrap(a.a, precOf(a.a) < postPrec(a.op))}${a.op}`;
+      return `${wrap(a.a, postBracketed(a.op, a.a))}${a.op}`;
     case "define":
       return `Define ${p(a.lhs)}=${p(a.rhs)}`;
     case "bin": {
@@ -113,6 +132,7 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
         const r = wrap(a.b, rp < 12);
         return `${l}^${r}`;
       }
+      if (a.op.length === 2 && a.op[0] === ".") return `${wrap(a.a, lp < 11)}${a.op}${wrap(a.b, rp < 11)}`;
       if (a.op === "&") return `${wrap(a.a, ampOperandBracketed(a.a))}&${wrap(a.b, ampOperandBracketed(a.b))}`;
       // Left-associative: the right side needs brackets at equal precedence
       // for − and / (a−(b−c), a/(b*c)); relations never chain.
@@ -132,6 +152,8 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
       // A polar complex number is bracketed, (2∠150), as the handheld shows it (and
       // must be typed in Degree mode); a vector's entries aren't: [3.16228∠1.24905].
       if (bracketed(a)) return `(${l}∠${r})`;
+      // x+±1 is x±1.
+      if (a.op === "+" && a.b.k === "call" && a.b.f === "±") return `${l}${r}`;
       return `${l}${a.op}${r}`;
     }
   }

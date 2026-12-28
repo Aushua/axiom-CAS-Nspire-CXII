@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { ParseError, parse } from "./ast";
 import { print } from "./print";
+import { astToRow, rowToLinear } from "./tree";
 
 // Typed as a student types them; printing the parse gives the same text back.
 const SAME = [
@@ -18,6 +19,19 @@ describe("parse and print", () => {
     expect(print(parse("x^2-5x+6"))).toBe("x^2-5*x+6");
   });
   it("brackets a negative exponent", () => expect(print(parse("2^-1"))).toBe("2^(-1)"));
+  it.each(["(1.5)ʳ", "(95.493)ᵍ", "1ʳ", "-3ʳ", "xʳ", "(√(2))ʳ", "(π/4)ʳ", "85.9437°"])("writes %s with the handheld's brackets", (s) => {
+    expect(print(parse(s))).toBe(s);
+    expect(print(parse(rowToLinear(astToRow(parse(s)))))).toBe(s);
+  });
+  it.each(["[1,2].*[3,4]", "[1,2].+[3,4].*[2,2]", "a.^2", "a./(b+1)", "(-a).-b"])("%s, element by element, prints back as typed", (s) => {
+    expect(print(parse(s))).toBe(s.replace("[1,2].+[3,4].*[2,2]", "[1,2].+([3,4].*[2,2])"));
+    expect(print(parse(rowToLinear(astToRow(parse(s)))))).toBe(print(parse(s)));
+  });
+  it("shows a decimal base in brackets, (2.5)ˣ", () => {
+    expect(astToRow(parse("2.5^x"))[0]).toMatchObject({ t: "group" });
+    expect(astToRow(parse("25^x"))[0]).toEqual({ t: "ch", c: "2" });
+  });
+  it("reads 2.+3 as the number 2. and a +", () => expect(print(parse("2.+3"))).toBe("2.+3"));
   it("keeps the square in χ² command names, but not after a variable", () => {
     expect(parse("χ²Pdf(2,3)")).toEqual({ k: "call", f: "χ²Pdf", args: [{ k: "num", v: "2" }, { k: "num", v: "3" }] });
     expect(print(parse("invχ²(0.95,3)"))).toBe("invχ²(0.95,3)");

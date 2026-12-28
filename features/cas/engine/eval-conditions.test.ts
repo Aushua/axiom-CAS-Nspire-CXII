@@ -129,6 +129,20 @@ describe.skipIf(!on)("On the engine, as the handheld answers", () => {
     ['{"x=1","y"}→t ; t[1]', '"x=1"'],
   ])("any other value is as it was: %s is %s", async (lines, want) => expect(await answer(lines)).toBe(want));
 
+  it.each([
+    ["solve(x^2=9 or x^2=36,x)", "x=-6 or x=-3 or x=3 or x=6"],
+    ["solve(x^2=9 or x^2=36,x)|x>1 and x<5", "x=3"],
+    ["solve(x+1=3 or 2*x=1,x)", "x=1/2 or x=2"],
+    ["solve(x^2=4 or x>5,x)", "x=-2 or x=2 or x>5"],
+    ["solve(x^2=-1 or x=2,x)", "x=2"],
+    ["solve((x=1 and y=2) or (x=3 and y=4),{x,y})", "x=1 and y=2 or x=3 and y=4"],
+    ["solve(sin(x)=0 or cos(x)=0,x)|0≤x≤2*π", "x=0 or x=π/2 or x=π or x=3*π/2 or x=2*π"],
+    ["solve(not x=1,x)", "x≠1"],
+    ["solve(x=1 xor x=2,x)", "x=1 or x=2"],
+    ["solve(x^2=9 or x=x,x)", "true"],
+    ["solve(x^2=4 and x^3=8,x)", "x=2"],
+  ])("equations joined by or are solved one by one: %s is %s", async (lines, want) => expect(await answer(lines)).toBe(want));
+
   it("stores a condition so that saving and reopening keeps it", async () => {
     const r = await evaluate("x=1 and y=2→w", giac, { settings: DEFAULT_SETTINGS });
     expect(r.ok && r.definition).toBe("w:='(x=1) and (y=2)'");

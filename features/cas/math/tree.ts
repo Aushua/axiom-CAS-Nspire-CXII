@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { COMMAND_WORDS, type Ast } from "./ast";
-import { ampOperandBracketed, postPrec, precOf } from "./print";
+import { ampOperandBracketed, postBracketed, precOf } from "./print";
 
 /**
  * The 2D expression tree: what the entry line edits and what history rows
@@ -70,7 +70,7 @@ export function astToRow(a: Ast): Row {
     case "not":
       return [...chars("not "), ...wrapped(a.a, precOf(a.a) < 5)];
     case "post":
-      return [...wrapped(a.a, precOf(a.a) < postPrec(a.op)), ...chars(a.op)];
+      return [...wrapped(a.a, postBracketed(a.op, a.a)), ...chars(a.op)];
     case "define":
       return [...chars("Define "), ...r(a.lhs), ...chars("="), ...r(a.rhs)];
     case "call":
@@ -81,11 +81,12 @@ export function astToRow(a: Ast): Row {
       if (a.op === "∠") return [group("(", [...r(a.a), ...chars("∠"), ...r(a.b)])];
       if (a.op === "^") {
         if (a.a.k === "sym" && a.a.name === "ℯ") return [{ t: "exp", exp: r(a.b) }];
-        // A root as a base is bracketed too, as the handheld shows (√2)².
+        // A root as a base is bracketed too, as the handheld shows (√2)², and so is a decimal, (2.5)ˣ.
         const baseNeedsGroup =
-          precOf(a.a) <= 10 || a.a.k === "bin" || (a.a.k === "call" && (a.a.f === "√" || a.a.f === "root"));
+          (a.a.k === "num" && a.a.v.includes(".")) || precOf(a.a) <= 10 || a.a.k === "bin" || (a.a.k === "call" && (a.a.f === "√" || a.a.f === "root"));
         return [...wrapped(a.a, baseNeedsGroup), { t: "sup", exp: r(a.b) }];
       }
+      if (a.op.length === 2 && a.op[0] === ".") return [...wrapped(a.a, precOf(a.a) < 11), ...chars(a.op), ...wrapped(a.b, precOf(a.b) < 11)];
       if (a.op === "&") return [...wrapped(a.a, ampOperandBracketed(a.a)), ...chars("&"), ...wrapped(a.b, ampOperandBracketed(a.b))];
       const prec = precOf(a);
       const rightTight = a.op === "-" || prec === 6;
@@ -94,6 +95,7 @@ export function astToRow(a: Ast): Row {
       const rp = a.b.k === "bin" && a.b.op === "/" ? 12 : precOf(a.b);
       const left = wrapped(a.a, lp < prec);
       const right = wrapped(a.b, rp < prec || (rightTight && rp === prec));
+      if (a.op === "+" && a.b.k === "call" && a.b.f === "±") return [...left, ...right];
       const op = a.op === "and" || a.op === "or" || a.op === "xor" ? ` ${a.op} ` : a.op;
       return [...left, ...chars(op), ...right];
     }
@@ -109,6 +111,7 @@ function callToRow(f: string, args: Ast[]): Row {
     args.forEach((x, i) => out.push(...(i ? chars(",") : []), ...r(x)));
     return out;
   }
+  if (f === "±" && a0) return [...chars("±"), ...(precOf(a0) < 8 || a0.k === "neg" ? [group("(", r(a0))] : r(a0))];
   if (f === "√" && a0) return [{ t: "sqrt", arg: r(a0) }];
   if (f === "root" && a0 && a1) return [{ t: "root", idx: r(a1), arg: r(a0) }];
   if (f === "abs" && args.length === 1 && a0) return [group("|", r(a0))];

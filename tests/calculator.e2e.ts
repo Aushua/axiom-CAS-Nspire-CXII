@@ -427,4 +427,47 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("gcd({12,18},6). Result: {6,6}");
   });
+
+  test("answers sign(0) with ±1 and works on with it", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "sign(0)") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Result: ±1" }).waitFor();
+    for (const k of "*3") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toContainText("Result: ±3");
+  });
+
+  test("keeps the 2 of 2x+0.5 exact", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "2x+0.5") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("2x+0.5. Result: 2*x+0.5");
+  });
+
+  test("multiplies two matrices cell by cell with .*", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "[1,2].*[3,4]") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toContainText("Result: [3,8]");
+  });
+
+  test("writes sin(x)cos(x)'s derivative with one square, 2cos(x)²−1", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "derivative(sin(x)*cos(x),x)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toContainText("Result: 2*(cos(x))^2-1");
+  });
 });

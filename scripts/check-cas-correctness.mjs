@@ -37,7 +37,8 @@ execFileSync(
       path.join(root, "features/cas", f),
     ),
     "--outDir", build, "--rootDir", path.join(root, "features/cas"),
-    "--module", "commonjs", "--target", "es2022", "--skipLibCheck", "--strict",
+    // Types are `npx tsc --noEmit`'s to check: here the @/ paths of tsconfig.json aren't known.
+    "--module", "commonjs", "--target", "es2022", "--noCheck",
   ],
   { stdio: "inherit" },
 );

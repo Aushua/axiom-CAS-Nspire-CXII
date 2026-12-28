@@ -80,7 +80,7 @@ describe.skipIf(!on)("On the engine", () => {
     ["fMax(x+sin(x),x)", "x=∞"],
     ["fMin(x^2+10*sin(x),x)", "x=-1.30644"],
     ["fMax(sin(x)/(1+x^2),x)", "x=0.798017"],
-    ["fMax(sin(x^2),x)", "x=√(2)*√(4*n*π+π)/2 and n≥0 or x=-√(2)*√(4*n*π+π)/2 and n≥0"],
+    ["fMax(sin(x^2),x)", "x=√(2*(4*n+1)*π)/2 and n≥0 or x=-√(2*(4*n+1)*π)/2 and n≥0"],
     ["fMax(sin(ln(x)),x)", "x=ℯ^(2*n*π+π/2)"],
     ["fMin(x^2*sin(x)^2,x)", "x=n*π"],
   ])("%s is %s, looked for along the curve", async (entry, want) => {

@@ -3,6 +3,7 @@
 import { GIAC_RESERVED } from "./giac-reserved";
 import { bin, mapAst, num, sym, toGiacText, type Ast } from "../math/ast";
 import { EngineError } from "./format";
+import { signName } from "./plus-minus";
 import { sourceVar } from "./program";
 import { isUnitName, unitToGiac } from "./units";
 
@@ -111,7 +112,7 @@ export const HALF_TURN = "acos(-1)";
  * isn't one of the handheld's (area, length, line, si, fi …: giac-reserved.ts).
  * No prototype, so a name like constructor isn't found on it.
  */
-export const RENAME_IN: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, {
+const RENAMES: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, {
   ...Object.fromEntries(GIAC_RESERVED.map((n) => [n, `${n}_`])),
   e: "e_",
   D: "D_",
@@ -123,10 +124,32 @@ export const RENAME_IN: Record<string, string> = Object.assign(Object.create(nul
   θ: "theta",
   theta: "theta_",
 });
-export const RENAME_OUT: Record<string, string> = Object.assign(
+const RENAMED: Record<string, string> = Object.assign(
   Object.create(null) as Record<string, string>,
-  Object.fromEntries(Object.entries(RENAME_IN).map(([k, v]) => [v, k])),
+  Object.fromEntries(Object.entries(RENAMES).map(([k, v]) => [v, k])),
 );
+
+/**
+ * A name with a letter outside a–z in it (ω, xα, é, x₁) under one Giac can
+ * work with: it takes such a letter for a name but not for a variable, so
+ * 2ω+3ω wasn't 5ω nor ω·ω ω². Each is its code between underscores: ω is uc_969_u.
+ */
+const lettersToGiac = (name: string): string | undefined =>
+  /^[a-z\p{L}]/iu.test(name) && /[^\x00-\x7f]/.test(name) && !name.includes(".") && !/^[πℯ𝑖]$/u.test(name) ? `uc_${Array.from(name, (c) => (/[a-z0-9]/i.test(c) ? c : `_${c.codePointAt(0)}_`)).join("")}u` : undefined;
+function lettersFromGiac(name: string): string | undefined {
+  if (!/^uc_(?:[a-z0-9]|_\d+_)+u$/i.test(name)) return undefined;
+  const out = name.slice(3, -1).replace(/_(\d+)_/g, (_, d: string) => String.fromCodePoint(Number(d)));
+  return lettersToGiac(out) === name ? out : undefined;
+}
+/** A command of Giac's as an earlier Axiom saved it (α:=5 in a document), its names the way they're written now. */
+export const lettersInGiac = (cmd: string): string =>
+  /[^\x00-\x7f]/.test(cmd) ? cmd.replace(/"(?:[^"]|"")*"|[A-Za-z\p{L}][\w\p{L}₀-₉]*/gu, (m) => (m[0] === '"' ? m : m.replace(/^(.*?)(_[pq]_)?$/s, (_, n: string, held = "") => (lettersToGiac(n) ?? n) + held))) : cmd;
+
+/** The renamed names, and any with letters Giac can't work with, looked up like a table. */
+const lookUp = (table: Record<string, string>, other: (name: string) => string | undefined) =>
+  new Proxy(table, { get: (t, k) => (typeof k === "string" ? (t[k] ?? other(k)) : undefined) });
+export const RENAME_IN = lookUp(RENAMES, lettersToGiac);
+export const RENAME_OUT = lookUp(RENAMED, lettersFromGiac);
 
 /**
  * A member of a variable group (stat.q₁x, aa.b) under a name Giac can hold:
@@ -174,7 +197,6 @@ const RENAME_FN: Record<string, string> = {
   "tan⁻¹": "atan",
   "csc⁻¹": "acsc",
   "sec⁻¹": "asec",
-  "cot⁻¹": "acot",
   arcsin: "asin",
   arccos: "acos",
   arctan: "atan",
@@ -392,7 +414,8 @@ export function translate(input: Ast, settings: Ctx): Translation {
   // factor(2^6−1): no variable in it, so the integer path in callToGiac (ifactor) takes it.
   if (core === ast && core.k === "call" && core.args.length === 1 && core.args[0]?.k !== "num" && !(core.f === "factor" && !containsSym(core.args[0]!))) {
     const E = toGiac(core.args[0]!, settings);
-    if (core.f === "factor") return { giac: g("factors", E), hint: "factors", ...flags };
+    // ℯ^(2·x) is (ℯ^x)^2 to factor: ℯ^(2·x)−1 is (ℯ^x−1)·(ℯ^x+1).
+    if (core.f === "factor") return { giac: g("factors", toGiac(mapAst(core.args[0]!, powerOfE), settings)), hint: "factors", ...flags };
     if (core.f === "cFactor")
       return { giac: g("factor", E, "i"), hint, alt: { when: /sqrt/, giac: g("factors", E), hint: "factors" }, ...flags, complex: true };
   }
@@ -600,7 +623,8 @@ function firstVariable(a: Ast): string | null {
 
 function hasDecimal(a: Ast): boolean {
   let found = false;
-  mapAst(a, (x) => {
+  // Not one in a held call: binomPdf(n,0.5,3)+1 keeps its 1.
+  mapAst(mapAst(a, (x) => (x.k === "call" && x.held ? { ...x, args: [] } : x)), (x) => {
     if (x.k === "num" && /[.E]/.test(x.v)) found = true;
     return x;
   });
@@ -673,6 +697,11 @@ function hasVarDenominator(a: Ast): boolean {
   return found;
 }
 
+function hasLn(a: Ast): boolean {
+  let found = false;
+  mapAst(a, (x) => (x.k === "call" && x.f === "ln" && (found = true), x));
+  return found;
+}
 function containsSym(a: Ast): boolean {
   let found = false;
   mapAst(a, (x) => {
@@ -803,7 +832,7 @@ export function listy(a: Ast, s: Ctx): boolean {
     case "neg":
       return listy(a.a, s);
     case "bin":
-      return POINTWISE.has(a.op) && (listy(a.a, s) || listy(a.b, s));
+      return POINTWISE.has(a.op.replace(".", "")) && (listy(a.a, s) || listy(a.b, s));
     case "call":
       // s.lists has a function too where it's known to give a list (h(x):={x,x+1}, graphs/definitions.ts).
       return LIST_FNS.has(a.f) || !!s.lists?.has(RENAME_IN[a.f] ?? a.f) || (ELEMENTWISE.has(a.f) && !!a.args[0] && listy(a.args[0], s));
@@ -897,6 +926,11 @@ export function toGiac(a: Ast, s: Ctx): string {
           const [p, q] = both();
           return `ifte(dim(${p})==dim(${q}),${p}${a.op}${q},"Error: Sizes do not match")`;
         }
+        // [1,2].*[3,4,5]
+        if (a.op[0] === "." && (list(a.a) || matrix(a.a)) && (list(a.b) || matrix(a.b))) {
+          const [p, q] = both();
+          return `ifte(dim(${p})==dim(${q}),${p} ${a.op} ${q},"Error: Sizes do not match")`;
+        }
         // [1,2,3]*[4,5,6]: no product of two row vectors (Giac's is the dot product).
         if (a.op === "*" && a.a.k === "mat" && a.b.k === "mat" && a.a.rows.length === 1 && a.b.rows.length === 1) return `"Error: Dimension error"`;
         // [1,2,3]+2, [x,y]+a: a scalar goes on the diagonal of a square matrix only (the identity-matrix warning, warnings.ts).
@@ -942,11 +976,11 @@ export function toGiac(a: Ast, s: Ctx): string {
       if (POINTWISE.has(a.op) && (listy(a.a, s) || listy(a.b, s)) && a.a.k !== "mat" && a.b.k !== "mat") {
         return `${paren(a.a)} .${a.op} ${paren(a.b)}`;
       }
-      const op = OPS[a.op] ?? a.op;
+      const op = OPS[a.op] ?? (a.op[0] === "." ? ` ${a.op} ` : a.op);
       return `${paren(a.a)}${op === "and" || op === "or" || op === "xor" ? ` ${op} ` : op}${paren(a.b)}`;
     }
     case "call":
-      return callToGiac(a.f, a.args, s);
+      return a.held ? g(heldName(a.f), ...a.args.map(t)) : callToGiac(a.f, a.args, s);
   }
 }
 
@@ -1109,7 +1143,24 @@ function complexRoot(z: Ast): string | null {
   return `(${part(ap)}${sign}${part(-ap)}*i)`;
 }
 
+/** The functions the handheld leaves alone while a letter in them has no value (eval-held.ts). */
+export const HELD = [
+  "isPrime", "iPart", "fPart", "round", "gcd", "lcm", "mod", "remain", "log", "sinh⁻¹", "cosh⁻¹", "left", "right", "inString", "nInt",
+  "normPdf", "normCdf", "invNorm", "tPdf", "tCdf", "invt", "χ²Pdf", "χ²Cdf", "invχ²", "FPdf", "FCdf", "invF",
+  "binomPdf", "binomCdf", "invBinom", "invBinomN", "poissPdf", "poissCdf", "geomPdf", "geomCdf", "index",
+];
+/** One of them as a name Giac doesn't know, and back (format.ts). */
+const heldName = (f: string) => `H${HELD.indexOf(f)}_`;
+export const unheld = (name: string): string | undefined => HELD[Number(/^H(\d+)_$/.exec(name)?.[1] ?? -1)];
+
+/** ℯ^(2·x) as (ℯ^x)^2. */
+const powerOfE = (x: Ast): Ast =>
+  x.k === "bin" && x.op === "^" && x.a.k === "sym" && x.a.name === "ℯ" && x.b.k === "bin" && x.b.op === "*" && x.b.a.k === "num" && /^\d+$/.test(x.b.a.v) && containsSym(x.b.b)
+    ? { ...x, a: { ...x, b: x.b.b }, b: x.b.a }
+    : x;
+
 function callToGiac(f: string, args: Ast[], s: Ctx): string {
+  if (f === "±" && args.length === 1) return `(${giacName(signName())}*(${toGiac(args[0]!, s)}))`;
   if (f === "√" && args.length === 1) {
     const root = complexRoot(args[0]!);
     if (root) return root;
@@ -1206,9 +1257,12 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         const falling = whole >= 0 ? (whole ? g("factor", `product((${a0})-K_,K_,0,${whole - 1})`) : "1") : `1/${g("factor", `product((${a0})+K_,K_,1,${-whole})`)}`;
         return f === "nPr" ? falling : `${falling}/${g("factorial", String(Math.abs(whole)))}`;
       }
-      if (n && k && containsSym(n) && containsSym(k)) return f === "nPr" ? `(${a0})!/((${a0})-(${a1}))!` : `(${a0})!/((${a1})!*((${a0})-(${a1}))!)`;
+      if (n && k && containsSym(k) && (containsSym(n) || n.k === "num")) return f === "nPr" ? `(${a0})!/(${g("normal", `(${a0})-(${a1})`)})!` : `(${a0})!/((${a1})!*(${g("normal", `(${a0})-(${a1})`)})!)`;
       return g(f, ...A);
     }
+    case "cot⁻¹":
+      // From 0 to a half turn, as on the handheld: cot⁻¹(−1) is 3π/4, where Giac's acot gives −π/4.
+      return args.some(containsSym) ? `(acos(0)-atan(${a0}))` : `(X_->ifte(evalf(X_)<0,acos(-1)+acot(X_),acot(X_)))(${a0})`;
     case "gcd":
       return args.some((x) => x.k === "mat") ? elementwise("(A_,B_)->gcd(A_,B_)", args, A) : g("gcd", ...A);
     case "tExpand":
@@ -1222,7 +1276,7 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       if (args.length === 1 && args[0]?.k === "num" && /^\d+$/.test(args[0].v)) return g("ifactor", a0!);
       // So does an integer worked out first: factor(2^6−1) is 3²·7 (it stayed 63).
       if (args.length === 1 && args[0] && !containsSym(args[0])) return `ifte(type(${a0})==DOM_INT,ifactor(${a0}),factor(${a0}))`;
-      return g("factor", ...A);
+      return g("factor", ...args.map((x) => t(mapAst(x, powerOfE))));
     case "expand": {
       // The handheld's expand also splits a fraction into partial fractions:
       // over the rationals without a variable (a denominator that doesn't
@@ -1242,7 +1296,9 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       const v = a1 ?? "x";
       // A list is the coefficients, highest power first: cPolyRoots({1,0,1}) is x²+1's roots.
       const p = !a1 && args[0] && listy(args[0], s) ? g("poly2symb", a0!, "x") : a0!;
-      const roots = `flatten(map(roots(${p},${v}),R_->seq(R_[0],K_,1,R_[1])))`;
+      // roots() of a polynomial in decimals finds only the real ones.
+      const decimals = f === "cPolyRoots" && args[0] && (hasDecimal(args[0]) || (args[0].k === "call" && args[0].f === "approx"));
+      const roots = decimals ? `map(proot(evalf(${p}),${v}),Z_->ifte(abs(im(Z_))<1e-9*abs(Z_),re(Z_),ifte(abs(re(Z_))<1e-9*abs(Z_),i*im(Z_),Z_)))` : `flatten(map(roots(${p},${v}),R_->seq(R_[0],K_,1,R_[1])))`;
       if (f === "polyRoots") return `select(R_->im(R_)==0,sort(${roots}))`;
       // By real part, then the size of the imaginary part, then its sign, as the handheld
       // lists them: {0,−i,i}, {−1,−i,i,1}, {−1/2−√3/2·i,−1/2+√3/2·i,1}.
@@ -1504,7 +1560,8 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         const x = args[0];
         const matrix = x && (x.k === "mat" || (x.k === "sym" && s.matrices?.has(RENAME_IN[x.name] ?? x.name)));
         const r = matrix ? `map(${a0},R_->map(R_,T_->${one("T_")}))` : x && listy(x, s) ? `map(${a0},T_->${one("T_")})` : one(a0!);
-        return a1 ? `evalf(${r})` : r;
+        // Exact mode gives round(1/3,2) as 33/100.
+        return a1 && s.mode !== "exact" ? `evalf(${r})` : r;
       }
     case "cumulativeSum":
       return g("cumSum", ...A);
@@ -1556,6 +1613,25 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
     case "deltaList":
       return g("deltalist", ...A);
     // Positions count from 1 on the handheld, from 0 in Giac.
+    // sinh(ln(3)) is 4/3.
+    case "sinh":
+    case "cosh":
+    case "tanh":
+      if (args.length !== 1 || containsSym(args[0]!) || hasDecimal(args[0]!) || !hasLn(args[0]!)) break;
+      {
+        const [up, down] = [`exp(${a0})`, `exp(-(${a0}))`];
+        return f === "tanh" ? `simplify((${up}-${down})/(${up}+${down}))` : `simplify((${up}${f === "sinh" ? "-" : "+"}${down})/2)`;
+      }
+    // Giac's arg() is a decimal in degrees: angle(1+i) is 45 there.
+    case "angle":
+      if (s.angle === "rad" || args.length !== 1 || containsSym(args[0]!)) break;
+      {
+        const half = s.angle === "deg" ? 180 : 200;
+        return `(Z_->ifte(re(Z_)==0,ifte(im(Z_)==0,0,${half}/2*sign(im(Z_))),atan(im(Z_)/re(Z_))+ifte(evalf(re(Z_))>0,0,ifte(evalf(im(Z_))<0,-${half},${half}))))(${a0})`;
+      }
+    case "shift":
+    case "rotate":
+      return moved(f, a0!, a1 ?? "-1");
     case "mid":
       if (A.length < 2) break;
       return g("mid", a0!, `(${a1})-1`, ...A.slice(2));
@@ -1856,4 +1932,26 @@ export function defineParts(input: Ast, s: Ctx): DefineParts | null {
   // Held too, as the body is worked out before it's stored.
   names.Turn_q_ = HALF_TURN;
   return { head: toGiac(head, s), body: toGiac(body, { ...s, halfTurn: "Turn_q_" }), names };
+}
+
+/**
+ * shift() and rotate(): a whole number's bits move left by n (right for a
+ * negative n, and by one without it) in a 64-bit word with a sign, so
+ * shift(41,3) is 328 and rotate(1,−1) is −2^63, and what a list or a string
+ * lets go is filled with undef or a space (checked on a real CX II CAS).
+ * Giac's own go the other way for numbers.
+ */
+function moved(f: "shift" | "rotate", of: string, n: string): string {
+  const word = "2^64";
+  const signed = (m: string) => `(M_->ifte(M_>=2^63,M_-${word},M_))(${m})`;
+  const under = (m: string) => `(${m}-${word}*floor((${m})/${word}))`;
+  const number =
+    f === "shift"
+      ? `ifte(N_<0,floor(L_/2^(-N_)),${signed(under("(L_*2^N_)"))})`
+      : `(U_->(K_->${signed(under("(U_*2^K_+floor(U_/2^(64-K_)))"))})(N_-64*floor(N_/64)))(${under("L_")})`;
+  const rest = "min(abs(N_),size(L_))";
+  const list = "seq(ifte(J_+N_<0 or J_+N_>=size(L_),undef,L_[J_+N_]),J_,0,size(L_)-1)";
+  const text = `(R_->ifte(N_<0,char(seq(32,J_,1,R_))+mid(L_,0,size(L_)-R_),mid(L_,R_)+char(seq(32,J_,1,R_))))(${rest})`;
+  const other = f === "rotate" ? "rotate(L_,N_)" : `ifte(type(L_)==DOM_STRING,${text},ifte(type(L_)==DOM_LIST,${list},ifte(evalf(L_)-evalf(L_)==0 and im(L_)==0 and type(evalf(L_))==DOM_FLOAT,error("Wrong kind of input"),shift(L_,N_))))`;
+  return `((L_,N_)->ifte(type(L_)==DOM_INT and type(N_)==DOM_INT,${number},${other}))(${of},${n})`;
 }

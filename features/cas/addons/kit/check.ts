@@ -252,7 +252,17 @@ async function sameRelation(evaluate: Evaluate, s: Ast, t: Ast): Promise<true | 
 }
 
 /** One answer against one expected: as values, or as an equation or inequality when either is one. */
-const same = (evaluate: Evaluate, s: Ast, t: Ast): Promise<Verdict> => (relation(s) || relation(t) ? sameRelation(evaluate, s, t) : equal(evaluate, [[s, t]]));
+const same = (evaluate: Evaluate, s: Ast, t: Ast): Promise<Verdict> =>
+  relation(s) || relation(t) ? sameRelation(evaluate, s, t) : s.k === "mat" && t.k === "mat" ? matrices(evaluate, s, t) : equal(evaluate, [[s, t]]);
+
+/** Two matrices: the same size, and equal entry by entry (the abs() of one is a matrix). */
+async function matrices(evaluate: Evaluate, a: Extract<Ast, { k: "mat" }>, e: Extract<Ast, { k: "mat" }>): Promise<Verdict> {
+  if (a.rows.length !== e.rows.length || a.rows.some((r, i) => r.length !== e.rows[i]!.length)) return false;
+  return equal(
+    evaluate,
+    a.rows.flatMap((r, i) => r.map((x, j): [Ast, Ast] => [x, e.rows[i]![j]!])),
+  );
+}
 
 /**
  * The same expression or value: equal at every sample point, for every
@@ -332,11 +342,7 @@ export async function sameMatrix(evaluate: Evaluate, answer: string, expected: s
   const a = readMatrix(answer);
   const e = readMatrix(expected);
   if (!a || !e || !markable(a) || !markable(e)) return null;
-  if (a.rows.length !== e.rows.length || a.rows.some((r, i) => r.length !== e.rows[i]!.length)) return false;
-  return equal(
-    evaluate,
-    a.rows.flatMap((r, i) => r.map((x, j): [Ast, Ast] => [x, e.rows[i]![j]!])),
-  );
+  return matrices(evaluate, a, e);
 }
 
 /**

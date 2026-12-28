@@ -10,12 +10,16 @@
  * - What a matrix or list can hold: 1=1 in one is true, and another list or
  *   matrix in one is an error. [solve(x=1,x),2] is [x=1,2].
  * - x|w, where w holds x=1.
+ * - Each value of a list or matrix worked out as it is on its own:
+ *   {x}·x² is {x³}, and [1.5,1/3] keeps its 1/3.
  */
-import { isCommand, mapAst, num, parse, sym, type Ast } from "../math/ast";
+import { isCommand, mapAst, num, parse, sym, type Ast, type BinOp } from "../math/ast";
 import { print } from "../math/print";
+import { pm } from "./plus-minus";
 import { chain, isCondition, isRelation } from "./conditions";
 import { mayHold } from "./eval-conditions";
 import type { EvalResult } from "./evaluate";
+import { unrounded } from "./format";
 import { listy, RENAME_IN, type Ctx } from "./translate";
 
 type Run = (text: string) => Promise<EvalResult>;
@@ -25,6 +29,7 @@ type Held = Pick<Ctx, "lists" | "matrices" | "rows">;
 
 const SIZES = "Error: Sizes do not match";
 const KIND = "Error: Wrong kind of input";
+const DIMENSION = "Error: Dimension error";
 const COUNT = "Error: Argument error";
 
 /** Thrown to stop the entry with its message. */
@@ -160,28 +165,111 @@ export async function textCalls(a: Ast, run: Run, show: Run, own: Lookup): Promi
   return a.k === "call" && a.f === "expr" && typed !== undefined ? { typed } : out;
 }
 
+/**
+ * The entry with each sign( of something that is 0 as ±1, the handheld's
+ * answer: sign(x−1)|x=1, sign({−2,0,3}), a function of the student's own that
+ * comes to one, and d(|x|,x)|x=0, where the derivative is sign(x).
+ */
+export async function signsOfZero(a: Ast, run: Run, own: Lookup): Promise<Ast> {
+  const theirs = (x: Ast) => x.k === "call" && !isCommand(x.f) && /^\p{L}/u.test(x.f) && x.f !== "index";
+  if (defines(a) || !has(a, (x) => x.k === "call" && (x.f === "sign" || (x.f === "d" && has(x, (y) => y.k === "call" && y.f === "abs")) || theirs(x)))) return a;
+  // sign(x)|x=0: x is 0 inside.
+  const at = a.k === "bin" && a.op === "|" && conditions(a.b).every((c) => c.k === "bin" && c.op === "=" && c.a.k === "sym") ? a : null;
+  const given = new Set(at ? namesIn(at.b) : []);
+  let changed = false;
+  const of = async (c: Call, bound: Set<string>): Promise<Ast> => {
+    const [x] = c.args;
+    if (c.f === "sign" && c.args.length === 1 && x) {
+      const names = namesIn(x);
+      if (names.some((n) => bound.has(n) && !given.has(n))) return c;
+      const r = await run(at && names.some((n) => given.has(n)) ? `${print(x)}|${print(at.b)}` : print(x));
+      if (!r.ok) return c;
+      const zero = (y: Ast) => y.k === "num" && Number(y.v) === 0;
+      const one = (y: Ast): Ast => (zero(y) ? pm(num("1")) : { ...c, args: [y] });
+      const cells = r.output.k === "list" ? r.output.items : r.output.k === "mat" ? r.output.rows.flat() : [r.output];
+      if (!cells.some(zero)) return c;
+      changed = true;
+      return r.output.k === "list" ? { k: "list", items: r.output.items.map(one) } : r.output.k === "mat" ? { ...r.output, rows: r.output.rows.map((row) => row.map(one)) } : one(r.output);
+    }
+    let inner: Ast | null = null;
+    if (at && c.f === "d" && has(c, (y) => y.k === "call" && y.f === "abs")) {
+      const r = await run(print(c));
+      inner = r.ok ? r.output : null;
+    } else if (theirs(c)) {
+      const f = await own(c.f);
+      if (f && f.params.length === c.args.length) inner = mapAst(f.body, (z) => (z.k === "sym" && f.params.includes(z.name) ? c.args[f.params.indexOf(z.name)]! : z));
+    }
+    if (!inner) return c;
+    const before = changed;
+    changed = false;
+    const out = await eachCall(inner, of, bound);
+    const did = changed;
+    changed ||= before;
+    return did ? out : c;
+  };
+  const out = await eachCall(a, of);
+  return changed ? out : a;
+}
+
 /** Commands whose answer is x=… : what a list or matrix can hold, and right( and left( take a side of. */
 const ANSWERS = new Set(["solve", "cSolve", "fMin", "fMax"]);
 const answers = (a: Ast): boolean => (a.k === "bin" && a.op === "|" ? answers(a.a) : a.k === "call" && ANSWERS.has(a.f));
+/** Commands with a form of their own, which Giac's list loses: {factor(12),2} was {12,2} and {deSolve(…)} had no y=. */
+const FORMS = new Set(
+  "nSolve deSolve zeros cZeros polyRoots cPolyRoots polyCoeffs domain factor cFactor propFrac completeSquare comDenom expand series taylor when piecewise nfMin nfMax dim eigVl binomPdf binomCdf poissPdf poissCdf geomPdf geomCdf".split(" "),
+);
+/** Whether a value in a list or matrix is worked out as an entry of its own: x=1 or x=2, x<1, not x=1, factor(12). */
+const alone = (a: Ast): boolean =>
+  answers(a) || a.k === "not" || (a.k === "bin" && (["and", "or", "xor", "<", ">", "≤", "≥", "≠"].includes(a.op) || (a.op === "|" && alone(a.a)))) || (a.k === "call" && FORMS.has(a.f));
+
+/** Its values as answers of their own; ones that are all lists as long as each other are the rows of a matrix, {zeros(x^2−1,x)} is [[−1,1]]. */
+async function eachAlone(a: Extract<Ast, { k: "list" | "mat" }>, cond: Ast | null, run: Run): Promise<Ast> {
+  const all: Ast[] = [];
+  for (const x of a.k === "list" ? a.items : a.rows.flat()) {
+    const r = await run(print(cond ? { k: "bin", op: "|", a: x, b: cond } : x));
+    if (!r.ok) throw new PartError(r.error);
+    all.push(r.output);
+  }
+  if (a.k === "mat") {
+    if (all.some(isBox)) throw new PartError(KIND);
+    return { ...a, rows: a.rows.map((r) => r.map(() => all.shift()!)) };
+  }
+  if (!all.some(isBox)) return { k: "list", items: all };
+  const rows = all.map((x) => (x.k === "list" ? x.items : []));
+  if (rows.some((r) => !r.length || r.length !== rows[0]!.length)) throw new PartError(KIND);
+  return { k: "mat", rows };
+}
+
+/** augment({1},{2}) and colAugment([1,2],[3,4]), two lists or two matrices put together. */
+async function putTogether(a: Call, run: Run): Promise<Ast> {
+  if (a.args.length !== 2) throw new PartError(`Error: Too ${a.args.length < 2 ? "few" : "many"} arguments`);
+  const [p, q] = [await run(print(a.args[0]!)), await run(print(a.args[1]!))];
+  if (!p.ok || !q.ok) throw new PartError(!p.ok ? p.error : (q as { error: string }).error);
+  const [l, r] = [p.output, q.output];
+  if (!isBox(l) || !isBox(r) || l.k !== r.k || (a.f === "colAugment" && l.k === "list")) throw new PartError(KIND);
+  if (l.k === "list" || r.k === "list") return { k: "list", items: [...(l as { items: Ast[] }).items, ...(r as { items: Ast[] }).items] };
+  const wide = (m: typeof l) => m.rows[0]!.length;
+  if (a.f === "colAugment" ? wide(l) !== wide(r) : l.rows.length !== r.rows.length) throw new PartError(DIMENSION);
+  return { k: "mat", rows: a.f === "colAugment" ? [...l.rows, ...r.rows] : l.rows.map((x, i) => [...x, ...r.rows[i]!]) };
+}
 
 /**
- * Each solve(…) or condition written as an entry of a list or matrix as its own
- * answer, with what a | after the whole gives it; and right(solve(x=1,x)), 1.
- * Giac would put in the values alone, and take x=1 and y=2 as false.
+ * A list or matrix with solve(…), a relation or a command's own form in it, as
+ * each value's own answer, with what a | after the whole gives it; and right(solve(x=1,x)), 1. Giac would put in the
+ * values alone, and decide x=1 or x=2 there and then.
  */
 export async function answerCells(a: Ast, run: Run): Promise<{ whole: Ast } | Ast> {
-  const [box, given] = a.k === "bin" && a.op === "|" ? [a.a, a.b] : [a, null];
-  const cells = box.k === "list" ? box.items : box.k === "mat" ? box.rows.flat() : [];
-  if (cells.some((x) => answers(x) || (mayHold(x) && (!!given || !isRelation(x) || !!chain(x))))) {
-    const cell = async (x: Ast): Promise<Ast> => {
-      const r = await run(print(given ? { k: "bin", op: "|", a: x, b: given } : x));
-      if (!r.ok) throw new PartError(r.error);
-      if (isBox(r.output)) throw new PartError(KIND);
-      return r.output;
-    };
-    const all: Ast[] = [];
-    for (const x of cells) all.push(await cell(x));
-    return { whole: box.k === "mat" ? { ...box, rows: box.rows.map((r) => r.map(() => all.shift()!)) } : { k: "list", items: all } };
+  const [at, cond] = a.k === "bin" && a.op === "|" ? [a.a, a.b] : [a, null];
+  const cells = at.k === "list" ? at.items : at.k === "mat" ? at.rows.flat() : [];
+  if (isBox(at) && cells.some((x) => alone(x) || (mayHold(x) && (!!cond || !isRelation(x) || !!chain(x))))) return { whole: await eachAlone(at, cond, run) };
+  if (at.k === "call" && !cond && (at.f === "colAugment" || (at.f === "augment" && at.args.some((x) => x.k !== "sym")))) return { whole: await putTogether(at, run) };
+  // {nSolve(…),3}→l keeps the values, as numbers.
+  if (a.k === "bin" && (a.op === "→" || a.op === ":=")) {
+    const value = a.op === "→" ? a.a : a.b;
+    if (isBox(value) && (value.k === "list" ? value.items : value.rows.flat()).some((x) => x.k === "call" && FORMS.has(x.f))) {
+      const out = await eachAlone(value, null, run);
+      if (!has(out, (x) => x.k === "bin" && !ARITHMETIC.has(x.op))) return a.op === "→" ? { ...a, a: mapAst(out, unrounded) } : { ...a, b: mapAst(out, unrounded) };
+    }
   }
   const sided = (x: Ast): x is Call => x.k === "call" && (x.f === "right" || x.f === "left") && x.args.length === 1 && (answers(x.args[0]!) || isCondition(x.args[0]!));
   if (!has(a, sided)) return a;
@@ -221,7 +309,7 @@ export async function namedConditions(a: Ast, run: Run): Promise<Ast> {
 const conditions = (a: Ast): Ast[] => (a.k === "bin" && a.op === "and" ? [...conditions(a.a), ...conditions(a.b)] : [a]);
 
 /** The functions worked out element by element, two lists pair by pair. */
-const PAIRS = new Set(["nCr", "nPr", "gcd", "lcm", "log", "max", "min", "char"]);
+const PAIRS = new Set(["nCr", "nPr", "gcd", "lcm", "log", "max", "min", "char", "abs", "cot⁻¹"]);
 /** The distributions' values that can be a list, by position; the rest are numbers. */
 const VALUES: Record<string, number> = {
   normPdf: 0, tPdf: 0, "χ²Pdf": 0, FPdf: 0, poissPdf: 1, geomPdf: 1, binomPdf: 2,
@@ -233,9 +321,9 @@ const BOUNDS: Record<string, number> = { normCdf: 0, tCdf: 0, "χ²Cdf": 0, FCdf
 const threads = (f: string) => PAIRS.has(f) || f in VALUES || f in BOUNDS;
 
 /** Commands that don't take a list, and which argument mustn't be one. */
-const NO_LIST: Record<string, number> = { completeSquare: 0, isPrime: 0, round: 1 };
+const NO_LIST: Record<string, number> = { completeSquare: 0, isPrime: 0 };
 
-const isBox = (a: Ast): a is Extract<Ast, { k: "list" | "mat" }> => a.k === "list" || a.k === "mat";
+export const isBox = (a: Ast): a is Extract<Ast, { k: "list" | "mat" }> => a.k === "list" || a.k === "mat";
 
 /** Whether an argument may be a list or matrix, from how it's written and what its names hold. */
 const boxed = (a: Ast, held: Held): boolean =>
@@ -248,26 +336,30 @@ function holds(name: string, held: Held): boolean {
 
 /** Whether the entry has anything elementWise() or cellsChecked() would look at, so Giac is asked about its names only then. */
 export const hasParts = (a: Ast): boolean =>
-  has(a, (x) => (x.k === "call" && (threads(x.f) || x.f in NO_LIST)) || isBox(x) || (x.k === "bin" && ["<", ">", "≤", "≥"].includes(x.op)));
+  has(a, (x) => (x.k === "call" && (threads(x.f) || x.f in NO_LIST)) || isBox(x) || (x.k === "bin" && (["<", ">", "≤", "≥"].includes(x.op) || x.op in DOTTED || (["*", "/", "^"].includes(x.op) && x.b.k !== "num"))));
 
 /** A function's own definition: its parameters, and the names in it, have their values later. */
-const defines = (a: Ast) => a.k === "define" || (a.k === "bin" && ((a.op === ":=" && a.a.k === "call" && a.a.f !== "index") || (a.op === "→" && a.b.k === "call" && a.b.f !== "index")));
+export const defines = (a: Ast) => a.k === "define" || (a.k === "bin" && ((a.op === ":=" && a.a.k === "call" && a.a.f !== "index") || (a.op === "→" && a.b.k === "call" && a.b.f !== "index")));
 
 /** nCr({4,5},2) as {nCr(4,2),nCr(5,2)}, a named or worked-out list by its values (in a definition, only one written out). */
 export async function elementWise(a: Ast, held: Held, run: Run): Promise<Ast> {
   const later = defines(a);
   if (later) held = {};
-  const out = await eachCall(a, async (c, bound) => {
+  const out = await eachCall(later ? a : await products(a, held, run), async (c, bound) => {
     if (c.f in NO_LIST) {
       const x = c.args[NO_LIST[c.f]!];
-      if (x && boxed(x, held)) throw new PartError(KIND);
-      return c.f === "isPrime" && x?.k === "num" && !Number.isInteger(Number(x.v)) ? sym("false") : c;
+      // isPrime({x,2}) is left as it is (eval-held.ts).
+      if (x && boxed(x, held) && !(c.f === "isPrime" && namesIn(x).length)) throw new PartError(KIND);
+      if (c.f !== "isPrime" || !x || isBox(x)) return c;
+      return print(x) === "∞" || print(x) === "undef" || (x.k === "bin" && x.op === "/" && x.a.k === "num" && x.b.k === "num" && Number(x.a.v) % Number(x.b.v)) || (x.k === "num" && !Number.isInteger(Number(x.v))) ? sym("false") : c;
     }
+    // The largest of more than two is a list's: max({1,2,3}).
+    if ((c.f === "max" || c.f === "min") && c.args.length !== 1 && c.args.length !== 2) throw new PartError(c.args.length ? "Error: Too many arguments" : "Error: Too few arguments");
     // The log of a matrix is a square one's, not each number's.
     if (c.f === "ln" && c.args[0]?.k === "mat" && c.args[0].rows.length !== c.args[0].rows[0]!.length) throw new PartError(KIND);
     if (!threads(c.f) || !c.args.some((x) => boxed(x, held))) return c;
     // max({1,5}) is one number.
-    if (c.args.length === 1 && c.f !== "normPdf" && c.f !== "invNorm" && c.f !== "char") return c;
+    if (c.args.length === 1 && c.f !== "normPdf" && c.f !== "invNorm" && c.f !== "char" && c.f !== "abs" && c.f !== "cot⁻¹") return c;
     const args: Ast[] = [];
     for (const x of c.args) {
       if (isBox(x) || later || !boxed(x, held) || namesIn(x).some((n) => bound.has(n))) {
@@ -298,6 +390,47 @@ export async function elementWise(a: Ast, held: Held, run: Run): Promise<Ast> {
     return { k: "mat", rows: head.rows.map((r, i) => r.map((_, j) => ({ ...c, args: args.map((x) => at(x, i, j)) }))) };
   });
   return compared(out, held, run);
+}
+
+const DOTTED: Partial<Record<BinOp, BinOp>> = { ".+": "+", ".-": "-", ".*": "*", "./": "/", ".^": "^" };
+
+/**
+ * Products of matrices with one of one row, as the handheld has them and Giac
+ * doesn't (it reads [5,6] as a column where that fits): [[1,2][3,4]]·[5,6] and
+ * [1,2]^2 are dimension errors, and [[1][2]]·[3,4] is [[3,4][6,8]]. Nothing is
+ * divided by a matrix, a list and a matrix don't mix, and x.·y with neither a
+ * list nor a matrix is x·y.
+ */
+async function products(a: Ast, held: Held, run: Run): Promise<Ast> {
+  if (a.k === "neg") return { ...a, a: await products(a.a, held, run) };
+  if (a.k === "bin" && a.op === "|") return { ...a, a: await products(a.a, held, run) };
+  if (a.k !== "bin" || !ARITHMETIC.has(a.op)) return a;
+  const [l, r] = [await products(a.a, held, run), await products(a.b, held, run)];
+  const kind = (x: Ast): "list" | "mat" | null => {
+    if (isBox(x)) return x.k;
+    if (x.k === "neg") return kind(x.a);
+    if (x.k === "sym") return !holds(x.name, held) ? null : held.lists?.has(RENAME_IN[x.name] ?? x.name) && !held.rows?.has(RENAME_IN[x.name] ?? x.name) ? "list" : "mat";
+    return x.k === "bin" && ARITHMETIC.has(x.op) ? (kind(x.a) ?? kind(x.b)) : null;
+  };
+  const [p, q] = [kind(l), kind(r)];
+  const out: Ast = { ...a, a: l, b: r };
+  const plain = DOTTED[a.op];
+  if (!p && !q) return plain && !has(l, (x) => x.k === "call") && !has(r, (x) => x.k === "call") ? { ...out, op: plain } : out;
+  if (p && q && p !== q) throw new PartError(["*", "/", "^"].includes(a.op) ? KIND : SIZES);
+  if (a.op === "/" && q === "mat") throw new PartError(KIND);
+  const oneRow = (x: Ast): boolean => (x.k === "mat" ? x.rows.length === 1 && x.rows[0]!.length > 1 : x.k === "neg" ? oneRow(x.a) : x.k === "sym" && !!held.rows?.has(RENAME_IN[x.name] ?? x.name));
+  // Only a square one has a power.
+  for (const x of a.op === "^" ? [l, r] : []) {
+    const m = x.k === "sym" && kind(x) === "mat" ? await run(print(x)) : null;
+    const of = m?.ok ? m.output : x;
+    if (oneRow(x) || (of.k === "mat" && of.rows.length !== of.rows[0]!.length)) throw new PartError(DIMENSION);
+  }
+  if (a.op !== "*" || p !== "mat" || q !== "mat" || !oneRow(r)) return out;
+  const [x, y] = [await run(print(l)), await run(print(r))];
+  if (!x.ok || !y.ok || x.output.k !== "mat" || y.output.k !== "mat") return out;
+  if (x.output.rows[0]!.length !== 1) throw new PartError(DIMENSION);
+  const [column, row] = [x.output.rows.map((c) => unrounded(c[0]!)), y.output.rows[0]!.map(unrounded)];
+  return { k: "mat", rows: column.map((c) => row.map((d): Ast => ({ k: "bin", op: "*", a: c, b: d }))) };
 }
 
 /** {1,2}≤{1,3} is {true,true}; an order between lists of different sizes, or a list and a number, is false, and so is [1,2]={1,2}. */
@@ -354,4 +487,38 @@ export async function cellsChecked(a: Ast, held: Held, run: Run): Promise<Ast> {
   if (a.k === "list" && a.items.some((x) => x.k === "bin" && x.op === "=")) return { ...a, items: await Promise.all(a.items.map(decided)) };
   if (a.k === "mat" && a.rows.some((r) => r.some((x) => x.k === "bin" && x.op === "="))) return { ...a, rows: await Promise.all(a.rows.map((r) => Promise.all(r.map(decided)))) };
   return a;
+}
+
+/** Commands that put values together by adding and multiplying them, which Giac leaves unfinished: dotP([x,1],[x,2]) is x·x+2. */
+const COMBINES = new Set("seq cumulativeSum ΔList crossP dotP mean".split(" "));
+const ARITHMETIC = new Set(["+", "-", "*", "/", "^", ".+", ".-", ".*", "./", ".^"]);
+
+/** Whether an entry's answer has its values worked out one by one (cellsWorked): a list or matrix from arithmetic, or what one of COMBINES gives. */
+export function worksCells(a: Ast, answer: Ast): boolean {
+  if (a.k === "bin" && a.op === "|") return worksCells(a.a, answer);
+  if (a.k === "call") return COMBINES.has(a.f);
+  return isBox(answer) && (isBox(a) || a.k === "neg" || (a.k === "bin" && ARITHMETIC.has(a.op)));
+}
+
+/** Whether a value could still come to something shorter: not a number, a name, a fraction of whole numbers or text. */
+function unfinished(a: Ast): boolean {
+  if (a.k === "neg") return unfinished(a.a);
+  if (a.k === "bin" && a.op === "/" && a.a.k === "num" && a.b.k === "num") return false;
+  return a.k === "bin" && ARITHMETIC.has(a.op) && !has(a, (x) => isBox(x) || x.k === "str" || (x.k === "sym" && /^_|^undef$/.test(x.name)) || (x.k === "bin" && !ARITHMETIC.has(x.op)));
+}
+
+/** A list or matrix with each value as the handheld works it out on its own: Giac leaves {x}·x² as {x·x²} and {π/6}·180/π as {30·π/π}. */
+export async function cellsWorked(a: Ast, run: Run): Promise<Ast> {
+  const cells = a.k === "list" ? a.items : a.k === "mat" ? a.rows.flat() : [a];
+  if (cells.length > 100 || !cells.some(unfinished)) return a;
+  const done = new Map<string, Ast>();
+  for (const x of cells) {
+    const text = print(unrounded(x));
+    if (!unfinished(x) || done.has(text)) continue;
+    const r = await run(text);
+    done.set(text, r.ok && !isBox(r.output) ? r.output : x);
+  }
+  const worked = (x: Ast) => done.get(print(unrounded(x))) ?? x;
+  if (a.k === "list") return { ...a, items: a.items.map(worked) };
+  return a.k === "mat" ? { ...a, rows: a.rows.map((r) => r.map(worked)) } : worked(a);
 }
