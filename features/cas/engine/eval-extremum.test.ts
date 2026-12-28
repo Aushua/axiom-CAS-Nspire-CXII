@@ -70,6 +70,38 @@ describe.skipIf(!on)("On the engine", () => {
     expect(await answer("fMax(ℯ^(-x)*sin(x),x)|x≥0")).toBe("x=π/4");
   });
 
+  it.each(["fMax(x*sin(x),x)", "fMax(x*sin(x),x)|x≥0", "fMax(ℯ^(x)*sin(x),x)", "fMax(sin(x)+sin(√(2)*x),x)", "fMax(x*sin(x)^2,x)", "fMax(ln(x)*sin(x),x)"])("%s has no highest place, and says so", async (entry) => {
+    // The handheld answers these with one peak of many (x=673.873), or a place that isn't one.
+    expect(await answer(entry)).toBe("Error: No maximum found. Try limits, as in |0≤x≤10");
+  });
+
+  it.each([
+    ["fMax(x*sin(x),x)|0≤x≤10", "x=7.97867"],
+    ["fMax(x+sin(x),x)", "x=∞"],
+    ["fMin(x^2+10*sin(x),x)", "x=-1.30644"],
+    ["fMax(sin(x)/(1+x^2),x)", "x=0.798017"],
+    ["fMax(sin(x^2),x)", "x=√(2)*√(4*n*π+π)/2 and n≥0 or x=-√(2)*√(4*n*π+π)/2 and n≥0"],
+    ["fMax(sin(ln(x)),x)", "x=ℯ^(2*n*π+π/2)"],
+    ["fMin(x^2*sin(x)^2,x)", "x=n*π"],
+  ])("%s is %s, looked for along the curve", async (entry, want) => {
+    expect(await answer(entry)).toBe(want);
+  });
+
+  it.each([
+    ["fMin(√(sin(x)+1),x)", "x=(4*n-1)*π/2"],
+    ["fMin(√(sin(x)+1),x)|0≤x≤2*π", "x=3*π/2"],
+    ["fMin(√(sin(x)),x)", "x=n*π"],
+    ["fMin(sin(x)+a,x)", "x=(4*n-1)*π/2"],
+    ["fMin(sin(a*x),x)", "x=(4*n-1)*π/(2*a)"],
+    ["fMin(sin(x-a),x)", "x=a+(4*n-1)*π/2"],
+    ["fMax(sin(x/k),x)", "x=(4*n+1)*π*k/2"],
+    ["fMin(a*sin(x),x)|a>0", "x=(4*n-1)*π/2 and a>0"],
+    // The handheld gives every peak and trough, whichever a's sign makes them.
+    ["fMin(a*sin(x),x)", "x=(4*n-1)*π/2 and a>0 or x=(4*n+1)*π/2 and a<0"],
+  ])("%s is %s, found inside what's round it", async (entry, want) => {
+    expect(await answer(entry)).toBe(want);
+  });
+
   it("works in degrees", async () => {
     const deg: Settings = { ...DEFAULT_SETTINGS, angle: "deg" };
     for (const c of setupCommands(deg)) await giac(c);
