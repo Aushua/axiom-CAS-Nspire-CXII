@@ -6,7 +6,7 @@
  * in cm and angles in degrees, as the handheld's Geometry page shows them.
  */
 
-import { classify as classifyConic } from "../graphs/conics";
+import { classify as classifyConic, type Conic } from "../graphs/conics";
 import { evalNumber, geoFormat } from "./numeric";
 
 /** Actions ▸ Attributes: line weight, style and colour (a palette name); unset is the default. */
@@ -37,7 +37,8 @@ export type GeoObj = GeoCommon & (
   | { id: string; kind: "circle"; centre: string; through?: string; r?: number }
   | { id: string; kind: "polygon"; pts: string[] }
   /** store: the variable its value is kept in, for the problem's other pages. at: where Detach left it (unset, it sits beside what it measures). */
-  | { id: string; kind: "measure"; what: "length" | "area" | "perimeter" | "angle" | "slope" | "dangle"; of: string[]; store?: string; at?: Pt }
+  /** cw: a directed angle measured clockwise, as a .tns can hold one. */
+  | { id: string; kind: "measure"; what: "length" | "area" | "perimeter" | "angle" | "slope" | "dangle"; of: string[]; cw?: true; store?: string; at?: Pt }
   /**
    * Actions ▸ Calculate: an expression's value with each of its variables
    * read off the page (name → a measurement's or result's id) or from the
@@ -277,7 +278,7 @@ function coordsOf(s: Shape | undefined): Shape | undefined {
 }
 
 /** The point map a transformation makes, and how it scales lengths. */
-function mapping(o: Extract<GeoObj, { kind: "transform" }>, out: Map<string, Shape>): { map: (p: Pt) => Pt; scale: number } | undefined {
+export function mapping(o: Extract<GeoObj, { kind: "transform" }>, out: Map<string, Shape>): { map: (p: Pt) => Pt; scale: number } | undefined {
   const at = (i: number) => out.get(o.by[i]!);
   const c = at(0)?.t === "pt" ? (at(0) as Extract<Shape, { t: "pt" }>).p : undefined;
   // The amount, given or read off a measurement.
@@ -366,12 +367,14 @@ function measure(o: Extract<GeoObj, { kind: "measure" }>, out: Map<string, Shape
       if (s?.t === "pt" && u?.t === "pt" && v?.t === "pt") {
         const a = Math.atan2(s.p.y - u.p.y, s.p.x - u.p.x);
         const c = Math.atan2(v.p.y - u.p.y, v.p.x - u.p.x);
-        // The turn from one side to the other, the short way round.
+        // The turn from one side to the other, the short way round; a directed angle's is anticlockwise
+        // from the first side, 0° to 360°, as the handheld measures it (315°, not −45°), or clockwise, 0° to −360°
+        // (both checked on a real CX II CAS).
         let sweep = c - a;
         if (sweep > Math.PI) sweep -= 2 * Math.PI;
-        if (sweep <= -Math.PI) sweep += 2 * Math.PI;
+        if (sweep <= (o.what === "dangle" && !o.cw ? -EPS : -Math.PI)) sweep += 2 * Math.PI;
+        if (o.what === "dangle" && o.cw && sweep > EPS) sweep -= 2 * Math.PI;
         const mid = a + sweep / 2;
-        // A directed angle keeps its sign: anticlockwise from the first side is positive.
         const turn = o.what === "dangle" ? sweep : Math.abs(sweep);
         // In radians when the settings' Geometry Angle says so.
         if (env.radians) return { ...value(turn, " rad", { x: u.p.x + 1.6 * Math.cos(mid), y: u.p.y + 1.6 * Math.sin(mid) }), arc: { c: u.p, from: a, sweep } };
@@ -973,7 +976,10 @@ function finish(objs: GeoObj[], tool: GeoTool, picked: string[]) {
 // ---- More constructions: Point On, Tangent, Vector, Circle Arc, Rectangle,
 // Regular Polygon, the conics, Locus, Compass and Measurement Transfer.
 
-const SAMPLES = 96;
+/** How many steps a curve is joined up in (a locus: how many its driver takes). */
+export const SAMPLES = 96;
+/** How far a locus runs its driver along its object, as a Point On's t (a line: a stretch either side of its two points). */
+export const driverRange = (on: Shape): [number, number] => (on.t === "circle" ? [0, 2 * Math.PI] : on.t === "line" ? (on.bound === "segment" ? [0, 1] : on.bound === "ray" ? [0, 20] : [-20, 20]) : [0, 1]);
 
 /** Where on a shape a point is, as the t a Point On keeps: a fraction along a line or polygon or curve, an angle on a circle. */
 export function paramAt(s: Shape, at: Pt): number {
@@ -985,6 +991,16 @@ export function paramAt(s: Shape, at: Pt): number {
     return t;
   }
   if (s.t === "circle") return Math.atan2(at.y - s.c.y, at.x - s.c.x);
+  // On a curve in pieces (a hyperbola's two branches): the piece's number, then how far along it.
+  if (s.t === "curve" && s.pieces.length > 1) {
+    const on = s.pieces.map((piece, i) => {
+      const t = paramAt({ t: "curve", pieces: [piece] }, at);
+      const p = pointAt({ t: "curve", pieces: [piece] }, t);
+      // Its start is 1e−9 along, so it isn't the end of the piece before.
+      return { t: i + (i ? Math.max(EPS, t) : t), d: p ? dist(p, at) : Infinity };
+    });
+    return on.reduce((a, b) => (b.d < a.d ? b : a)).t;
+  }
   const path = s.t === "poly" ? [...s.pts, s.pts[0]!] : s.t === "curve" ? (s.pieces[0] ?? []) : [];
   let best = 0;
   let bestD = Infinity;
@@ -1004,9 +1020,13 @@ export function paramAt(s: Shape, at: Pt): number {
 const pathLength = (path: Pt[]) => path.reduce((t, p, i) => (i ? t + dist(path[i - 1]!, p) : 0), 0);
 
 /** The point t along a shape (see paramAt). */
-function pointAt(s: Shape, t: number): Pt | undefined {
+export function pointAt(s: Shape, t: number): Pt | undefined {
   if (s.t === "line") return { x: s.p.x + t * (s.q.x - s.p.x), y: s.p.y + t * (s.q.y - s.p.y) };
   if (s.t === "circle") return { x: s.c.x + s.r * Math.cos(t), y: s.c.y + s.r * Math.sin(t) };
+  if (s.t === "curve" && s.pieces.length > 1 && t > 1) {
+    const i = Math.min(Math.ceil(t), s.pieces.length) - 1;
+    return pointAt({ t: "curve", pieces: [s.pieces[i]!] }, t - i);
+  }
   const path = s.t === "poly" ? [...s.pts, s.pts[0]!] : s.t === "curve" ? (s.pieces[0] ?? []) : [];
   if (path.length < 2) return path[0];
   let left = pathLength(path) * Math.max(0, Math.min(1, t));
@@ -1049,8 +1069,8 @@ function conicPieces(k: { kind: "ellipse" | "hyperbola"; centre: Pt; a: number; 
   return [range(SAMPLES, -reach, reach).map((v) => at((v * v) / (4 * p), v))];
 }
 
-/** The conic through five points: the null space of their [x², xy, y², x, y, 1] rows, as joined points. */
-function conicThrough(pts: Pt[]): Pt[][] | undefined {
+/** The conic through five points: the null space of their [x², xy, y², x, y, 1] rows. */
+export function conicOfFive(pts: Pt[]): Conic | undefined {
   const rows = pts.map((p) => [p.x * p.x, p.x * p.y, p.y * p.y, p.x, p.y, 1]);
   // Gaussian elimination to find one solution with the last free unknown set to 1.
   const m = rows.map((r) => r.slice());
@@ -1074,7 +1094,12 @@ function conicThrough(pts: Pt[]): Pt[][] | undefined {
   const v = [0, 0, 0, 0, 0, 0];
   v[free] = 1;
   pivots.forEach((col, i) => (v[col] = -m[i]![free]! / m[i]![col]!));
-  const k = classifyConic(v);
+  return classifyConic(v) ?? undefined;
+}
+
+/** The conic through five points as joined points. */
+function conicThrough(pts: Pt[]): Pt[][] | undefined {
+  const k = conicOfFive(pts);
   if (!k) return undefined;
   if (k.kind === "circle") return [Array.from({ length: SAMPLES + 1 }, (_, i) => ({ x: k.centre[0] + k.r * Math.cos((2 * Math.PI * i) / SAMPLES), y: k.centre[1] + k.r * Math.sin((2 * Math.PI * i) / SAMPLES) }))];
   if (k.kind === "parabola") return conicPieces({ kind: "parabola", vertex: { x: k.vertex[0], y: k.vertex[1] }, p: k.p, angle: k.angle });
@@ -1177,8 +1202,8 @@ function resolveMore(o: GeoObj, out: Map<string, Shape>, objs: GeoObj[]): Shape 
       if (driver?.kind !== "pointon") return undefined;
       const on = out.get(driver.on);
       if (!on) return undefined;
-      // Run the driver along its object (a line: a stretch either side of its two points) and follow the point.
-      const [lo, hi] = on.t === "circle" ? [0, 2 * Math.PI] : on.t === "line" ? (on.bound === "segment" ? [0, 1] : on.bound === "ray" ? [0, 20] : [-20, 20]) : [0, 1];
+      // Run the driver along its object and follow the point.
+      const [lo, hi] = driverRange(on);
       const upto = objs.slice(0, objs.findIndex((x) => x.id === o.id));
       const piece: Pt[] = [];
       for (let i = 0; i <= SAMPLES; i++) {

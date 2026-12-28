@@ -359,7 +359,7 @@ const WEIGHT: Record<string, number> = { Thin: 0, Medium: 1, Thick: 2 };
 const STYLE: Record<string, number> = { Continuous: 0, Dotted: 1, Dashed: 2 };
 
 /** A slider as the handheld's Slider widget; at is a fraction of the graph's width and height (318 by 212 of its pixels). */
-function sliderXml(s: Slider, index: number): string {
+export function sliderXml(s: Slider, index: number): string {
   // Without a place of its own it takes the next one down the left, as sliders.tsx places it.
   const at = s.at ?? { x: 0.09 + Math.floor(index / 3) * 0.3, y: 0.25 + (index % 3) * 0.27 };
   const digits = Number(/(\d+)/.exec(s.digits ?? "")?.[1] ?? 3);
@@ -389,10 +389,10 @@ function sliderXml(s: Slider, index: number): string {
 /**
  * What a page holds that the card can't carry as it is, one entry per object,
  * for the student's message (export.ts's droppedMessage): left out of the file
- * (a sequence, a slider on a Geometry page …), or written as it
- * stands without what makes it follow its parents (a measurement transfer).
+ * (a sequence starting before n=0, a 3D graph …), or written as it
+ * stands without what makes it follow its parents (a point on a locus's image).
  */
-export type UnwrittenKind = "de" | "system" | "sequence" | "surface" | "customPlot" | "drawing" | "coords" | "slider" | "transfer" | "pointon" | "dangle" | "cond" | "picture";
+export type UnwrittenKind = "de" | "system" | "sequence" | "surface" | "customPlot" | "drawing" | "coords" | "pointon" | "cond" | "picture";
 
 /** What a Graphs page holds that the card can't carry yet, one entry per object. */
 export function graphsUnwritten(p: GraphsPage): UnwrittenKind[] {

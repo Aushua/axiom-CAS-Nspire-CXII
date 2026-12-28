@@ -29,7 +29,7 @@ import { accessFlags, blockText, definedVars, symType, toSymChars, typedLines, t
 import { tiLine, tiText, tiTree } from "./program-text";
 import { notesCardFields } from "../notes/tns";
 import { graphsCard, graphsSym, graphsUnwritten, otherSystems, sequenceSym, tiExpression, type UnwrittenKind } from "./geographer-write";
-import { geometryCard, geometryRegion, geometryUnwritten } from "./geometry-write";
+import { geometryCard, geometryRegion, geometrySym, geometryUnwritten } from "./geometry-write";
 import { dataGrapherCard, type DataLists } from "./datagrapher";
 import { parseValues } from "../data/plot";
 import { settingsFields } from "../state/doc-settings";
@@ -87,6 +87,12 @@ function settingsXml(settings: Settings, theirs?: string): string {
   // The order TI writes them in.
   const order = [2, 0, 1, 4, 3, 8, 5, 6, 7];
   return order.map((i) => `<${SETTING_TAGS[i]}>${at(i)}</${SETTING_TAGS[i]}>`).join("");
+}
+
+/** Whether the file graphs in degrees: its own Graphing Angle (gg_graphang: 0 Auto, 1 Radian, 2 Degree, 3 Gradian), Auto being the document's. */
+function graphsInDegrees(settings: Settings, original?: string): boolean {
+  const own = /<gg_graphang>\s*(\d+)\s*<\/gg_graphang>/.exec(original ?? "")?.[1] ?? "0";
+  return own === "0" ? settings.angle === "deg" : own === "2";
 }
 
 /**
@@ -466,6 +472,13 @@ function symXml(pages: Page[], pending: string[], definitions: string[] = [], at
         const { name, ...v } = f;
         vars.set(name, v);
       }
+    // A Geometry page's sliders' and stored values' variables too, for the same reason.
+    if (p.kind === "geometry" && !p.xml)
+      for (const s of geometrySym(p)) {
+        if (fromPages.has(s.name)) continue;
+        fromPages.add(s.name);
+        vars.set(s.name, { t: 3, value: s.value });
+      }
   }
   // Variables imported but never opened here are still TI statements: a:=… and Define f(x)=….
   for (const s of pending) {
@@ -552,16 +565,13 @@ const UNWRITTEN_NAMES: Record<UnwrittenKind, [one: string, many: string]> = {
   surface: ["a 3D graph", "3D graphs"],
   customPlot: ["a custom plot", "custom plots"],
   drawing: ["a shape drawn on a graph", "shapes drawn on graphs"],
-  coords: ["a point's coordinates", "points' coordinates"],
-  slider: ["a slider on a Geometry page", "sliders on Geometry pages"],
-  transfer: ["a measurement transfer", "measurement transfers"],
-  pointon: ["a point on an arc, conic or locus", "points on arcs, conics or loci"],
-  dangle: ["a directed angle", "directed angles"],
-  cond: ["an object shown under a condition", "objects shown under a condition"],
+  coords: ["an object's coordinates or equation", "objects' coordinates and equations"],
+  pointon: ["a point on an image of a locus", "points on images of loci"],
+  cond: ["a hidden object's condition", "hidden objects' conditions"],
   picture: ["a picture behind a graph", "pictures behind graphs"],
 };
 /** Left out of the file altogether (the rest are written as they stand). */
-const LEFT_OUT: UnwrittenKind[] = ["de", "system", "sequence", "surface", "customPlot", "drawing", "coords", "slider", "picture"];
+const LEFT_OUT: UnwrittenKind[] = ["de", "system", "sequence", "surface", "customPlot", "drawing", "coords", "picture"];
 
 /** "a, b and c". */
 const listed = (items: string[]) => (items.length < 2 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
@@ -576,7 +586,7 @@ export function leftOut(r: ExportLoss): number {
  * The warning for what an export couldn't write, or null when it wrote
  * everything: pages left out, objects on a Graphs or Geometry page left out,
  * and objects written as they stand (they don't follow their parents on the
- * handheld, a directed angle is an angle there, a condition is dropped).
+ * handheld, or a hidden one has lost its condition).
  * rest: end by saying the rest is in the file (not when nothing was written).
  */
 export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | null {
@@ -586,7 +596,7 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
     parts.push(`${r.dropped} page${r.dropped === 1 ? "" : "s"} made here can't be written to .tns yet${kinds}.`);
   }
   const count = (kinds: UnwrittenKind[]) => kinds.reduce((n, k) => n + (r.unwritten?.[k] ?? 0), 0);
-  /** The objects of these kinds, named ("a slider and 2 sequences"), or "" for none. */
+  /** The objects of these kinds, named ("a picture and 2 sequences"), or "" for none. */
   const named = (kinds: UnwrittenKind[]) =>
     sentence(
       listed(
@@ -598,21 +608,21 @@ export function droppedMessage(r: ExportLoss, { rest = true } = {}): string | nu
     );
   const left = count(LEFT_OUT);
   if (left) parts.push(`${named(LEFT_OUT)} can't be written to .tns yet, so ${left === 1 ? "it's" : "they're"} left out.`);
-  const loose = count(["transfer", "pointon"]);
+  // Only in a part of the figure with an angle in it, in a document that doesn't graph in degrees (geometry-write.ts's coordsLeftOut).
+  if (count(["coords"])) parts.push("Coordinates on a figure with angles in it are kept when Document Settings ▸ Angle is Degree.");
+  const loose = count(["pointon"]);
   if (loose)
     parts.push(
       loose === 1
-        ? `${named(["transfer", "pointon"])} is written where it stands: on the handheld it doesn't move with what it's built on.`
-        : `${named(["transfer", "pointon"])} are written where they stand: on the handheld they don't move with what they're built on.`,
+        ? `${named(["pointon"])} is written where it stands: on the handheld it doesn't move with what it's built on.`
+        : `${named(["pointon"])} are written where they stand: on the handheld they don't move with what they're built on.`,
     );
-  const dangle = count(["dangle"]);
-  if (dangle) parts.push(dangle === 1 ? "A directed angle is written as an angle, without its direction." : `${dangle} directed angles are written as angles, without their direction.`);
   const cond = count(["cond"]);
   if (cond)
     parts.push(
       cond === 1
-        ? "An object shown under a condition is written without it, so the handheld always shows it."
-        : `${cond} objects shown under a condition are written without it, so the handheld always shows them.`,
+        ? "A hidden object is written without its Show When condition, so it stays hidden on the handheld."
+        : `${cond} hidden objects are written without their Show When conditions, so they stay hidden on the handheld.`,
     );
   if (!parts.length) return null;
   if (rest && (r.dropped || left)) parts.push("The rest is in the file.");
@@ -790,8 +800,9 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
         count(graphsUnwritten(p));
       } else if (p.kind === "geometry") {
         // In a Page Layout, the view is the region's, so the same part of the plane is in the middle.
-        cards.push(geometryCard(p, geometryRegion(doc.groups, p.id)));
-        count(geometryUnwritten(p));
+        const degrees = graphsInDegrees(settings, doc.tnsDocument);
+        cards.push(geometryCard(p, geometryRegion(doc.groups, p.id), degrees));
+        count(geometryUnwritten(p, degrees));
       }
       else if (p.kind === "datastats") cards.push(dataGrapherCard(p, lists));
       else if (p.kind === "notes")

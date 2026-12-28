@@ -137,6 +137,54 @@ describe("tns files", () => {
     expect(problem).toContain("<gg:scle>1</gg:scle><gg:rscl>1.25</gg:rscl>");
   });
 
+  test("a Geometry page's slider comes back from a .tns, and its Calculate reads it with the problem's variable", async ({ app, screen }) => {
+    const geometry = newPage("geometry");
+    if (geometry.kind !== "geometry") throw new Error("unreachable");
+    const doc: CasDocument = {
+      title: "slid",
+      active: 0,
+      pages: [{ ...geometry, objects: [{ id: "n1", kind: "calc", expr: "30*k+z", vars: { z: "=z" }, at: { x: 5, y: 5 } }], sliders: [{ name: "k", value: 2, min: -5, max: 5, step: "auto" }] }],
+      pendingSym: { "1": ["z:=100"] },
+    };
+
+    await openTns(app, screen, "slid", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+
+    await expect(screen.getByRole("group", /^Slider k, 2/)).toBeVisible();
+    await expect(screen.getByText(/^160$/)).toBeVisible();
+  });
+
+  test("a Geometry page's Set Conditions come back from a .tns, on a slider and on a stored measurement", async ({ app, screen }) => {
+    const geometry = newPage("geometry");
+    if (geometry.kind !== "geometry") throw new Error("unreachable");
+    const shown = (id: string, expr: string, y: number, show: string) => ({ id, kind: "calc" as const, expr, vars: {}, at: { x: 5, y }, cond: { show } });
+    const doc: CasDocument = {
+      title: "conds",
+      active: 0,
+      pages: [
+        {
+          ...geometry,
+          objects: [
+            { id: "A", kind: "point", x: 0, y: 0 },
+            { id: "B", kind: "point", x: 6, y: 0 },
+            { id: "m1", kind: "measure", what: "length", of: ["A", "B"], store: "len" },
+            shown("n1", "k+100", 6, "k>1"),
+            shown("n2", "k+200", 4, "k>3"),
+            shown("n3", "k+300", 2, "len>5"),
+            shown("n4", "k+400", -2, "len>7"),
+          ],
+          sliders: [{ name: "k", value: 2, min: -5, max: 5, step: "auto" }],
+        },
+      ],
+    };
+
+    await openTns(app, screen, "conds", Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes));
+
+    await expect(screen.getByText(/^102$/)).toBeVisible();
+    await expect(screen.getByText(/^302$/)).toBeVisible();
+    await expect(screen.getByText(/^202$/)).toHaveCount(0);
+    await expect(screen.getByText(/^402$/)).toHaveCount(0);
+  });
+
   test("a Graphs page whose functions come as the file's variables draws them on opening, one undefined for x≤0 too", async ({ app, screen }) => {
     await openTns(app, screen, "twoproblems", twoProblemsTns());
 

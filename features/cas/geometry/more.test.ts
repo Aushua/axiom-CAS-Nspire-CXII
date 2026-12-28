@@ -40,4 +40,26 @@ describe("more constructions", () => {
     const s = resolve(objs).get("k1");
     expect(s?.t === "curve" && Math.hypot(s.pieces[0]![10]!.x, s.pieces[0]![10]!.y)).toBeCloseTo(2, 6);
   });
+  it("a directed angle turns anticlockwise from its first side, 0° to 360°, or clockwise as a negative angle", () => {
+    const turn = (of: [string, string, string], cw?: true) => {
+      const objs: GeoObj[] = [...pts(["A", 4, 0], ["O", 0, 0], ["B", 3, -3], ["C", -4, 0]), { id: "m1", kind: "measure", what: "dangle", of, ...(cw ? { cw } : {}) }];
+      const s = resolve(objs).get("m1");
+      return s?.t === "value" ? [Number(s.value.toFixed(6)), Number((((s.arc?.sweep ?? 0) * 180) / Math.PI).toFixed(6))] : [];
+    };
+    expect(turn(["A", "O", "B"])).toEqual([315, 315]);
+    expect(turn(["B", "O", "A"])).toEqual([45, 45]);
+    expect(turn(["A", "O", "C"])).toEqual([180, 180]);
+    expect(turn(["A", "O", "B"], true)).toEqual([-45, -45]);
+    expect(turn(["B", "O", "A"], true)).toEqual([-315, -315]);
+    expect(turn(["A", "O", "A"])).toEqual([0, 0]);
+  });
+  it("a Point On a hyperbola stays on the branch it was put on", () => {
+    const objs: GeoObj[] = [...pts(["F", -5, 0], ["G", 5, 0], ["P", 3, 0]), { id: "k1", kind: "conic", type: "hyperbola", of: ["F", "G", "P"] }];
+    const placed = [-3.2, 3.2].map((x) => {
+      const r = click(objs, "pointon", [], "k1", { x, y: 0.1 })!;
+      const s = resolve(r.objs).get(r.built!);
+      return s?.t === "pt" ? Math.round(s.p.x) : undefined;
+    });
+    expect(placed).toEqual([-3, 3]);
+  });
 });

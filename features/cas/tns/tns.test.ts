@@ -151,27 +151,30 @@ describe("export", () => {
       { id: "s1", kind: "segment", a: "A", b: "B" },
       { id: "m1", kind: "measure", what: "length", of: ["s1"] },
       { id: "l1", kind: "line", a: "A", b: "B" },
-      { id: "D", kind: "transfer", measure: "m1", onto: "l1", from: "A" },
+      { id: "D", kind: "point", x: 5, y: 3, hidden: true, cond: { show: "k>1" } },
     ];
     const r = exportTns({ title: "t", active: 0, pages: [graphs, geo, second] }, DEFAULT_SETTINGS);
     expect(r.dropped).toBe(0);
-    expect(r.unwritten).toEqual({ de: 1, system: 1, sequence: 2, transfer: 1 });
+    expect(r.unwritten).toEqual({ de: 1, system: 1, sequence: 2, cond: 1 });
     expect(leftOut(r)).toBe(4);
     expect(droppedMessage(r)).toBe(
       "A differential equation that doesn't start at the first one's x₀, a differential equation of a second Graphs page and 2 recursive sequences starting before n=0 can't be written to .tns yet, so they're left out. " +
-        "A measurement transfer is written where it stands: on the handheld it doesn't move with what it's built on. The rest is in the file.",
+        "A hidden object is written without its Show When condition, so it stays hidden on the handheld. The rest is in the file.",
     );
     // Added up over several documents (Export All), and without "the rest" where nothing was written.
     const total: ExportLoss = { dropped: 0, droppedKinds: [] };
     addLoss(total, r);
-    addLoss(total, { dropped: 1, droppedKinds: ["Data & Statistics"], unwritten: { slider: 1 } });
+    addLoss(total, { dropped: 1, droppedKinds: ["Data & Statistics"], unwritten: { picture: 1 } });
     expect(droppedMessage(total, { rest: false })).toBe(
-      "1 page made here can't be written to .tns yet (Data & Statistics). A differential equation that doesn't start at the first one's x₀, a differential equation of a second Graphs page, 2 recursive sequences starting before n=0 and a slider on a Geometry page can't be written to .tns yet, so they're left out. " +
-        "A measurement transfer is written where it stands: on the handheld it doesn't move with what it's built on.",
+      "1 page made here can't be written to .tns yet (Data & Statistics). A differential equation that doesn't start at the first one's x₀, a differential equation of a second Graphs page, 2 recursive sequences starting before n=0 and a picture behind a graph can't be written to .tns yet, so they're left out. " +
+        "A hidden object is written without its Show When condition, so it stays hidden on the handheld.",
     );
     // Only something written as it stands: a warning, but nothing is missing from the file.
-    expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { dangle: 2 } })).toBe("2 directed angles are written as angles, without their direction.");
-    expect(leftOut({ dropped: 0, droppedKinds: [], unwritten: { dangle: 2 } })).toBe(0);
+    expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { coords: 1 } })).toBe(
+      "An object's coordinates or equation can't be written to .tns yet, so it's left out. Coordinates on a figure with angles in it are kept when Document Settings ▸ Angle is Degree. The rest is in the file.",
+    );
+    expect(droppedMessage({ dropped: 0, droppedKinds: [], unwritten: { pointon: 2 } })).toBe("2 points on images of loci are written where they stand: on the handheld they don't move with what they're built on.");
+    expect(leftOut({ dropped: 0, droppedKinds: [], unwritten: { pointon: 2 } })).toBe(0);
   });
 
   it("writes a Program Editor page's text in TI's characters", () => {

@@ -15,7 +15,7 @@
  * Objects built in ways Axiom has no match for are counted in `lost`, so
  * the student is told; labels, tick numbers and other decoration are not.
  */
-import { meet, paramAt, resolve, nextLabel, nextId, type GeoAttrs, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
+import { meet, paramAt, resolve, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { autoScale, windowInput, type GraphWindow } from "../graphs/model";
 import { DE_DEFAULTS, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
@@ -29,6 +29,8 @@ export type GeoGrapherPage = {
   app: "graphs" | "geometry";
   window: GraphWindow;
   axes: boolean;
+  /** Geometry: its axes run right across the page rather than being its analytic window. */
+  pageAxes?: boolean;
   grid: boolean;
   /** In graph coordinates on a Graphs page, cm on a Geometry page. */
   objects: GeoObj[];
@@ -156,7 +158,9 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
   const add = (o: GeoObj, ti: string, src: RawObj) => {
     const attrs = geoAttrs(src);
     const label = labels.get(ti);
-    const obj = { ...o, ...(shown(src) ? {} : { hidden: true }), ...(attrs ? { attrs } : {}), ...(label ? { label } : {}) } as GeoObj;
+    const cond = conditions(src) ?? conditions(textOf.get(ti));
+    // asho 0 on an object with a Show When is what that made it as the file was saved, not Hide/Show.
+    const obj = { ...o, ...(shown(src) || cond?.show ? {} : { hidden: true }), ...(attrs ? { attrs } : {}), ...(label ? { label } : {}), ...(cond ? { cond } : {}) } as GeoObj;
     objects.push(obj);
     ids.set(ti, obj.id);
     shapes = null;
@@ -172,6 +176,23 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
   const ends = (aid: string | undefined): [string, string] | null => {
     const s = objects.find((x) => x.id === aid);
     return s && (s.kind === "segment" || s.kind === "line" || s.kind === "ray" || s.kind === "vector") ? [s.a, s.b] : null;
+  };
+  /** Set Conditions' expressions on an object: Show When (lhf), its line's and its fill's colour numbers (dlc, dfc). */
+  const conditions = (src: RawObj | undefined): GeoCond | undefined => {
+    const [show, line, fill] = ["lhf", "dlc", "dfc"].map((k) => fromTiText(src?.fields[k] ?? "").trim());
+    return show || line || fill ? { ...(show ? { show } : {}), ...(line ? { line } : {}), ...(fill ? { fill } : {}) } : undefined;
+  };
+  /** The value a number on the page is, by its TI id: a measurement or a Calculate, or for one typed there a hidden Calculate of it. */
+  const valueOf = (n: string): string | undefined => {
+    const known = ids.get(n);
+    if (known) return known;
+    const [v, src] = [numbers.get(n), byId.get(n)];
+    if (v === undefined || src?.type !== "number") return undefined;
+    const typed = { id: id("calc"), kind: "calc" as const, expr: String(v), vars: {}, at: { x: 0, y: 0 } };
+    objects.push({ ...typed, hidden: true });
+    ids.set(n, typed.id);
+    shapes = null;
+    return typed.id;
   };
   /** Transformed images by TI id (for the vertices TI makes on them), and the vertices of shapes TI builds whole. */
   const images = new Map<string, Extract<GeoObj, { kind: "transform" }>>();
@@ -264,11 +285,22 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
             break;
           }
         }
-        if (ctor.startsWith("pton") && all && p.length === 1) {
-          // A point on an object: kept on it. (On a function's graph it stays where it is.)
-          const s = shape(p[0]!);
+        // A point on an object: kept on it. (On a function's graph it stays where it is.) One on a
+        // locus has the locus's own two points as parents first.
+        const on = ctor === "pton_locp" ? p[2] : p.length === 1 ? p[0] : undefined;
+        if (ctor.startsWith("pton") && all && on) {
+          const s = shape(on);
           if (s && s.t !== "pt" && s.t !== "value") {
-            add({ id: name, kind: "pointon", on: p[0]!, t: paramAt(s, pos) }, ti, o);
+            add({ id: name, kind: "pointon", on, t: paramAt(s, pos) }, ti, o);
+            break;
+          }
+        }
+        if (ctor === "meastr_r" || ctor === "meastr_v" || ctor === "meastr_c") {
+          // Measurement transfer: a number along a ray or a vector from its start, or round a circle from a point on it.
+          const [onto, from, n] = ctor === "meastr_c" ? [p[0], p[1], par[2]] : [p[0], ends(p[0])?.[0], par[1]];
+          const measure = n && onto && from ? valueOf(n) : undefined;
+          if (onto && from && measure) {
+            add({ id: name, kind: "transfer", measure, onto, from }, ti, o);
             break;
           }
         }
@@ -357,8 +389,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
         break;
       case "circle_arc":
         if (ctor === "carc_ppp" && all && p.length === 3) add({ id: id("arc"), kind: "arc", a: p[0]!, b: p[1]!, c: p[2]! }, ti, o);
-        // arcofa is the arc marking a measured angle, drawn with the measurement.
-        else if (ctor !== "arcofa") lose(o);
+        // arcofa and dirangle_ca are the arcs marking a measured angle, drawn with the measurement.
+        else if (ctor !== "arcofa" && ctor !== "dirangle_ca") lose(o);
         break;
       case "polyline":
         // A locus: the path the second point takes as the first (a point on an object) runs along it.
@@ -405,6 +437,9 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
           if (expr && place) add({ id: id("calc"), kind: "calc", expr, vars, at: place, ...store }, ti, o);
           else lose(o);
         } else if (ctor === "angle_ppp" && all && p.length === 3) add({ id: id("measure"), kind: "measure", what: "angle", of: p, ...store, ...where }, ti, o);
+        else if (ctor === "dirangle_ppp" && all && p.length === 3)
+          // A directed angle: anticlockwise from its first side to its last, or clockwise (dira 1), as a negative angle.
+          add({ id: id("measure"), kind: "measure", what: "dangle", of: p, ...(o.fields["dirangle_ppp.dira"] === "1" ? { cw: true as const } : {}), ...store, ...where }, ti, o);
         else if (ctor === "slope_l" && all && p.length === 1) add({ id: id("measure"), kind: "measure", what: "slope", of: p, ...store, ...where }, ti, o);
         else if (ctor === "coord_p" && p[0] && !coordsDone.has(p[0])) {
           // Two numbers per point (x and y): one Coordinates object.
@@ -485,7 +520,9 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
           const h = num(o.fields.h);
           const pos = top && app === "geometry" && Number.isFinite(h) ? { x: top.x, y: top.y - 0.74 * h } : top;
           if (pos && t) texts.push({ ...pos, text: t });
-        }
+        } else if ((ctor === "equa_l" || ctor === "equa_c") && p[0])
+          // Coordinates and Equations on a line or a circle: its equation, a text with the line or circle its parent.
+          add({ id: id("coords"), kind: "coords", of: p[0] }, ti, o);
         break;
       case "geoellipse":
       case "geohyperbola":
@@ -770,7 +807,9 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
       view = { x: view.x * k, y: view.y * k, w: view.w * k };
     }
   }
-  return { app, window, axes, grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, des, ...(system?.settings ? { deSettings: system.settings } : {}), texts, view, lost };
+  // An analytic window of 1 cm units with no end values is how Axiom's own axes, right across the page, are written (geometry-write.ts).
+  const pageAxes = app === "geometry" && axes && hideEndValues && Math.abs(kx - 1) < 1e-9 && Math.abs(ky - 1) < 1e-9;
+  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, des, ...(system?.settings ? { deSettings: system.settings } : {}), texts, view, lost };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */

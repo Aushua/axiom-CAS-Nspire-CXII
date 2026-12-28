@@ -855,7 +855,9 @@ export function CasApp() {
   }, [doc.pages, activeProblem]);
   const sentGeo = useRef(new Map<string, string>());
   useEffect(() => {
-    if (status !== "ready" || !storedGeo.length) return;
+    // A document (or a problem) being opened puts its own definitions in the engine: what was sent before is gone, and what's sent now would be too.
+    if (!engineReady) sentGeo.current.clear();
+    if (!engineReady || !storedGeo.length) return;
     const t = setTimeout(async () => {
       const e = engine.current;
       if (!e) return;
@@ -874,7 +876,7 @@ export function CasApp() {
       setDefined(definedNames(e.saved));
     }, 250);
     return () => clearTimeout(t);
-  }, [storedGeo, activeProblem, status]);
+  }, [storedGeo, activeProblem, engineReady]);
 
   /**
    * The problem's variables a Geometry page's Calculate results and
@@ -897,7 +899,8 @@ export function CasApp() {
     return [...names].sort().join(",");
   }, [doc.pages, activeProblem]);
   useEffect(() => {
-    if (status !== "ready" || !geoNeeds) return;
+    // Not status: reading them makes the engine busy then ready again, which would read them again, for ever.
+    if (!engineReady || !geoNeeds) return;
     let gone = false;
     void (async () => {
       const e = engine.current;
@@ -917,7 +920,7 @@ export function CasApp() {
     return () => {
       gone = true;
     };
-  }, [geoNeeds, defined, status]);
+  }, [geoNeeds, defined, engineReady]);
 
   /**
    * An imported document's variables (a:=3, Define f1(x)=…) go into the

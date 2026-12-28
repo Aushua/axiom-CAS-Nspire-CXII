@@ -546,6 +546,12 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   const g = readGeoGrapher(raw);
   lost.n += g.lost;
   const xml = cardXml(c);
+  // Sliders are widgets of their own inside the card, on a Graphs or a Geometry page.
+  const sliders = readSliders(
+    kids(w, "wdgt")
+      .filter((s) => s.getAttribute("type") === "Slider")
+      .map((s) => Object.fromEntries(Array.from(s.children).map((k) => [k.localName, k.textContent?.trim() ?? ""]))),
+  );
   if (g.app === "geometry")
     return {
       kind: "geometry",
@@ -553,10 +559,11 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
       problem,
       objects: g.objects,
       // A plane Geometry page's axes are its analytic window.
-      ...(g.axes ? { analytic: true } : {}),
+      ...(g.pageAxes ? { axes: true } : g.axes ? { analytic: true } : {}),
       grid: g.grid,
       view: g.view,
       ...(g.texts.length ? { texts: g.texts } : {}),
+      ...(sliders.length ? { sliders } : {}),
       ...(xml ? { xml } : {}),
     };
   const page = newPage("graphs", problem);
@@ -598,12 +605,6 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
     });
   if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));
   if (g.deSettings) page.deSettings = g.deSettings;
-  // Sliders are widgets of their own inside the Graphs card.
-  const sliders = readSliders(
-    kids(w, "wdgt")
-      .filter((s) => s.getAttribute("type") === "Slider")
-      .map((s) => Object.fromEntries(Array.from(s.children).map((k) => [k.localName, k.textContent?.trim() ?? ""]))),
-  );
   if (sliders.length) page.sliders = sliders;
   // A picture behind the graph (Insert ▸ Image) is a widget of its own too; its file stays in the document for export.
   const picture = kids(w, "wdgt").find((s) => s.getAttribute("type") === "Image");

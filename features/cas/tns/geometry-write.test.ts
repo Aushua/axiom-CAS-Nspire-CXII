@@ -5,7 +5,7 @@ import { resolve, type GeoObj, type Shape } from "../geometry/model";
 import type { GeometryPage } from "../state/document";
 import type { PageGroup } from "../state/layout";
 import { readGeoGrapher, regionView, type RawObj } from "./geographer";
-import { geometryCard, geometryRegion, geometryUnwritten, ORIGIN } from "./geometry-write";
+import { geometryCard, geometryRegion, geometrySym, geometryUnwritten, ORIGIN } from "./geometry-write";
 
 type Node = { name: string; kids: Node[]; text: string };
 
@@ -343,25 +343,25 @@ describe("geometryCard", () => {
     expect(geometryCard(geo([], { view: { x: 0, y: 0, w: 20 } }))).toContain("<gg:scle>1</gg:scle><gg:rscl>1.6</gg:rscl>");
   });
 
-  it("counts what it can't link: a transferred point, coordinates, a point on a curve", () => {
+  it("counts what it can't write as it is: a point on a locus's image, a hidden object's condition", () => {
     const objects: GeoObj[] = [
       A,
       B,
       C,
-      { id: "s1", kind: "segment", a: "A", b: "B" },
-      { id: "m1", kind: "measure", what: "length", of: ["s1"] },
-      { id: "l1", kind: "line", a: "B", b: "C" },
-      { id: "D", kind: "transfer", measure: "m1", onto: "l1", from: "C" },
-      { id: "e1", kind: "coords", of: "A" },
-      { id: "a1", kind: "arc", a: "A", b: "C", c: "B" },
+      { id: "c1", kind: "circle", centre: "A", r: 2 },
+      { id: "D", kind: "pointon", on: "c1", t: 1 },
+      { id: "M", kind: "midpoint", of: ["D", "B"] },
+      { id: "lo1", kind: "locus", of: "M", driver: "D" },
+      { id: "a1", kind: "transform", op: "symmetry", of: "lo1", by: ["C"] },
       { id: "E", kind: "pointon", on: "a1", t: 0.5 },
+      { id: "F", kind: "point", x: 2, y: 5, hidden: true, cond: { show: "k>1", line: "7" } },
     ];
-    expect(geometryUnwritten(geo(objects))).toEqual(["transfer", "coords", "pointon"]);
-    // Written where they stand, so the picture is the same.
-    const d = resolve(objects).get("D");
-    const g = read(geo(objects));
-    const near = g.objects.find((o) => o.kind === "point" && d?.t === "pt" && Math.hypot(o.x - d.p.x, o.y - d.p.y) < 1e-9);
-    expect(near).toBeDefined();
+    expect(geometryUnwritten(geo(objects))).toEqual(["pointon", "cond"]);
+    const raw = rawObjects(geometryCard(geo(objects)));
+    // Written where it stands, so the picture is the same; and still hidden.
+    const e = resolve(objects).get("E");
+    expect(raw.some((o) => o.fields.point_ !== undefined && e?.t === "pt" && Math.abs(Number(o.fields.x) - ORIGIN.x - e.p.x) < 1e-9)).toBe(true);
+    expect(raw.filter((o) => o.fields.dlc === "7").map((o) => [o.fields.asho, o.fields.lhf])).toEqual([["0", ""]]);
   });
 
   it("writes what doesn't exist right now (circles apart, parallel lines) and everything built on it, at the page's corner", () => {
@@ -459,5 +459,280 @@ describe("geometryCard", () => {
     expect(back.x).toBeCloseTo(view.x);
     expect(back.y).toBeCloseTo(view.y);
     expect(back.w).toBeCloseTo(32);
+  });
+
+  describe("Coordinates and Equations", () => {
+    const labelled: GeoObj[] = [
+      A,
+      B,
+      { id: "l1", kind: "line", a: "A", b: "B" },
+      { id: "M", kind: "midpoint", of: ["A", "B"] },
+      { id: "D", kind: "point", x: 12, y: 5 },
+      { id: "c1", kind: "circle", centre: "D", r: 2 },
+      { id: "e1", kind: "coords", of: "A" },
+      { id: "e2", kind: "coords", of: "M" },
+      { id: "e3", kind: "coords", of: "l1" },
+      { id: "e4", kind: "coords", of: "c1" },
+    ];
+    const window = (raw: RawObj[]) => {
+      const f = raw.find((o) => o.type === "axes_system")!.fields;
+      return [f.umin, f.umax, f.vmin, f.vmax].map((v) => Number(v!.replace("−", "-")));
+    };
+
+    it("writes a point's as two numbers and their text, a line's and a circle's as an equation, on points of the axes", () => {
+      const p = geo(labelled, { analytic: true });
+      expect(geometryUnwritten(p)).toEqual([]);
+      const raw = rawObjects(geometryCard(p));
+      const at = raw.find((o) => o.fields.pton_axes !== undefined)!;
+      expect([at.fields["pton_axes.x"], at.fields["pton_axes.y"], at.fields.par]).toEqual(["−3", "1", "1"]);
+      expect(raw.filter((o) => o.fields.coord_p !== undefined).map((o) => [o.fields["coord_p.ty"], o.fields.num])).toEqual([["0", "−3"], ["1", "1"], ["0", "0.5"], ["1", "1.5"]]);
+      expect(raw.filter((o) => o.fields.an_text_ !== undefined)).toHaveLength(2);
+      expect(raw.find((o) => o.fields.equa_l !== undefined)?.fields.chrs).toMatch(/ y=0\.14x\+1\.43$/);
+      expect(raw.find((o) => o.fields.equa_c !== undefined)?.fields.chrs).toMatch(/ \(x-12\)\^2\+\(y-5\)\^2=4$/);
+      // The window grows to hold the circle: outside it, the handheld shows no equation.
+      expect(window(raw)).toEqual([-6, 14, -4, 7]);
+      const g = readGeoGrapher(raw);
+      expect(g.lost).toBe(0);
+      expect(g.pageAxes).toBeUndefined();
+      expect(g.objects.filter((o) => o.kind === "coords").map((o) => o.kind === "coords" && g.objects.find((x) => x.id === o.of)?.kind)).toEqual(["point", "midpoint", "line", "circle"]);
+      expect(places(g.objects)).toEqual(places(labelled));
+    });
+
+    it("on a page with axes right across it, fills the screen with the window and reads back as those axes", () => {
+      const raw = rawObjects(geometryCard(geo(labelled, { axes: true })));
+      const [l, r, b, t] = window(raw) as [number, number, number, number];
+      expect(l < -16 && r > 16 && b < -32 / 3 && t > 32 / 3).toBe(true);
+      expect(raw.at(-1)!.fields.mode).toBe("0");
+      expect(readGeoGrapher(raw).pageAxes).toBe(true);
+    });
+
+    it("leaves coordinates out of a part with an angle in it unless the document graphs in degrees", () => {
+      const angled: GeoObj[] = [A, B, C, { id: "m1", kind: "measure", what: "angle", of: ["A", "B", "C"] }, { id: "e1", kind: "coords", of: "A" }, { id: "D", kind: "point", x: 9, y: 9 }, { id: "e2", kind: "coords", of: "D" }];
+      expect(geometryUnwritten(geo(angled))).toEqual(["coords"]);
+      expect(geometryUnwritten(geo(angled), true)).toEqual([]);
+      const count = (degrees: boolean) => readGeoGrapher(rawObjects(geometryCard(geo(angled), undefined, degrees))).objects.filter((o) => o.kind === "coords").length;
+      expect([count(false), count(true)]).toEqual([1, 2]);
+    });
+
+    it("puts a part wholly in the analytic window in it, but not one with a measurement (the window has its own units)", () => {
+      const objects: GeoObj[] = [A, B, { id: "s1", kind: "segment", a: "A", b: "B" }, C, { id: "D", kind: "point", x: 0, y: -1 }, { id: "s2", kind: "segment", a: "C", b: "D" }, { id: "m1", kind: "measure", what: "length", of: ["s2"] }];
+      const how = (p: GeometryPage) => rawObjects(geometryCard(p)).filter((o) => o.type === "point").map((o) => (o.fields.pton_axes !== undefined ? "axes" : "page"));
+      expect(how(geo(objects, { analytic: true }))).toEqual(["axes", "axes", "page", "page"]);
+      expect(how(geo(objects))).toEqual(["page", "page", "page", "page"]);
+    });
+  });
+
+  /** A point's place in a page, by its name. */
+  const placeOf = (objects: GeoObj[], label: string, vars?: Record<string, number>) => {
+    const s = resolve(objects, { vars }).get(objects.find((o) => o.label === label)?.id ?? "");
+    return s?.t === "pt" ? s.p : undefined;
+  };
+  /** Each named point where it was, to within the joined-up curves' own rounding. */
+  const samePlaces = (page: GeometryPage, back: GeoObj[], names: string[]) => {
+    for (const n of names) {
+      const [a, b] = [placeOf(page.objects, n), placeOf(back, n)];
+      expect(b, n).toBeDefined();
+      expect(Math.hypot(a!.x - b!.x, a!.y - b!.y), n).toBeLessThan(2e-3);
+    }
+  };
+
+  describe("Measurement transfer", () => {
+    const transfer = (id: string, onto: string, from: string): GeoObj => ({ id, kind: "transfer", measure: "m1", onto, from, label: id });
+    const D: GeoObj = { id: "D", kind: "point", x: 0, y: 5 };
+    const base: GeoObj[] = [A, B, C, D, { id: "s1", kind: "segment", a: "A", b: "B" }, { id: "m1", kind: "measure", what: "length", of: ["s1"] }];
+    const how = (objects: GeoObj[]) => {
+      const raw = rawObjects(geometryCard(geo(objects)));
+      return raw.filter((o) => ["meastr_r", "meastr_v", "meastr_c"].some((k) => o.fields[k] !== undefined)).map((o) => {
+        const par = o.fields.par!.split(" ").map((i) => raw.find((x) => x.fields.id === i)!);
+        return [Object.keys(o.fields).find((k) => k.startsWith("meastr")), ...par.map((x) => x.type)].join(" ");
+      });
+    };
+
+    it("goes along a ray or a vector from its start, or round a circle from a point on it, as the handheld's tool does", () => {
+      const objects: GeoObj[] = [
+        ...base,
+        { id: "r1", kind: "ray", a: "C", b: "D" },
+        { id: "v1", kind: "vector", a: "C", b: "D" },
+        { id: "c1", kind: "circle", centre: "C", through: "D" },
+        transfer("P", "r1", "C"),
+        transfer("Q", "v1", "C"),
+        transfer("R", "c1", "D"),
+      ];
+      expect(how(objects)).toEqual(["meastr_r ray number", "meastr_v vector number", "meastr_c circle point number"]);
+      expect(geometryUnwritten(geo(objects))).toEqual([]);
+      const back = read(geo(objects));
+      expect(back.lost).toBe(0);
+      expect(back.objects.filter((o) => o.kind === "transfer").map((o) => o.kind === "transfer" && [back.objects.find((x) => x.id === o.onto)?.kind, o.from])).toEqual([["ray", "C"], ["vector", "C"], ["circle", "D"]]);
+      samePlaces(geo(objects), back.objects, ["P", "Q", "R"]);
+    });
+
+    it("onto anything else, or from a point elsewhere, goes along a hidden ray or from a hidden point on the circle", () => {
+      const objects: GeoObj[] = [
+        ...base,
+        { id: "l1", kind: "perpendicular", through: "C", to: "s1" },
+        { id: "c1", kind: "circle", centre: "C", r: 1.5 },
+        { id: "c2", kind: "transform", op: "reflection", of: "c1", by: ["s1"] },
+        transfer("P", "s1", "A"),
+        transfer("Q", "s1", "D"),
+        transfer("R", "l1", "D"),
+        transfer("S", "c1", "D"),
+        transfer("T", "c2", "D"),
+      ];
+      const page = geo(objects);
+      expect(how(objects)).toEqual([...Array(3).fill("meastr_r ray number"), ...Array(2).fill("meastr_c circle point number")]);
+      expect(geometryUnwritten(page)).toEqual([]);
+      const back = read(page);
+      expect(back.lost).toBe(0);
+      samePlaces(page, back.objects, ["P", "Q", "R", "S", "T"]);
+      // They follow: with the segment longer and the point moved, each is where the page has it.
+      const moved = (list: GeoObj[]) => list.map((o) => (o.kind === "point" && o.id === "B" ? { ...o, x: o.x + 2 } : o.kind === "point" && o.id === "D" ? { ...o, y: 2 } : o));
+      samePlaces(geo(moved(objects)), moved(back.objects), ["P", "Q", "R", "S", "T"]);
+      // A second trip adds nothing: what the first one had to add is already what the handheld keeps.
+      expect(read(geo(back.objects)).objects.map((o) => o.kind).sort()).toEqual(back.objects.map((o) => o.kind).sort());
+    });
+  });
+
+  describe("a point on a curve", () => {
+    const pt = (id: string, x: number, y: number): GeoObj => ({ id, kind: "point", x, y });
+    const on = (id: string, curve: string, t: number): GeoObj => ({ id, kind: "pointon", on: curve, t, label: id });
+    const t = (p: GeometryPage, how: string) => rawObjects(geometryCard(p)).filter((o) => o.fields[how] !== undefined).map((o) => Number(o.fields[`${how}.t`]!.replace(/−/g, "-").replace("\uF000", "e")));
+
+    it("on a conic keeps the handheld's own t, about the conic's centre and axes", () => {
+      // An ellipse 5 by 3 and a hyperbola 3 by 4 on the same foci; a parabola 1 cm from vertex to focus.
+      const page = geo([
+        pt("F", -4, 0), pt("G", 4, 0), pt("H", 0, 3), { id: "k1", kind: "conic", type: "ellipse", of: ["F", "G", "H"] }, on("P", "k1", 0.25),
+        pt("I", -5, 0), pt("J", 5, 0), pt("K", 3, 0), { id: "k2", kind: "conic", type: "hyperbola", of: ["I", "J", "K"] }, on("Q", "k2", 0.5), on("R", "k2", 1.5),
+        pt("L", 0, 1), pt("M", -3, -1), pt("N", 3, -1), { id: "l1", kind: "line", a: "M", b: "N" }, { id: "k3", kind: "conic", type: "parabola", of: ["L", "l1"] }, on("S", "k3", 0.5),
+      ]);
+      expect(geometryUnwritten(page)).toEqual([]);
+      const [top, right, left, vertex] = t(page, "pton_gco");
+      // The ellipse's top is a quarter turn (−1); a hyperbola's near vertices are 0 and no end (a million); the parabola's vertex 0.
+      expect(top).toBeCloseTo(-1, 6);
+      expect(right).toBeCloseTo(0, 6);
+      expect(Math.abs(left!)).toBeGreaterThan(1e5);
+      expect(vertex).toBeCloseTo(0, 6);
+      const back = read(page);
+      expect(back.lost).toBe(0);
+      // The second branch's point stays on it.
+      expect(placeOf(page.objects, "R")!.x).toBeCloseTo(-3);
+      samePlaces(page, back.objects, ["P", "Q", "R", "S"]);
+    });
+
+    it("on a conic through five points counts from the first of them, and an image has its own t", () => {
+      const at = (deg: number): [number, number] => [3 * Math.cos((deg * Math.PI) / 180), 2 * Math.sin((deg * Math.PI) / 180)];
+      const five = [30, 80, 150, 200, 300].map((d, i) => pt(`V${i}`, ...at(d)));
+      const page = geo([
+        ...five,
+        { id: "k1", kind: "conic", type: "five", of: ["V0", "V1", "V2", "V3", "V4"] },
+        on("P", "k1", 0),
+        { id: "k2", kind: "transform", op: "reflection", of: "k1", by: ["l1"] },
+        on("Q", "k2", 0),
+      ]);
+      page.objects.splice(0, 0, pt("X", 5, -5), pt("Y", 5, 5), { id: "l1", kind: "line", a: "X", b: "Y" });
+      // t 0 is the end of the long axis, 30° back from the first point (tan 15°); seen in the line, the other way round.
+      const [p, q] = t(page, "pton_gco");
+      expect(Math.abs(p!)).toBeCloseTo(Math.tan(Math.PI / 12), 6);
+      expect(q).toBeCloseTo(-p!, 6);
+      samePlaces(page, read(page).objects, ["P", "Q"]);
+    });
+
+    it("on an arc is a fraction along it; on a locus, where its driver is, with the locus's two points as parents", () => {
+      const page = geo([A, B, C, { id: "a1", kind: "arc", a: "A", b: "B", c: "C" }, on("P", "a1", 0.3), { id: "c1", kind: "circle", centre: "A", r: 2 }, on("D", "c1", 1), { id: "M", kind: "midpoint", of: ["D", "C"], label: "M" }, { id: "lo1", kind: "locus", of: "M", driver: "D" }, on("Q", "lo1", 0.25)]);
+      expect(geometryUnwritten(page)).toEqual([]);
+      expect(t(page, "pton_arc")[0]).toBeCloseTo(0.3, 9);
+      expect(t(page, "pton_locp")[0]).toBeCloseTo(Math.PI / 2, 6);
+      const raw = rawObjects(geometryCard(page));
+      const q = raw.find((o) => o.fields.pton_locp !== undefined)!;
+      const locus = raw.find((o) => o.fields.locus_pt !== undefined)!;
+      expect(q.fields.par).toBe(`${locus.fields.par} ${locus.fields.id}`);
+      const back = read(page);
+      expect(back.lost).toBe(0);
+      samePlaces(page, back.objects, ["P", "D", "M", "Q"]);
+    });
+
+    it("on a perpendicular, whose step on the handheld is 1 cm, is written that many cm along", () => {
+      const page = geo([A, B, C, { id: "s1", kind: "segment", a: "A", b: "B" }, { id: "l1", kind: "perpendicular", through: "C", to: "s1" }, on("P", "l1", 0.5), on("Q", "s1", 0.5)]);
+      expect(t(page, "pton_l")[0]).toBeCloseTo(0.5 * Math.hypot(7, 1), 9);
+      expect(t(page, "pton_l")[1]).toBe(0.5);
+      samePlaces(page, read(page).objects, ["P", "Q"]);
+    });
+  });
+
+  it("writes a directed angle as the handheld's own, anticlockwise or clockwise, and reads it back", () => {
+    const angle = (id: string, over: object = {}): GeoObj => ({ id, kind: "measure", what: "dangle", of: ["B", "A", "C"], ...over });
+    const page = geo([A, B, C, angle("m1", { store: "turn" }), angle("m2", { cw: true })]);
+    expect(geometryUnwritten(page)).toEqual([]);
+    const raw = rawObjects(geometryCard(page));
+    const own = resolve(page.objects);
+    const [ccw, cw] = ["m1", "m2"].map((id) => (own.get(id) as Extract<Shape, { t: "value" }>).value) as [number, number];
+    expect([ccw > 180, cw < 0, Math.round(ccw - cw)]).toEqual([true, true, 360]);
+    expect(raw.filter((o) => o.fields.dirangle_ppp !== undefined).map((o) => o.fields["dirangle_ppp.dira"])).toEqual(["0", "1"]);
+    expect(raw.filter((o) => o.fields.dirangle_ca !== undefined)).toHaveLength(2);
+    const back = readGeoGrapher(raw);
+    expect(back.lost).toBe(0);
+    expect(back.objects.filter((o) => o.kind === "measure")).toEqual([
+      { id: "m1", kind: "measure", what: "dangle", of: ["B", "A", "C"], store: "turn" },
+      { id: "m2", kind: "measure", what: "dangle", of: ["B", "A", "C"], cw: true },
+    ]);
+  });
+
+  it("writes Set Conditions on each object, a value's on its text, with the variables they read, and reads them back", () => {
+    const page = geo(
+      [
+        { ...A, cond: { show: "k>3" } } as GeoObj,
+        B,
+        { id: "s1", kind: "segment", a: "A", b: "B", cond: { show: "len≥5", line: "k+5" } },
+        { id: "m1", kind: "measure", what: "length", of: ["s1"], store: "len", cond: { line: "7" } },
+        { id: "c1", kind: "circle", centre: "B", r: 1, attrs: { colour: "Green" }, cond: { fill: "2k" } },
+      ],
+      { sliders: [{ name: "k", value: 2, min: -5, max: 5, step: "auto" }] },
+    );
+    expect(geometryUnwritten(page)).toEqual([]);
+    // Read by a condition, the stored length has to be the problem's variable too.
+    expect(geometrySym(page).map((v) => v.name)).toEqual(["k", "len"]);
+    const raw = rawObjects(geometryCard(page));
+    expect(raw.filter((o) => o.fields.lhf !== undefined).map((o) => [o.type, o.fields.lhf, o.fields.dlc, o.fields.dfc])).toEqual([
+      ["point", "k>3", "", ""],
+      ["segment", "len≥5", "k+5", ""],
+      ["text", "", "7", ""],
+      ["circle", "", "", "2k"],
+    ]);
+    expect(raw.find((o) => o.fields.r_dexpr !== undefined)?.fields.expr).toBe("k+len");
+    // Saved on the handheld while its condition fails, an object is written hidden: the condition did that, not Hide/Show.
+    const saved = raw.map((o) => (o.fields.lhf === "k>3" ? { ...o, fields: { ...o.fields, asho: "0" } } : o));
+    for (const back of [raw, saved].map((r) => readGeoGrapher(r).objects)) {
+      expect(back.map((o) => o.cond)).toEqual(page.objects.map((o) => o.cond));
+      expect(back.some((o) => o.hidden)).toBe(false);
+    }
+  });
+
+  describe("sliders", () => {
+    const sliders = [
+      { name: "k", value: 2, min: -5, max: 5, step: "auto" as const },
+      { name: "w", value: 0.5, min: 0, max: 1, step: 0.25, vertical: true, at: { x: 0.7, y: 0.8 } },
+    ];
+    const page = geo([A, B, { id: "s1", kind: "segment", a: "A", b: "B" }, C, { id: "n1", kind: "calc", expr: "30*k", vars: {}, at: { x: 5, y: 5 } }, { id: "r1", kind: "transform", op: "rotation", of: "s1", by: ["C", "n1"] }], { sliders });
+
+    it("writes each as a Slider widget after the figure, and its variable a decimal", () => {
+      const card = geometryCard(page);
+      expect(geometryUnwritten(page)).toEqual([]);
+      expect([...card.matchAll(/<gg:wdgt type="Slider"[^>]*>.*?<gg:SliderName>(\w+)<\/gg:SliderName>/g)].map((m) => m[1])).toEqual(["k", "w"]);
+      expect(card.indexOf('type="Slider"')).toBeGreaterThan(card.indexOf("</gg:fig>"));
+      expect(geometrySym(page)).toEqual([{ name: "k", value: "2." }, { name: "w", value: "0.5" }]);
+    });
+
+    it("makes a Calculate read a slider as the problem's variable, worked out at its value with what's turned by it", () => {
+      const raw = rawObjects(geometryCard(page));
+      const calc = raw.find((o) => o.fields.calc !== undefined)!;
+      expect(["vars", "type", "iobj"].map((k) => calc.fields[`calc.${k}`])).toEqual(["k", "1", ""]);
+      expect([calc.fields.num, calc.fields.stat]).toEqual(["60", "8208"]);
+      const back = readGeoGrapher(raw);
+      const at = (objects: GeoObj[], id: string) => resolve(objects, { vars: { k: 2 } }).get(id);
+      const turned = back.objects.find((o) => o.kind === "transform" && o.of === "s1")!;
+      expect(at(back.objects, turned.id)).toMatchObject({ t: "line", bound: "segment" });
+      const [p, q] = [at(back.objects, turned.id), at(page.objects, "r1")] as Extract<Shape, { t: "line" }>[];
+      expect(p!.p.x).toBeCloseTo(q!.p.x);
+      expect(p!.p.y).toBeCloseTo(q!.p.y);
+    });
   });
 });

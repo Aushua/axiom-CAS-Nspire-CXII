@@ -569,7 +569,7 @@ export function GeometryApp({
       return `M ${cx + r * u1.x} ${cy + r * u1.y} L ${cx + r * (u1.x + u2.x)} ${cy + r * (u1.y + u2.y)} L ${cx + r * u2.x} ${cy + r * u2.y}`;
     }
     // Screen y runs down, so an anticlockwise turn draws clockwise.
-    return `M ${cx + arcR * u1.x} ${cy + arcR * u1.y} A ${arcR} ${arcR} 0 0 ${a.sweep > 0 ? 0 : 1} ${cx + arcR * u2.x} ${cy + arcR * u2.y}`;
+    return `M ${cx + arcR * u1.x} ${cy + arcR * u1.y} A ${arcR} ${arcR} 0 ${Math.abs(a.sweep) > Math.PI ? 1 : 0} ${a.sweep > 0 ? 0 : 1} ${cx + arcR * u2.x} ${cy + arcR * u2.y}`;
   };
 
   return (
