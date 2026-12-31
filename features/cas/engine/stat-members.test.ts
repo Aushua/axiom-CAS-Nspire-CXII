@@ -159,6 +159,12 @@ describe.skipIf(!process.env.AXIOM_BENCH)("statistics variables on the engine", 
     await again([["stat1.n", "3."], ["stat1.b", "1.8"], ["stat1.regeqn(10)", "18.2"], ["stat.n", "stat.n"], ["f1(10)", "18.2"]]);
   });
 
+  it.each(["OneVar {1,2,3,4,5}", REG, "MultRegTests {2,4,5,8,9,13},{1,2,3,4,5,6},{2,1,3,2,5,3}", "χ²2way [10,12,8;9,14,7]", "tInterval {1,2,3,4,5}", "SinReg {1,2,3,4,5,6,7,8},{2,5,7,5,2,1,2,5}"])("are copied whole as one line of the document: %s", async (command) => {
+    await says([[command, null], ["CopyVar stat.,stat1.", "Done"]]);
+    expect(defs.map((d) => d.split(":=")[0])).toEqual(["stat_results_", "stat1_results_"]);
+    await run("DelVar stat1.");
+  });
+
   it("are copied as they stand when one was stored to", async () => {
     await says([[REG, null], ["5→stat.r", "5"], ["CopyVar stat.,mine.", "Done"], ["mine.r", "5"], ["mine.b", "1.8"], ["mine.regeqn(10)", "18.2"]]);
     await again([["mine.r", "5"], ["mine.b", "1.8"], ["mine.regeqn(10)", "18.2"]]);

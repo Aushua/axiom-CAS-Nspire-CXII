@@ -412,7 +412,9 @@ export async function copyVar(input: Extract<Ast, { k: "call" }>, giac: Giac, ev
 async function asLeft(store: StatStore, group: string, names: string[], giac: Giac): Promise<boolean> {
   const parts = statParts(store, group);
   if (names.length !== parts.length || parts.some(([n]) => !names.includes(n.split("(")[0]!))) return false;
-  return (await giac(`[${parts.map(([n]) => n)}]`)) === (await giac(`[${parts.map(([, v]) => v)}]`));
+  // Giac keeps a decimal of 17 digits otherwise once it's stored on its own, so they're compared to 14.
+  const read = async (of: string[]) => (await giac(`[${of}]`)).replace(/\d+\.\d*(?:e[-+]?\d+)?/gi, (n) => Number(n).toPrecision(14));
+  return (await read(parts.map(([n]) => n))) === (await read(parts.map(([, v]) => v)));
 }
 const settingsFree = { angle: "rad" } as const;
 
