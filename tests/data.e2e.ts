@@ -195,13 +195,14 @@ describe("data & statistics", () => {
   });
 });
 
-/** Birth and death rates on a sheet, then a page for each plot of life against birth, then a Calculator page, opened from a link on page `active`. */
-async function openPlots(app: App, screen: Screen, plots: Partial<DataStatsPage>[], active: number) {
+/** Birth and death rates on a sheet, then a page for each plot of life against birth, then a Calculator page (`beside`: sharing the last plot's page), opened from a link on page `active`. */
+async function openPlots(app: App, screen: Screen, plots: Partial<DataStatsPage>[], active: number, beside = false) {
   const column = (name: string, numbers: number[]) => ({ name, cells: numbers.map(String), values: numbers.map(String) });
   const sheet = { ...(newPage("lists") as ListsPage), cols: [column("birth", [30, 38, 38, 43, 34, 42, 31, 32, 26, 34]), column("life", [66, 54, 43, 42, 49, 45, 64, 61, 61, 66])] };
   const pages: Page[] = [sheet, ...plots.map((p) => ({ ...(newPage("datastats") as DataStatsPage), plot: "scatter" as const, x: "birth", y: "life", ...p })), newPage("calculator")];
-  await app.open(`/${shareFragment({ doc: { title: "rates", pages, active }, settings: DEFAULT_SETTINGS, definitions: ["birth:=[30,38,38,43,34,42,31,32,26,34]", "life:=[66,54,43,42,49,45,64,61,61,66]"] })}`);
-  await screen.getByRole("status").filter({ hasText: new RegExp(`^Page 1.${active + 1},`) }).waitFor();
+  const groups = beside ? [{ layout: 2, slots: pages.slice(-2).map((p) => p.id) }] : undefined;
+  await app.open(`/${shareFragment({ doc: { title: "rates", pages, active, groups }, settings: DEFAULT_SETTINGS, definitions: ["birth:=[30,38,38,43,34,42,31,32,26,34]", "life:=[66,54,43,42,49,45,64,61,61,66]"] })}`);
+  await screen.getByRole("status").filter({ hasText: new RegExp(`^Page 1.${beside ? active : active + 1},`) }).waitFor();
   const calculator = screen.getByRole("application", "CAS calculator");
   await screen.getByRole("group", "Keypad").getByRole("button", "2").waitFor();
   return calculator;
@@ -249,6 +250,17 @@ describe("a regression's stat. variables", () => {
     await screen.getByRole("status").filter({ hasText: "Page 1.1" }).waitFor();
     for (let i = 0; i < 9; i++) await calculator.press("ArrowDown");
     for (const k of ["6", "0", "Enter", "Control+ArrowRight", "Control+ArrowRight"]) await calculator.press(k);
+    await expectList(screen, calculator, "stat.b+0", /Result: -0\.117293/);
+
+    await expect(screen.getByRole("status")).toHaveText("stat.b+0. Result: -0.117293");
+  });
+
+  test("with the plot beside the Calculator, stat. stays the plot's after a command", async ({ app, screen }) => {
+    const calculator = await openPlots(app, screen, [{ regression: "LinRegBx" }], 2, true);
+    await expectList(screen, calculator, "LinRegMx life,birth", /Linear Regression \(mx\+b\)/);
+    await expectList(screen, calculator, "stat.b", /Result: -1\.44461/);
+    await expectList(screen, calculator, "birth[10]:=60", /Result:/);
+
     await expectList(screen, calculator, "stat.b+0", /Result: -0\.117293/);
 
     await expect(screen.getByRole("status")).toHaveText("stat.b+0. Result: -0.117293");
