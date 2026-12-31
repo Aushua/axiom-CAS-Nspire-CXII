@@ -160,7 +160,7 @@ export async function programEntry(text: string, giac: Giac, opts: Opts, evaluat
 let running = 0;
 const MAX_LEVEL = 60;
 
-/** The function a name stands for as lines to run, if it needs to be run line by line: it has a Disp, a setMode or a condition to keep (x=1→a), or calls one that has. */
+/** The function a name stands for as lines to run, if it needs to be run line by line: it has a Disp, a setMode, a condition to keep (x=1→a) or a format( or exp▶list( Giac has no word for, or calls one that has. */
 async function stepped(name: string, giac: Giac, seen: string[] = []): Promise<Definition | null> {
   if (seen.includes(name)) return null;
   const source = decodeSource(await giac(sourceVar(name)));
@@ -170,7 +170,7 @@ async function stepped(name: string, giac: Giac, seen: string[] = []): Promise<D
   if (def?.kind !== "Func") return null;
   const lines = def.lines.map((l) => l.replace(/"[^"]*"/g, '""'));
   if (lines.some((l) => /(^|:)\s*Disp(At)?\b|\bsetMode\(/i.test(l))) return def;
-  if (!line && def.lines.some((l) => lineHolds(l, def.params))) return def;
+  if (!line && (def.lines.some((l) => lineHolds(l, def.params)) || lines.some((l) => /(?:\bformat|exp▶list)\(/i.test(l)))) return def;
   for (const [, f] of lines.join("\n").matchAll(/([A-Za-z]\w*)\(/g)) if (!isCommand(f!) && (await stepped(f!.toLowerCase(), giac, [...seen, name]))) return def;
   return null;
 }
