@@ -120,6 +120,7 @@ import { openAside, openWizard, WizardDialog, wizardKeyPress, wizardPick, type W
 import { download, screenPng } from "./screen/capture";
 import { ADD_PAGE, browseContextMenu, browseMenu, colorFrom, DOC_MENU, docMenu, SETTINGS_MENU, type BrowseMenuState, type DocMenuState } from "./menus/doc-menus";
 import { ICON_PLANS, withIcons } from "./menus/icons";
+import { byName, variablesMenu, withKinds, type VarKind, type VarKinds } from "./menus/variables";
 import { app as menuApp, off as menuOff, rule as menuRule, sub as menuSub } from "./menus/types";
 import { BROWSE_START, BrowseScreen, browseKeyPress, targetFolder, UNSAVED, UNSAVED_ROW, visibleRows, type BrowseState } from "./files/browse";
 import { HOME_START, HomeScreen, homeKeyPress, type HomeAction, type HomeSel } from "./files/home";
@@ -152,7 +153,10 @@ import type { GraphWindow } from "./graphs/model";
 import { PythonCanvas, PythonEditor, PythonShell, type DrawOp } from "./python/python-app";
 import { python, type PyStatus } from "./python/runner";
 import type { StatResult } from "./engine/stats";
+import { kindsOf } from "./engine/eval-catalog";
+import { lockedNames } from "./engine/eval-program";
 import { loadStats } from "./engine/eval-stats";
+import { statNames } from "./engine/stat-members";
 import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders";
 import { Screen } from "./screen/screen";
 import { EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Notice, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
@@ -462,8 +466,13 @@ export function CasApp() {
   /** What a program has drawn (DrawLine …), over the page under a bar that says Finished once it's done; any key closes it. */
   const [basicDraw, setBasicDraw] = useState<{ ops: DrawOp[]; done: boolean } | null>(null);
   const [menu, setMenu] = useState<{ items: Menu; state: MenuState } | null>(null);
+  /** What each of the problem's variables holds, for the pictures beside them in menus: read again whenever one is defined. */
+  const varKinds = useRef<VarKinds>(new Map());
   /** Opens a menu on its first item that isn't greyed, as the handheld does. */
-  const showMenu = useCallback((items: Menu) => setMenu({ items, state: openMenuOn(items) }), []);
+  const showMenu = useCallback((menu: Menu) => {
+    const items = withKinds(menu, varKinds.current);
+    setMenu({ items, state: openMenuOn(items) });
+  }, []);
   const [wizard, setWizard] = useState<WizardState | null>(null);
   // A pack's dialog closed by anything but its own buttons (Esc, Cancel, another dialog) answers null, once.
   const openDialog = wizard?.wizard;
@@ -488,6 +497,8 @@ export function CasApp() {
   const [finance, setFinance] = useState<FinanceState | null>(null);
   const lastFinance = useRef<FinanceState>(newFinance());
   const engine = useRef<CasEngine | null>(null);
+  /** The problem's variables, functions and programs as the var key and the context menus list them (names ending _ are the engine's own). */
+  const userVars = useMemo(() => [...new Set([...defined, ...definedSources(engine.current?.saved ?? []).keys()])].filter((n) => !/_$/.test(n)).sort(byName), [defined]);
   const lastAns = useRef<Ast | undefined>(undefined);
   const samples = useRef<Samples[]>([]);
   /** The Graphs page's parametric, polar and scatter points, which Zoom – Fit takes in too. */
@@ -2158,11 +2169,14 @@ export function CasApp() {
         if (!sheets.length) return;
         // A variable's value as a cell shows it; null once DelVar has taken it away, undefined when it can't be told.
         const saved = e.saved;
+        const known = definedNames(saved);
         const values = new Map<string, string | null | undefined>();
         for (const n of new Set(sheets.flatMap((q) => sheet.watchedNames(q, manual)))) {
+          // A statistics command's results have no definition each, and a group's names aren't spelt as here (stat-members.ts).
+          const has = known.has(n);
           const last = [...saved].reverse().find((s) => new RegExp(`^\\s*(${n}\\s*(\\([^)]*\\))?\\s*:=|purge\\((.*,)?\\s*${n}\\s*(,.*)?\\))`).test(s));
-          if (last === undefined) values.set(n, undefined);
-          else if (/^\s*purge\(/.test(last)) values.set(n, null);
+          if (!has && (n.includes(".") || /^\s*purge\(/.test(last ?? ""))) values.set(n, null);
+          else if (last === undefined && !has) values.set(n, undefined);
           else
             try {
               const r = await evaluate(n, e.giac, { settings: current.current.settings });
@@ -4083,11 +4097,11 @@ export function CasApp() {
         row: p.sel.row,
         colMode: p.colModes?.[p.sel.col],
         colFormula: Boolean(col?.formula),
-        // A cell's Link To: the problem's variables (names ending _ are the engine's own).
-        vars: [...defined].filter((v) => !/_$/.test(v)).sort(),
+        // An edit's Select Variable, and a cell's Link To: which has only the variables with one value to show, as on the handheld.
+        vars: userVars.filter((v) => !(p.edit ? ["MAT", "PRGM"] : ["MAT", "PRGM", "FUNC", "LIST"]).includes(varKinds.current.get(v)?.kind ?? "NUM")),
       };
     },
-    [doc, listNames, defined],
+    [doc, listNames, userVars],
   );
 
   /**
@@ -4182,7 +4196,7 @@ export function CasApp() {
         const m = page?.kind === "geometry" ? page.mode : null;
         const need = m?.kind === "calculate" && m.expr !== undefined ? (m.names ?? []).find((n) => !(m.vars ?? {})[n]) : undefined;
         // Calculate's "or press VAR": the variable's value for the name it's asking about.
-        if (need) setGeo((p) => (p.mode?.kind === "calculate" ? { ...p, mode: { ...p.mode, vars: { ...p.mode.vars, [need]: `=${name}` } } } : p));
+        if (need) setGeo((p) => (p.mode?.kind === "calculate" ? { ...p, mode: { ...p.mode, vars: { ...p.mode.vars, [need]: `=${name.replace("(", "")}` } } } : p));
         else pageKey({ k: "text", text: name });
       }
       else if (action.id === "insertProblem") setDoc(insertProblem);
@@ -5021,7 +5035,7 @@ export function CasApp() {
         const e = engine.current;
         if (!e) return;
         const sources = [...definedSources(e.saved).keys()];
-        const names = action.id === "recallDef" ? [...new Set([...definedNames(e.saved), ...sources])].sort() : sources.sort();
+        const names = action.id === "recallDef" ? [...new Set([...definedNames(e.saved), ...sources])].sort(byName) : sources.sort();
         if (!names.length) return setError(action.id === "recallDef" ? "Error: Nothing is defined in this problem" : "Error: No programs or functions are defined in this problem");
         // Recall Definition is a pop-up list of the names, as on the handheld; enter on one puts its Define in the entry line.
         if (action.id === "recallDef") return showMenu(names.map((n) => menuApp(n, `recalldef:${n}`)));
@@ -5794,8 +5808,15 @@ export function CasApp() {
     [pageKey],
   );
 
-  /** The problem's variables as the var key and the context menus list them (names ending _ are the engine's own). */
-  const userVars = useMemo(() => [...defined].filter((n) => !/_$/.test(n)).sort(), [defined]);
+  const readKinds = useCallback(async () => {
+    const e = engine.current;
+    if (!e) return;
+    const [kinds, locked] = [await kindsOf(userVars, e.giac), await lockedNames(e.giac)];
+    varKinds.current = new Map([...kinds].map(([n, kind]) => [n, { kind: kind as VarKind, locked: locked.has(n) }]));
+  }, [userVars]);
+  useEffect(() => {
+    if (engineReady) void readKinds().catch(() => undefined);
+  }, [readKinds, engineReady]);
 
   /** What the menu key opens on this page; the command palette lists it too. */
   const handheldMenu = useCallback((): Menu => {
@@ -6072,7 +6093,7 @@ export function CasApp() {
           geoLabelPlace.current = under && "obj" in under ? under.hang : undefined;
           const p = id && !(page.multi && page.multi.length > 1 && page.multi.includes(id)) ? { ...page, sel: id, multi: undefined } : page;
           if (p !== page) setGeo((g) => ({ ...g, sel: id, multi: undefined }));
-          showMenu(geometryContextMenu(p, recentUsed.current.geometry ?? [], [...defined].sort(), under));
+          showMenu(geometryContextMenu(p, recentUsed.current.geometry ?? [], userVars, under));
           return;
         }
         if (page?.kind === "notes") {
@@ -6114,7 +6135,7 @@ export function CasApp() {
           // A point, line or shape: its own menu, as on a Geometry page (with axes unless the view is Plane Geometry).
           const kind = onGraph.objects.find((o) => o.id === drawn)!.kind;
           if (onGraph.sel !== drawn) setGraphGeo((g) => ({ ...g, sel: drawn }));
-          showMenu(graphsObjectContextMenu(onGraphsPage(geometryContextMenu({ ...geoOfGraph(page), sel: drawn, axes: page.view !== "plane" }, recentUsed.current.graphs ?? [], [...defined].sort())), kind));
+          showMenu(graphsObjectContextMenu(onGraphsPage(geometryContextMenu({ ...geoOfGraph(page), sel: drawn, axes: page.view !== "plane" }, recentUsed.current.graphs ?? [], userVars)), kind));
           return;
         }
         if (page?.kind === "graphs" && page.view !== "3d" && !page.geo?.sel) {
@@ -6205,8 +6226,11 @@ export function CasApp() {
       }
       if (key.k === "vars") {
         // var: the problem's variables, to type one where the cursor is (or give Calculate its value).
-        const names = userVars;
-        showMenu(names.length ? names.map((n) => menuApp(n, `varpick:${n}`)) : [{ label: "(no variables)", unavailable: "the problem has no variables yet" }]);
+        const end = begin();
+        void (engineReady ? readKinds() : Promise.resolve())
+          .catch(() => undefined)
+          .then(() => showMenu(variablesMenu(userVars, varKinds.current, page?.kind)))
+          .finally(end);
         return;
       }
       if (key.k === "insertPage") {
@@ -6269,6 +6293,8 @@ export function CasApp() {
       pageMenu,
       runAction,
       wizardDone,
+      engineReady,
+      readKinds,
     ],
   );
 
@@ -7434,7 +7460,7 @@ export function CasApp() {
       dialog: dialogNow(),
       menu: menu?.items ?? null,
       // The pages' own copies of their curves (g12f1_) are plumbing, not the student's variables.
-      variables: [...new Set((engine.current?.saved ?? []).filter((d) => !/^g\d+[frxyd]\d+_/.test(d)))],
+      variables: [...new Set((engine.current?.saved ?? []).filter((d) => !/^g\d+[frxyd]\d+_/.test(d)).map((d) => statNames(d)?.own.join(", ") ?? d))],
       files: fileList.map((f) => ({ path: f.path, type: f.type, size: f.size })),
       python: { status: py.status, prompt: py.prompt },
       geoValues: geoEnv,

@@ -27,7 +27,8 @@ export function menuSaid(menu: Menu, state: MenuState): string {
   const item = items[i];
   if (!item) return "";
   const notes = [item.items ? "submenu" : "", isEnabled(item) ? "" : "not available"].filter(Boolean).join(", ");
-  return `${menuKey(i)} ${item.label}${notes ? `, ${notes}` : ""}. ${i + 1} of ${items.length}`;
+  const said = item.said ? `, ${item.said}` : "";
+  return `${item.bare ? "" : `${menuKey(i)} `}${item.label}${said}${notes ? `, ${notes}` : ""}. ${i + 1} of ${items.length}`;
 }
 
 export function wizardSaid(w: WizardState): string {

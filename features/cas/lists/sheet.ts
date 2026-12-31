@@ -28,10 +28,10 @@ export const letter = (i: number) => String.fromCharCode(65 + i);
  * of what it holds): a variable for the whole problem that the cell holds,
  * kept as typed, h:=5 or q:=a1*2. The cell shows the value in bold, the cell
  * line its name:= and what follows (checked on a real CX II CAS). A cell
- * reference (b3) is never a name.
+ * reference (b3) is never a name; a member of a group (stat.r) is.
  */
 export function linkOf(text: string): { name: string; body: string } | null {
-  const m = /^([A-Za-z\u0370-\u03ff][\w\u0370-\u03ff]*)\s*:=([\s\S]*)$/.exec(text.trim());
+  const m = /^([A-Za-z\u0370-\u03ff][\w\u0370-\u03ff]*(?:\.[^\s.:=()[\],+*/^]+)?)\s*:=([\s\S]*)$/.exec(text.trim());
   if (!m || /^[a-z]\d+$/i.test(m[1]!)) return null;
   return { name: m[1]!.toLowerCase(), body: m[2]!.trim().replace(/^=+\s*/, "") };
 }
@@ -1109,6 +1109,12 @@ export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Pro
         // variable holds the cell's value (q:=a1*2 makes q 40, not a formula), as on the handheld.
         const link = linkOf(cell);
         if (link) {
+          // A variable the cell shows already keeps the digits it has beyond them (stat.r is 0.98787…, not the 0.987878 linked).
+          const held = TYPED_NUMBER.test(link.body) && !linked.has(link.name) ? await run(link.name) : null;
+          if (held?.ok && held.text === link.body) {
+            c.values[i] = held.text;
+            continue;
+          }
           const r = await run(`${link.name}:=${formulaText(`=${link.body}`, ci)}`);
           c.values[i] = r.ok ? r.text : "Error";
           if (r.ok) linked.set(link.name, r.definitions);

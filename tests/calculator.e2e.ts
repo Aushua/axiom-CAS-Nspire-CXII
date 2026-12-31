@@ -569,4 +569,24 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("2+2. Result: 4");
   });
+
+  test("var lists each stat. variable a regression left, and types the one picked", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const status = screen.getByRole("status");
+    await calculator.pressSequentially("LinRegBx {1,2,3},{2,4,5}");
+    await calculator.press("Enter");
+    await status.filter({ hasText: "LinRegBx" }).waitFor();
+    await screen.getByRole("group", "Keypad").getByRole("button", /^var/).tap();
+    await screen.getByRole("menuitem", "stat.resid, list").waitFor();
+
+    // Up from the first goes round to the last: yreg, xreg, values, stat, results, resid, then the equation.
+    for (let i = 0; i < 7; i++) await calculator.press("ArrowUp");
+    await status.filter({ hasText: "stat.regeqn, function. 6 of 12" }).waitFor();
+    await calculator.press("Enter");
+    await calculator.pressSequentially("2");
+    await calculator.press("Enter");
+
+    await expect(status).toHaveText("stat.regeqn(2). Result: 3.66667");
+  });
 });

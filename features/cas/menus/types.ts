@@ -117,6 +117,12 @@ export type MenuItem = {
   icon?: string;
   /** The handheld's small picture before the row (menus/icons.tsx), by name. */
   glyph?: string;
+  /** What that picture says, for a screen reader: a variable's "list" or "function" (menus/variables.ts). */
+  said?: string;
+  /** A locked variable: a padlock over its picture. */
+  locked?: boolean;
+  /** A row with no number of its own, reached only by the arrows or a click: the var key's list. */
+  bare?: boolean;
   /**
    * Why the item is greyed just now ("select an object first"): it's built,
    * but the page isn't in a state to use it. Unset on a greyed item means
