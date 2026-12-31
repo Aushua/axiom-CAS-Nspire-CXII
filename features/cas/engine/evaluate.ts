@@ -18,7 +18,7 @@ import { addsAngles, arctansWritten } from "./arctan";
 import { constantsWritten } from "./constants";
 import { logsTogether } from "./logs";
 import { derivativeEntry, exactly } from "./eval-derivative";
-import { integralWritten } from "./eval-integral";
+import { decimalLogs, integralWritten } from "./eval-integral";
 import { spreadOut } from "./mixed";
 import { isolated, names, solutionsWithin, rootOrder } from "./eval-isolate";
 import { phased } from "./phase";
@@ -1612,8 +1612,8 @@ async function evaluateCore(
     }
     if (top.k === "call" && top.f === "tExpand" && top.args.length === 1 && !approx) output = redisplayed(expandedTrig(output), opts.settings.digits);
     if (top.k === "call" && top.f === "tExpand" && top.args.length === 1 && !approx && withAns === top) output = (await tangentExpanded(top.args[0]!, (t) => nested(t, giac, opts))) ?? output;
-    if (top.k === "call" && (top.f === "∫" || top.f === "integral") && top.args.length === 2 && top.args[1]!.k === "sym" && !approx && !tr.complex && opts.settings.angle === "rad" && !/\d\.|∫/.test(print(output)))
-      output = integralWritten(top.args[0]!, top.args[1]!.name, output);
+    if (top.k === "call" && (top.f === "∫" || top.f === "integral") && top.args.length === 2 && top.args[1]!.k === "sym" && !approx && !tr.complex && opts.settings.angle === "rad" && !/∫/.test(print(output)))
+      output = /\d\./.test(print(output)) ? redisplayed(decimalLogs(top.args[0]!, top.args[1]!.name, output), opts.settings.digits) : integralWritten(top.args[0]!, top.args[1]!.name, output);
     // Real solutions only, each once, none from general solutions that are never real,
     // and a numeric search of a bounded domain when Giac gives up there.
     if ((hint === "solve" || hint === "zeros") && tr.vars?.length !== 0 && top.k === "call" && ["solve", "zeros"].includes(top.f))

@@ -190,10 +190,17 @@ export function mainVar(a: Ast): string | undefined {
   return names.sort(byVar)[0];
 }
 const isSum = (a: Ast): boolean => (a.k === "bin" && (a.op === "+" || a.op === "-")) || (a.k === "bin" && a.op === "^" && isSum(a.a));
+const holdsSum = (a: Ast): boolean => isSum(a) || (a.k === "neg" ? holdsSum(a.a) : a.k === "bin" && a.op === "*" && (holdsSum(a.a) || holdsSum(a.b)));
+/** |x|·|x+1|^3 and |x−2|^7·|x+2|: sizes go by what's inside them. */
+function absOrder(p: Ast, q: Ast): number {
+  const [a, b] = [p, q].map((x) => (x.k === "bin" && x.op === "^" ? x.a : x)).map((x) => (x.k === "call" && x.f === "abs" ? x.args[0]! : null));
+  return !a || !b ? 0 : isSum(a) && isSum(b) ? sumOrder(a, b) : Number(isSum(a)) - Number(isSum(b));
+}
 /** Of factors that go by the same variable: the variable, sums, functions, sums of functions: √(x)·(x+1), sin(x)·(sin(x)+1). */
 function factorKind(a: Ast): number {
   if (a.k === "sym" || (a.k === "bin" && a.op === "^" && a.a.k === "sym" && a.a.name !== "ℯ" && !namesOf(a.b).has(a.a.name))) return 0;
-  if (a.k === "call" && a.f === "√") return isSum(a.args[0]!) ? 1.5 : 0;
+  // (x−2)·√(−3·(x−2)), as (x−2)·√(x+1).
+  if (a.k === "call" && a.f === "√") return holdsSum(a.args[0]!) ? 1.5 : 0;
   // (ℯ^x+1)·ℯ^(−x), cos(x)·ℯ^(−x) and (ln(x)+1)·x^x: these come last, and ℯ^x·ln(x) before other functions.
   if (a.k === "bin" && a.op === "^" && hasVars(a.b)) return a.a.k === "sym" && a.a.name !== "ℯ" ? 4 : a.b.k === "neg" || (isSum(a.b) && flatten(a.b)[0]!.neg) ? 4 : 1.9;
   return isSum(a) ? (funcRank(a) ? 3 : 1) : 2;
@@ -270,7 +277,7 @@ export function orderProduct(a: Ast): Ast {
         alphabetical(p.v, q.v) ||
         (p.c === 5 ? p.rank - q.rank : p.kind - q.kind) ||
         (isSum(p.f) && isSum(q.f) ? sumOrder(p.f, q.f) : 0) ||
-        (p.kind === 2 && q.kind === 2 ? trigOrder(p.f, q.f) : 0) ||
+        (p.kind === 2 && q.kind === 2 ? trigOrder(p.f, q.f) || absOrder(p.f, q.f) : 0) ||
         p.i - q.i,
     )
     .map((x) => x.f);

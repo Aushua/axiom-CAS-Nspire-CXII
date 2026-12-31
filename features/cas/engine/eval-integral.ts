@@ -10,6 +10,7 @@
 import { mapAst, num, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import { canonical, orderSum } from "./canonical";
+import { integralByForm } from "./integral-forms";
 import { spreadOut } from "./mixed";
 import { content, factorsOf, isSum, over, powers, sum, terms, times, whole, type Term } from "./roots";
 
@@ -182,43 +183,170 @@ function wavePowers(f: Ast, v: string): Ast | null {
   return sum(ts.length === 2 && ts[0]!.neg && !ts[1]!.neg ? [ts[1]!, ts[0]!] : ts);
 }
 
-/** a·ln(|p|)−b·ln(|q|) as one logarithm. */
-function oneLog(out: Ast, f: Ast): Ast {
-  type Log = { n: bigint; d: bigint; of: Ast };
+/** The number b/m of m·v+b, decimals and roots included, or null for anything else. */
+function offset(u: Ast, v: string): { at: number; plain: boolean } | null {
+  const m = slope(u, v);
+  const rest = m && spreadOut(u)?.filter(({ t }) => !has(t, v));
+  if (!m || !rest) return null;
+  const number = (a: Ast): number => {
+    const { top, below, sign } = factorsOf(a);
+    const value = (x: Ast) => (x.k === "num" ? Number(x.v) : NaN);
+    return ((sign.neg ? -1 : 1) * top.reduce((n, x) => n * value(x), 1)) / below.reduce((n, x) => n * value(x), 1);
+  };
+  const [k, b] = [number(m), rest.reduce((n, { neg, t }) => n + (neg ? -1 : 1) * number(t), 0)];
+  return { at: b / k, plain: Number.isFinite(b / k) };
+}
+
+/**
+ * Whether ln(|p|/|q|), p's logarithm being the one Giac adds, is −ln(|q|/|p|):
+ * 1/((x−1)·(x+2)) is ln(|x−1|/|x+2|)/3 and 1/(x·(2−x)) is −ln(|x−2|/|x|)/2, but
+ * a bracket multiplied out, or a number or a minus outside, has the larger
+ * constant on top: 1/(x²−4) is −ln(|x+2|/|x−2|)/4.
+ */
+function turned(f: Ast, v: string, p: Ast, q: Ast): boolean {
+  const { top, below, sign } = factorsOf(canonical(f));
+  const [a, b] = [offset(p, v), offset(q, v)];
+  const given = below.filter((x) => has(x, v));
+  const alone = given.some((x) => x.k === "sym" || (x.k === "bin" && x.op === "^" && x.a.k === "sym"));
+  // Of a sum of fractions the terms are as Giac has them.
+  if (!given.length || isSum(canonical(f))) return false;
+  if (!a?.plain || !b?.plain || alone || top.some((x) => has(x, v))) return sign.neg;
+  const split = given.length > 1 && !sign.neg && below.every((x) => x.k !== "num");
+  return split ? false : a.at < b.at;
+}
+
+/** a·ln(|p|)−b·ln(|q|) as one logarithm; √(2) or a letter in front of both stays there. */
+function oneLog(out: Ast, f: Ast, v: string): Ast {
+  type Log = { n: bigint; d: bigint; of: Ast; abs: boolean; top: Ast[]; below: Ast[] };
   const [logs, others]: [Log[], Term[]] = [[], []];
-  for (const { neg, t } of (isSum(out) ? terms(out) : terms(out).flatMap(({ neg, t }) => (/ln\(.*ln\(/.test(print(t)) ? (spreadOut(t)?.map((x) => ({ neg: neg !== x.neg, t: x.t })) ?? [{ neg, t }]) : [{ neg, t }])))) {
+  const every = isSum(out) ? terms(out) : terms(out).flatMap(({ neg, t }) => (/ln\(.*ln\(/.test(print(t)) ? (spreadOut(t)?.map((x) => ({ neg: neg !== x.neg, t: x.t })) ?? [{ neg, t }]) : [{ neg, t }]));
+  for (const { neg, t } of every) {
     const { top, below, sign } = factorsOf(t);
-    const at = top.find((x) => x.k === "call" && x.f === "ln" && x.args[0]!.k === "call" && x.args[0]!.f === "abs");
+    const at = top.find((x) => x.k === "call" && x.f === "ln" && has(x, v));
     const rest = [...top.filter((x) => x !== at), ...below];
-    if (!at || rest.some((x) => whole(x) === null)) {
+    if (!at || rest.some((x) => has(x, v))) {
       others.push({ neg, t });
       continue;
     }
     const n = top.reduce((m, x) => m * (whole(x) ?? 1n), 1n);
+    const under = (at as Extract<Ast, { k: "call" }>).args[0]!;
+    const size = under.k === "call" && under.f === "abs";
+    // One of a quotient already is two.
+    const [p, q] = under.k === "bin" && under.op === "/" ? [under.a, under.b].map((x) => (x.k === "call" && x.f === "abs" ? x.args[0]! : null)) : [];
+    if (p && q) {
+      const [m, w] = [neg !== sign.neg ? -n : n, { d: below.reduce((m, x) => m * (whole(x) ?? 1n), 1n), abs: true, top: top.filter((x) => x !== at && whole(x) === null), below: below.filter((x) => whole(x) === null) }];
+      logs.push({ ...w, n: m, of: p }, { ...w, n: -m, of: q });
+      continue;
+    }
     // |x−2/3| is |3·x−2| and a constant.
-    const inner = ((at as Extract<Ast, { k: "call" }>).args[0] as Extract<Ast, { k: "call" }>).args[0]!;
-    const c = isSum(inner) ? content(orderSum(inner, false, false)) : null;
-    logs.push({ n: neg !== sign.neg ? -n : n, d: below.reduce((m, x) => m * (whole(x) ?? 1n), 1n), of: c?.v && c.q !== 1n && c.p === 1n && !c.shared.length ? c.v : inner });
+    const inner = size ? under.args[0]! : under;
+    const c = size && isSum(inner) ? content(orderSum(inner, false, false)) : null;
+    logs.push({
+      n: neg !== sign.neg ? -n : n,
+      d: below.reduce((m, x) => m * (whole(x) ?? 1n), 1n),
+      of: c?.v && c.q !== 1n && c.p === 1n && !c.shared.length ? c.v : inner,
+      abs: size,
+      top: top.filter((x) => x !== at && whole(x) === null),
+      below: below.filter((x) => whole(x) === null),
+    });
   }
-  if (logs.length < 2) return out;
+  const lone = (l: Log) => print(over(times(l.top), times(l.below)));
+  if (logs.length < 2 || logs.some((l) => lone(l) !== lone(logs[0]!))) return out;
   const d = logs.reduce((m, l) => (m * l.d) / gcd(m, l.d), 1n);
   const ks = logs.map((l) => (l.n * d) / l.d);
   const g = ks.reduce((m, k) => gcd(m, k < 0n ? -k : k), 0n);
   const mixed = ks.some((k) => k < 0n) && ks.some((k) => k > 0n);
-  const { below, sign } = factorsOf(canonical(f));
-  // Of a bracket factored for it, 1/(x²−1), the one below leads.
-  const factored = below.length === 1 && isSum(below[0]!);
-  const minus = ks.every((k) => k < 0n) || (mixed && logs.length === 2 && ks[0] === -ks[1]! && factored !== sign.neg);
+  const pair = mixed && logs.length === 2 && ks[0] === -ks[1]!;
+  if (logs[0]!.top.length + logs[0]!.below.length && !pair) return out;
+  const [more, less] = ks[0]! > 0n ? [logs[0]!, logs[1]!] : [logs[1]!, logs[0]!];
+  const minus = ks.every((k) => k < 0n) || (pair && turned(f, v, more.of, less.of));
+  if (pair && more.abs && less.abs) [more.of, less.of] = alike(more.of, less.of, v);
+  const size = (k: bigint) => (k < 0n ? -k : k);
+  const single = ks.every((k) => size(k) === g);
   const side = (up: boolean): Ast[] => {
-    const mine = logs.map((l, i) => ({ of: l.of, k: (minus ? -ks[i]! : ks[i]!) / g })).filter(({ k }) => (up ? k > 0n : k < 0n));
-    const size = (k: bigint) => (k < 0n ? -k : k);
-    const [odd, even] = [mine.filter(({ k }) => k % 2n), mine.filter(({ k }) => !(k % 2n))];
-    const raise = ({ of, k }: { of: Ast; k: bigint }): Ast => (size(k) === 1n ? of : bin("^", of, num(String(size(k)))));
-    return [...even.map(raise), ...(odd.length ? [abs(times(odd.map(raise)))] : [])];
+    const mine = logs.map((l, i) => ({ ...l, k: (minus ? -ks[i]! : ks[i]!) / g })).filter(({ k }) => (up ? k > 0n : k < 0n));
+    const [odd, even] = [mine.filter(({ k, abs }) => abs && k % 2n), mine.filter(({ k, abs }) => !abs || !(k % 2n))];
+    const raise = (of: Ast, k: bigint): Ast => (size(k) === 1n ? of : bin("^", of, num(String(size(k)))));
+    const together = odd.every(({ k }) => size(k) === 1n) && (up || single);
+    return [...even.map(({ of, k }) => raise(of, k)), ...(!odd.length ? [] : together ? [abs(times(odd.map(({ of }) => of)))] : odd.map(({ of, k }) => raise(abs(of), k)))];
   };
   const log = call("ln", over(times(side(true)), times(side(false))));
-  const t = over(times([...(g === 1n ? [] : [num(String(g))]), log]), num(String(d)));
+  const t = over(times([...(g === 1n ? [] : [num(String(g))]), ...logs[0]!.top, log]), times([...(d === 1n ? [] : [num(String(d))]), ...logs[0]!.below]));
   return sum([{ neg: minus, t }, ...others]);
+}
+
+/** |2·x−2·√(2)−2| over |2·x+2·√(2)−2| without the 2, and |a−x| as |x−a|. */
+function alike(p: Ast, q: Ast, v: string): [Ast, Ast] {
+  const [a, b] = [p, q].map((x) => {
+    const ts = spreadOut(x);
+    const c = ts && ts.length > 1 ? content(sum(ts)) : null;
+    if (!c?.v || c.q !== 1n || c.shared.length) return { p: 1n, of: x };
+    const neg = terms(c.v).find(({ t }) => has(t, v))?.neg;
+    return { p: c.p, of: neg ? sum(terms(c.v).map((y) => ({ ...y, neg: !y.neg }))) : c.v };
+  }) as [{ p: bigint; of: Ast }, { p: bigint; of: Ast }];
+  return a.p === b.p ? [a.of, b.of] : [p, q];
+}
+
+/** 1/(p·x²−q) where √(p·q) isn't whole: −√(2)·ln(|√(2)·x+2|/|√(2)·x−2|)/4 for 1/(x²−2). */
+function rootsApart(f: Ast, v: string): Ast | null {
+  const { top, below, sign } = factorsOf(f);
+  const at = below.find((x) => has(x, v));
+  const [k, d] = [[...top], below.filter((x) => x !== at)];
+  if (!at || !isSum(at) || [...k, ...d].some((x) => whole(x) === null)) return null;
+  const ts = terms(at);
+  const square = ts.find(({ t }) => has(t, v));
+  const rest = ts.find((x) => x !== square);
+  if (ts.length !== 2 || !square || !rest || square.neg || !rest.neg) return null;
+  const s = factorsOf(square.t);
+  const [q, letters] = [whole(rest.t), s.top.filter((x) => whole(x) === null)];
+  if (!q || s.below.length || letters.length !== 1 || letters[0]!.k !== "bin" || letters[0]!.op !== "^" || letters[0]!.a.k !== "sym" || whole(letters[0]!.b) !== 2n) return null;
+  const p = s.top.reduce((n, x) => n * (whole(x) ?? 1n), 1n);
+  let [out, m] = [1n, p * q];
+  for (let i = 2n; i * i <= m && i < 10000n; i++) while (m % (i * i) === 0n) [out, m] = [out * i, m / (i * i)];
+  if (m === 1n) return null;
+  const g = gcd(out, q);
+  const root = call("√", num(String(m)));
+  const lead = times([...(out === g ? [] : [num(String(out / g))]), root, { k: "sym", name: v }]);
+  const b = num(String(q / g));
+  // 1/(2·√(p·q)) is √(m)/(2·out·m).
+  const [n, over1] = [k.reduce((x, y) => x * whole(y)!, 1n), d.reduce((x, y) => x * whole(y)!, 2n * out * m)];
+  const c = gcd(n, over1);
+  const made = over(times([...(n === c ? [] : [num(String(n / c))]), root, call("ln", over(abs(bin("+", lead, b)), abs(bin("-", lead, b))))]), num(String(over1 / c)));
+  return sign.neg ? made : { k: "neg", a: made };
+}
+
+/** Two logarithms with the same decimal in front, of opposite signs, as one: −0.5·ln(|x−10.|/|x|). */
+export function decimalLogs(f: Ast, v: string, out: Ast): Ast {
+  const ts = spreadOut(out);
+  if (!ts || ts.length > 2) return out;
+  const logs = ts.map(({ neg, t }) => {
+    const { top, below, sign } = factorsOf(t);
+    const at = top.find((x) => x.k === "call" && x.f === "ln") as Extract<Ast, { k: "call" }> | undefined;
+    const rest = top.filter((x) => x !== at);
+    return at && !below.length && rest.length < 2 && rest.every((x) => x.k === "num") ? { neg: neg !== sign.neg, c: rest[0] ?? num("1"), of: at.args[0]! } : null;
+  });
+  const [one, two] = logs;
+  if (!one || (ts.length === 2 && (!two || two.neg === one.neg || print(two.c) !== print(one.c)))) return out;
+  const both = two ? [one.of, two.of] : one.of.k === "bin" && one.of.op === "/" ? [one.of.a, one.of.b] : [];
+  const [p, q] = (one.neg ? both.reverse() : both) as [Ast, Ast];
+  if (!p || !q || [p, q].some((x) => x.k !== "call" || x.f !== "abs")) return out;
+  const minus = turned(f, v, (p as Extract<Ast, { k: "call" }>).args[0]!, (q as Extract<Ast, { k: "call" }>).args[0]!);
+  const log = call("ln", minus ? over(q, p) : over(p, q));
+  const t = one.c.k === "num" && Number(one.c.v) === 1 ? log : times([one.c, log]);
+  return minus ? { k: "neg", a: t } : t;
+}
+
+/** ln(x²+4)/2 goes before tan⁻¹(x/2)/2, unless the angle has a bracket and the logarithm no fraction. */
+function logFirst(out: Ast): Ast {
+  if (!isSum(out)) return out;
+  const ts = terms(out);
+  const of = ({ t }: Term, f: string) => factorsOf(t).top.find((x) => x.k === "call" && x.f === f) as Extract<Ast, { k: "call" }> | undefined;
+  const at = ts.findIndex((x) => !x.neg && of(x, "ln") && factorsOf(x.t).top.length < 3);
+  if (at < 1) return out;
+  const ratio = of(ts[at]!, "ln")!.args[0]!.k === "bin" && (of(ts[at]!, "ln")!.args[0]! as Extract<Ast, { k: "bin" }>).op === "/";
+  const before = ts.slice(0, at);
+  if (!before.every((x) => of(x, "tan⁻¹") && (ratio || !/[+-]/.test(print(of(x, "tan⁻¹")!))))) return out;
+  return sum([ts[at]!, ...before, ...ts.slice(at + 1)]);
 }
 
 /** Giac's antiderivative out of f, by v, written so. */
@@ -227,6 +355,9 @@ export function integralWritten(f: Ast, v: string, out: Ast): Ast {
   if (table) return canonical(table);
   const waved = wavePowers(canonical(f), v);
   if (waved) return waved;
-  const now = oneLog(halfAngles(rootLogs(out, v), f), f);
-  return print(now) === print(out) ? out : canonical(now);
+  const tidy = halfAngles(rootLogs(out, v), f);
+  const formed = rootsApart(canonical(f), v) ?? integralByForm(canonical(f), v, tidy);
+  if (formed) return formed;
+  const now = oneLog(tidy, f, v);
+  return logFirst(print(now) === print(out) ? out : canonical(now));
 }

@@ -146,7 +146,7 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
       // (x=1)=5 compares a condition with 5; 1<x<5 is one of its own.
       const l = wrap(a.a, lp < prec || (lp === 6 && (a.op === "=" || a.op === "≠")));
       // A right side that starts with a minus is bracketed: 8−(−2·π²), never 8--2·π².
-      const startsMinus = (x: Ast): boolean => x.k === "neg" || (x.k === "num" && x.v.startsWith("-")) || (x.k === "bin" && x.op !== "^" && startsMinus(x.a));
+      const startsMinus = (x: Ast): boolean => x.k === "neg" || (x.k === "num" && x.v.startsWith("-")) || (x.k === "bin" && x.op !== "^" && precOf(x.a) >= (PREC[x.op] ?? 0) && startsMinus(x.a));
       // The handheld's linear text also brackets a denominator that is π or a function's
       // value: 2/(π), ln(5)/(ln(3)), -x/(√(1-x^2)); but 1/x and 9/π^2 stay bare.
       const lone = a.op === "/" && ((a.b.k === "sym" && a.b.name === "π") || (a.b.k === "call" && a.b.f !== "index"));
