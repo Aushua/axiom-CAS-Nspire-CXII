@@ -905,7 +905,8 @@ export function toGiac(a: Ast, s: Ctx): string {
     case "sym":
       if (a.name === "") return "";
       if (isUnitName(a.name)) return unitToGiac(a.name);
-      return SYMS[a.name] ?? a.name;
+      // An answer sent back to be worked on has the user's names: e is e_, or it came back as ℯ. (theta is θ here, already renamed.)
+      return SYMS[a.name] ?? (a.name === "theta" ? a.name : giacName(a.name));
     case "str":
       return JSON.stringify(toGiacText(a.v));
     case "list":

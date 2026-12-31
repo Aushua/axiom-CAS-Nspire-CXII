@@ -261,6 +261,7 @@ describe.skipIf(!on)("On the engine", () => {
     ["cos(π/10)", "√(2*(√(5)+5))/4"],
     ["sin(π/5)", "√(-2*(√(5)-5))/4"],
     ["ln(3*x)-ln(x)", "ln(3)"],
+    ["(b+c)/2+(d+e)/2", "b/2+c/2+d/2+e/2"],
     ["ln(3*x)+ln(x)", "2*ln(x)+ln(3)"],
     ["ln(x^3)-ln(x)", "ln(x^3)-ln(x)"],
     ["centralDiff(sin(x),x)", "500.*(sin(x+0.001)-sin(x-0.001))"],
