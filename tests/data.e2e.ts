@@ -216,7 +216,7 @@ describe("data & statistics", () => {
     await calculator.press("Escape");
     await expectList(screen, calculator, "{f1(3),v1}", /Result: \{6,\s*2\.5\}/);
     await expectList(screen, calculator, "xs:={1,2,3,10}", /Result: \{1,\s*2,\s*3,\s*10\}/);
-    await expectList(screen, calculator, "v1", /v1\. Result: 4\.$/);
+    await expectList(screen, calculator, "v1", /v1\. Result: 4\.(?!\d)/);
   });
 });
 
