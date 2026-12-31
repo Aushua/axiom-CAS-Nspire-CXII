@@ -629,4 +629,30 @@ describe("tns files", () => {
 
     await expect(screen.getByRole("status")).toHaveText("vertex, rel1: (2.646, 0). vertex, rel1: (-2.646, 0)");
   });
+
+  test("tvm., stat. and run1. variables in a .tns are there on the Calculator, and go into the file it's saved as beside a new regression's", async ({ app, screen, browser }) => {
+    const made: CasDocument = {
+      title: "dotted",
+      active: 0,
+      pages: [newPage("calculator")],
+      pendingSym: { "1": ["tvm.n:=360.", "tvm.i:=5.5", "stat1.x̄:=4.5", "run1.time:={0,0.5,1}", "xs:={1,2,3,4}", "ys:={2,4,5,9}"] },
+    };
+    const calculator = await openTns(app, screen, "dotted", Buffer.from(exportTns(made, DEFAULT_SETTINGS).bytes));
+    const enter = async (line: string, result: RegExp) => {
+      for (const k of line) await calculator.press(k);
+      await calculator.press("Enter");
+      await screen.getByRole("status").filter({ hasText: result }).waitFor();
+    };
+    await enter("{tvm.n,tvm.i,stat1.n+1}", /Result: \{360\.,\s*5\.5,/);
+    await enter("run1.time", /Result: \{0,\s*0\.5,\s*1\}/);
+    await enter("LinRegMx xs,ys", /Linear Regression/);
+    await screen.getByRole("group", "Keypad").getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /File$/).tap();
+
+    const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+
+    const problem = decodeTns(new Uint8Array(readFileSync(file.absolutePath))).xml.get("Problem1.xml") ?? "";
+    const value = (name: string) => problem.split(`<n>${name}</n>`)[1]?.match(/<v>([^<]*)<\/v>/)?.[1];
+    expect(["tvm.n", "tvm.i", "stat1.\uf003", "run1.time", "stat.m", "stat.b", "stat.resid"].map(value)).toEqual(["360.", "5.5", "4.5", "{0,0.5,1}", "2.2", "−0.5", expect.stringMatching(/^\{0\.3/)]);
+  });
 });

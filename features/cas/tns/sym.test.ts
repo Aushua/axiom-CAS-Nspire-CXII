@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../engine/evaluate";
 import { encodeSource } from "../engine/program";
+import { packStats } from "../engine/stat-members";
 import { giacName } from "../engine/translate";
 import { newPage, type CasDocument } from "../state/document";
 import { decodeTns } from "./decode";
@@ -334,5 +335,16 @@ describe("a dotted group's variables (stat., tvm. and a data set's run1.)", () =
     expect([symName("stat1.Σx²"), symName("stat.\uF003")]).toEqual(["stat1.Σx²", "stat.x̄"]);
     expect(sameValue('[["n",8.]["b",−0.5]]', '[["n",8.0]["b",-0.5]]')).toBe(true);
     expect(sameValue('[["n",8.]]', '[["n",9.]]')).toBe(false);
+  });
+
+  it("writes a statistics command's results as the variables they are, and not one the command cleared", () => {
+    const line = packStats({ rows: [["Title", "Linear Regression (mx+b)"], ["RegEqn", "m*x+b"], ["m", 1.05], ["b", 2.7123456789012345], ["r²", 0.98], ["Resid", [0.5, -3]]], regEqn: "1.05*x+2.7123456789012345" });
+    const vars = definedVars([`${giacName("stat.n")}:=8.0`, line]);
+    expect(vars.get("stat.b")).toEqual({ t: 3, value: "2.7123456789012" });
+    expect(vars.get("stat.r²")?.value).toBe("0.98");
+    expect(vars.get("stat.resid")).toEqual({ t: 1, value: "{0.5,-3.}" });
+    expect(vars.get("stat.regeqn")).toEqual({ t: 6, params: "x", value: "1.05*x+2.7123456789012" });
+    expect(vars.get("stat.results")?.t).toBe(2);
+    expect([vars.has("stat.n"), vars.has("stat.stat"), vars.has("stat_results_")]).toEqual([false, false, false]);
   });
 });

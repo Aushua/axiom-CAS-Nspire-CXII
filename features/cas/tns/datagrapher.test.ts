@@ -41,7 +41,7 @@ describe("readDataGrapher", () => {
     expect(line.movable).toEqual({ m: 5.625, b: -0.75, lock: true });
   });
 
-  it("reads plotted functions, values and regressions without their names", () => {
+  it("reads plotted functions, values and regressions, and the variable each is", () => {
     const page = readDataGrapher(
       raw({
         x: "xs",
@@ -55,7 +55,12 @@ describe("readDataGrapher", () => {
         ],
       }),
     );
-    expect(page).toEqual({ plot: "scatter", x: "xs", y: "ys", functions: ["2*x+5"], values: ["mean(xs)"], regression: "QuadReg" });
+    expect(page).toEqual({ plot: "scatter", x: "xs", y: "ys", functions: ["2*x+5"], values: ["mean(xs)"], regression: "QuadReg", names: { functions: ["f1"], values: ["v1"] } });
+  });
+
+  it("reads the movable line's variable, and one list's upright line", () => {
+    expect(readDataGrapher(raw({ x: "xs", y: "ys", galileo: "0", movable: { slope: "2", intercept: "1", name: "m1" } }))).toMatchObject({ movable: { m: 2, b: 1 }, names: { movable: "m1" } });
+    expect(readDataGrapher(raw({ x: "xs", galileo: "1", movable: { slope: "2.5", intercept: "0", name: "m2", upright: true } }))).toMatchObject({ movable: { vx: 2.5 }, names: { movable: "m2" } });
   });
 });
 
@@ -90,6 +95,14 @@ describe("dataGrapherCard", () => {
     let k = 0;
     return { categorical: (n) => n === "cs", numbers: (n) => (n === "xs" ? [1, 4, 2] : n === "ys" ? [3, 6, 9] : undefined), fresh: (b) => `${b}${++k}` };
   };
+
+  it("names what's plotted as the page's variables", () => {
+    const card = dataGrapherCard({ plot: "scatter", x: "xs", y: "ys", functions: ["2*x"], values: ["mean(xs)"], movable: { m: 2, b: -1 }, names: { functions: ["f2"], values: ["v3"], movable: "m1" } }, lists());
+    expect(card).toContain("<dg:Expression>f2(x) := 2*x</dg:Expression>");
+    expect(card).toContain("<dg:Expression>v3 := mean(xs)</dg:Expression>");
+    expect(card).toContain('<dg:PlotLine type="Movable"><dg:SymName>m1</dg:SymName><dg:LineEquation>m1(x) := 2.0*x-1.0</dg:LineEquation>');
+    expect(dataGrapherCard({ plot: "dot", x: "xs", movable: { m: 0, b: 0, vx: 2.5 }, names: { movable: "m1" } }, lists())).toContain('<dg:PlotLine type="UnivarX"><dg:SymName>m1</dg:SymName><dg:LineEquation>m1 := 2.5</dg:LineEquation><dg:Slope>2.500');
+  });
 
   it("writes each plot's codes as a real CX II CAS does", () => {
     const card = (plot: DataStatsPage["plot"], x = "xs", y?: string) => dataGrapherCard({ plot, x, ...(y ? { y } : {}) }, lists());

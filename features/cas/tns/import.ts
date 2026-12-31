@@ -488,7 +488,7 @@ function card(c: Element, problem: number, files: Map<string, Uint8Array>, sym: 
 function dataGrapherFields(w: Element): RawDataGrapher {
   const plot = first(w, "DG_PLOT");
   const own = (name: string) => (plot ? kids(plot, name)[0]?.textContent ?? undefined : undefined);
-  const line = plot ? kids(plot, "PlotLine").find((l) => l.getAttribute("type") === "Movable") : undefined;
+  const line = plot ? kids(plot, "PlotLine").find((l) => /^(Movable|UnivarX)$/.test(l.getAttribute("type") ?? "")) : undefined;
   return {
     x: text(w, "XAttr"),
     y: text(w, "YAttr"),
@@ -498,7 +498,7 @@ function dataGrapherFields(w: Element): RawDataGrapher {
     whisker: own("WhiskerType"),
     binWidth: plot ? text(plot, "BinWidth") : undefined,
     binAlignment: plot ? text(plot, "BinAlignment") : undefined,
-    ...(line && own("ShowMoveableLine") === "1" ? { movable: { slope: text(line, "Slope"), intercept: text(line, "Intercept"), lock: text(line, "LockIntercept") } } : {}),
+    ...(line && Number(own("ShowMoveableLine")) > 0 ? { movable: { slope: text(line, "Slope"), intercept: text(line, "Intercept"), lock: text(line, "LockIntercept"), name: text(line, "SymName"), upright: line.getAttribute("type") === "UnivarX" } } : {}),
     elements: plot ? kids(plot, "PlotElement").map((e) => ({ type: text(e, "FunctionType").trim(), expression: text(e, "Expression") })) : [],
   };
 }

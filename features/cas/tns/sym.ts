@@ -18,7 +18,9 @@ import { print } from "../math/print";
 import { definedFunctions } from "../engine/client";
 import { inRadiansOnly } from "../engine/eval-limit";
 import { keptText } from "../engine/eval-source";
-import { userName } from "../engine/translate";
+import { statDefinitions, statNames } from "../engine/stat-members";
+import { decimalText } from "../engine/stats";
+import { giacName, userName } from "../engine/translate";
 import { definedSources, readLibraryLine, splitLines, type Definition } from "../engine/program";
 import { fromTiChars, outsideQuotes, toTiChars } from "./ti-text";
 
@@ -117,6 +119,15 @@ export function typedLines(source: string): string[] | null {
 export const blockText = (d: Pick<Definition, "kind" | "lines">, source?: string) =>
   toSymChars([d.kind, ...((source !== undefined && typedLines(source)) || d.lines), `End${d.kind}`].join("\r:"));
 
+/** A statistics command's results, one line in Axiom, as the variables they stand for, with those the command cleared; any other definition is itself. */
+function statisticsApart(d: string): string[] {
+  const names = statNames(d);
+  if (!names) return [d];
+  const digits = (t: string) => t.replace(/\d+\.\d*(?:e[-+]?\d+)?/gi, (n) => decimalText(Number(Number(n).toPrecision(14))).toLowerCase());
+  // stat.stat, which reads the results by their labels, is a function only the handheld can write.
+  return [`purge(${names.gone.map(giacName).join(",")})`, ...statDefinitions(d).filter((v) => !v.startsWith(`${giacName(`${names.group}.stat`)}(`)).map((v) => outsideQuotes(v, digits))];
+}
+
 /**
  * The variables a problem's engine definitions leave, by name, as <sym>
  * entries: numbers, expressions, lists, matrices, strings and one-line
@@ -136,7 +147,7 @@ export function definedVars(defs: string[]): Map<string, SymVar> {
     const mark = /^\s*cas_row_(\w+)_:=([01])\s*$/.exec(d);
     if (mark) rows[mark[2] === "1" ? "add" : "delete"](mark[1]!);
   }
-  for (const raw of defs) {
+  for (const raw of defs.flatMap(statisticsApart)) {
     const d = raw.trim();
     const purge = /^purge\((.*)\)$/.exec(d);
     if (purge) {

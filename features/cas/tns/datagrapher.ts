@@ -12,12 +12,14 @@
  *   Caption                 the list scattered over an empty page
  *   WhiskerType             0 extended whiskers, 1 the usual (outliers shown)
  *   Histogram               BinWidth and BinAlignment (Equal Bin Width's two fields)
- *   PlotLine type=Movable   the movable line: Slope, Intercept, LockIntercept
+ *   PlotLine type=Movable   the movable line: SymName (m1), Slope, Intercept, LockIntercept;
+ *                           UnivarX is one list's, Slope where it stands
  *   PlotElement             a plotted function (UserFunction, "f1(x) := …"), a plotted
  *                           value (UserValue, "v1 := …") or a regression (RegressionFunction,
  *                           "LinRegMx  xs,ys")
  */
 import type { DataPlot, DataStatsPage } from "../state/document";
+import { plotted as plottedAs } from "../data/plotted";
 import { autoBins, categoryCounts, categoryWindow, effectivePlot, fitWindow, logicalPage, splitGroups, swapWindow } from "../data/plot";
 
 /** A PlotElement: its FunctionType's name and its Expression. */
@@ -33,8 +35,8 @@ export type RawDataGrapher = {
   whisker?: string;
   binWidth?: string;
   binAlignment?: string;
-  /** ShowMoveableLine was 1: the movable line's Slope, Intercept and LockIntercept. */
-  movable?: { slope: string; intercept: string; lock?: string };
+  /** ShowMoveableLine was 1: the movable line's Slope, Intercept and LockIntercept, its variable, and whether it's one list's upright line. */
+  movable?: { slope: string; intercept: string; lock?: string; name?: string; upright?: boolean };
   elements: RawPlotElement[];
 };
 
@@ -70,17 +72,25 @@ export function readDataGrapher(raw: RawDataGrapher): DataGrapherFields {
   if (raw.movable) {
     const m = num(raw.movable.slope);
     const b = num(raw.movable.intercept);
-    if (m !== undefined && b !== undefined) out.movable = { m, b, ...(raw.movable.lock === "1" ? { lock: true } : {}) };
+    if (m !== undefined && raw.movable.upright) out.movable = { m: 0, b: 0, vx: m };
+    else if (m !== undefined && b !== undefined) out.movable = { m, b, ...(raw.movable.lock === "1" ? { lock: true } : {}) };
+    if (out.movable && raw.movable.name?.trim()) out.names = { movable: raw.movable.name.trim() };
   }
   for (const e of raw.elements) {
     const expr = e.expression.trim();
     if (e.type === "UserFunction") {
       // "f1(x) := 2*x+5": the page keeps the expression; f1 itself comes across with the problem's variables.
       const body = expr.replace(/^[^:=]*\(\s*\w+\s*\)\s*:=\s*/, "");
-      if (body) (out.functions ??= []).push(body);
+      if (body) {
+        (out.functions ??= []).push(body);
+        ((out.names ??= {}).functions ??= []).push(/^(\w+)\s*\(\s*\w+\s*\)\s*:=/.exec(expr)?.[1] ?? "");
+      }
     } else if (e.type === "UserValue") {
       const body = expr.replace(/^\s*\w+\s*:=\s*/, "");
-      if (body) (out.values ??= []).push(body);
+      if (body) {
+        (out.values ??= []).push(body);
+        ((out.names ??= {}).values ??= []).push(/^(\w+)\s*:=/.exec(expr)?.[1] ?? "");
+      }
     } else if (e.type === "RegressionFunction") {
       const cmd = /^\s*(\w+)/.exec(expr)?.[1];
       if (cmd && REGRESSIONS.has(cmd)) out.regression = cmd;
@@ -183,13 +193,17 @@ export function dataGrapherCard(p: DataGrapherFields, lists: DataLists): string 
     const extra = `<dg:FunctionSubType value="${subtype[0]}">${subtype[1]}</dg:FunctionSubType><dg:SubTypeHigh value="0"/><dg:Association>${esc(p.y)}</dg:Association>`;
     elements.push(element("Function", "RegressionFunction", 7, `${p.regression}  ${p.x},${p.y}`, extra, 1));
   }
-  for (const f of p.functions ?? []) elements.push(element("Function", "UserFunction", 6, f, "<dg:Association></dg:Association><dg:IndependentVar>x</dg:IndependentVar>"));
+  for (const [i, f] of (p.functions ?? []).entries()) elements.push(element("Function", "UserFunction", 6, p.names?.functions?.[i] ? `${p.names.functions[i]}(x) := ${f}` : f, "<dg:Association></dg:Association><dg:IndependentVar>x</dg:IndependentVar>"));
   // A plotted value is named, as the handheld names it ("v1 := mean(xs)"): given
   // bare, it draws the line but leaves the number off its label (checked on a
   // real CX II CAS).
-  for (const v of p.values ?? []) elements.push(element("value", "UserValue", 4, `${lists.fresh("v")} := ${v}`, "<dg:Association></dg:Association>"));
-  const movable = p.movable && p.x && p.y
-    ? `<dg:PlotLine type="Movable"><dg:Slope>${tiNum(p.movable.m)}</dg:Slope><dg:Intercept>${tiNum(p.movable.b)}</dg:Intercept><dg:ColorLine>65536</dg:ColorLine>` +
+  for (const [i, v] of (p.values ?? []).entries()) elements.push(element("value", "UserValue", 4, `${p.names?.values?.[i] || lists.fresh("v")} := ${v}`, "<dg:Association></dg:Association>"));
+  const upright = p.movable?.vx !== undefined && p.x && !p.y;
+  const [slope, intercept] = p.movable ? (upright ? [p.movable.vx!, 0] : [p.movable.m, p.movable.b]) : [0, 0];
+  const line = plottedAs(p).find((v) => v.kind === "movable");
+  const lineName = line ? `<dg:SymName>${line.name}</dg:SymName><dg:LineEquation>${line.name}${line.fn ? "(x)" : ""} := ${line.text}</dg:LineEquation>` : "";
+  const movable = p.movable && (upright || (p.x && p.y))
+    ? `<dg:PlotLine type="${upright ? "UnivarX" : "Movable"}">${lineName}<dg:Slope>${tiNum(slope)}</dg:Slope><dg:Intercept>${tiNum(intercept)}</dg:Intercept><dg:ColorLine>65536</dg:ColorLine>` +
       `<dg:LockIntercept>${p.movable.lock ? 1 : 0}</dg:LockIntercept><dg:DrawSquares>0</dg:DrawSquares></dg:PlotLine>`
     : "";
   // Its bins, automatic ones too: a histogram split by categories with none freezes the handheld as its page is
