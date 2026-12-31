@@ -658,14 +658,15 @@ export type CasDocument = {
   tnsFiles?: Record<string, string>;
   /**
    * An opened .tns's problem parts no page reads, by problem number, written
-   * back as they came: sym, the variables no statement here can carry
-   * (stat.results, a data set's run1.temperature); extra, what the problem
+   * back as they came: sym, the variables that are the handheld's own working
+   * (stat.stat, u1.initialterms: ownWorking in tns/sym.ts); results, each set of
+   * statistics results that came with a stat.stat, by its group; extra, what the problem
    * holds besides its variables and pages (a Vernier DataQuest page's data);
    * attrs, each variable's flags and colour (its entry's f and c) where they
    * aren't 0, as TI wrote them (a library's LibPriv data, a graphed function's colour);
    * consts, the arbitrary constants (c5, n1) its variables held as TI's own characters.
    */
-  tnsProblems?: Record<string, { sym?: string; extra?: string; attrs?: Record<string, [f: number, c: number]>; consts?: string[] }>;
+  tnsProblems?: Record<string, { sym?: string; results?: Record<string, string>; extra?: string; attrs?: Record<string, [f: number, c: number]>; consts?: string[] }>;
   /** An opened .tns's Document.xml: its settings Axiom doesn't have (a read-only lock, Graphs & Geometry's) and its rights go back as they came. */
   tnsDocument?: string;
 };

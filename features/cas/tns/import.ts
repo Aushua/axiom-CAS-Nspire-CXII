@@ -24,7 +24,7 @@ import { familySizes } from "../graphs/family";
 import { onItsGraph } from "./marks";
 import { readDataGrapher, type RawDataGrapher } from "./datagrapher";
 import { readDefinition } from "../engine/program";
-import { symAccess } from "./sym";
+import { ownWorking, symAccess, symName, toSymChars } from "./sym";
 import { setRow } from "../math/editor";
 import { fromTiChars, fromTiText, tiConstants } from "./ti-text";
 import { axiomLine } from "./program-text";
@@ -703,14 +703,15 @@ function namesFirst(sym: Map<string, SymEntry>): [string, SymEntry][] {
 /**
  * The problem's variables as statements to evaluate. Numbers, expressions,
  * lists, matrices, strings, functions and programs (with their library
- * access) come across; stat.* results and anything else with line breaks
- * don't yet, and are counted so the user can be told.
+ * access) come across, a dotted group's members too (stat.m, stat1.x̄,
+ * tvm.n, a data set's run1.time); anything else with line breaks doesn't,
+ * and is counted so the user can be told.
  */
 export function statements(sym: Map<string, SymEntry>): { run: string[]; skipped: number } {
   const run: string[] = [];
   let skipped = 0;
   for (const [name, e] of namesFirst(sym)) {
-    if (name.includes(".") || isSystem(e.f)) continue;
+    if (ownWorking(name, e.f) || isSystem(e.f)) continue;
     const lib = e.t === "6" || e.t === "7" ? symAccess(e.f) : "";
     const access = lib ? `${lib} ` : "";
     // Functions and programs written as blocks (Func … EndFunc, Prgm … EndPrgm) come across as their Define.
@@ -833,7 +834,7 @@ export function importTns(contents: TnsContents, title: string): Imported {
     const symEl = first(xml, "sym");
     if (symEl)
       for (const e of kids(symEl, "e")) {
-        const name = text(e, "n");
+        const name = symName(text(e, "n"));
         if (name) sym.set(name, { t: e.getAttribute("t") ?? "", f: e.getAttribute("f") ?? undefined, p: first(e, "p")?.textContent ?? undefined, v: fromTiChars(text(e, "v")).replace(/\r/g, "\n"), x: first(e, "x")?.textContent ?? undefined });
       }
     const st = statements(sym);
@@ -843,11 +844,10 @@ export function importTns(contents: TnsContents, title: string): Imported {
     // Rename (in the page sorter) names a problem; unnamed is "".
     const name = root.getAttribute("pbname")?.trim();
     if (name) problemNames[String(n)] = name;
-    // What no page reads is kept to be written back: variables with a dotted name (stat.results,
-    // a data set's run1.temperature), a system of differential equations (de1), and anything the problem holds besides its variables and
+    // What no page reads is kept to be written back: the handheld's own working (stat.stat, ownWorking), a system of differential equations (de1), and anything the problem holds besides its variables and
     // pages (a Vernier DataQuest page's <controller>: without it TI won't open the file).
     const xmlOf = (el: Element) => new XMLSerializer().serializeToString(el).replaceAll(' xmlns="urn:TI.Problem"', "");
-    const keptSym = symEl ? kids(symEl, "e").filter((e) => text(e, "n").includes(".") || isSystem(e.getAttribute("f"))).map(xmlOf).join("") : "";
+    const keptSym = symEl ? kids(symEl, "e").filter((e) => ownWorking(text(e, "n"), e.getAttribute("f") ?? undefined) || isSystem(e.getAttribute("f"))).map(xmlOf).join("") : "";
     const extra = Array.from(root.children).filter((k) => k.localName !== "sym" && k.localName !== "card").map(xmlOf).join("");
     // Each other variable's flags and colour, where TI set them: a library's LibPriv strings and
     // matrices keep their access, a graphed function its colour (the statements carry neither).
@@ -855,13 +855,16 @@ export function importTns(contents: TnsContents, title: string): Imported {
     if (symEl)
       for (const e of kids(symEl, "e")) {
         const at: [number, number] = [Number(e.getAttribute("f")) || 0, Number(e.getAttribute("c")) || 0];
-        if (text(e, "n") && !text(e, "n").includes(".") && !isSystem(e.getAttribute("f")) && (at[0] || at[1])) attrs[text(e, "n")] = at;
+        const name = symName(text(e, "n"));
+        if (name && !ownWorking(name, e.getAttribute("f") ?? undefined) && !isSystem(e.getAttribute("f")) && (at[0] || at[1])) attrs[name] = at;
       }
     const hasAttrs = Object.keys(attrs).length > 0;
     // The arbitrary constants the variables hold in TI's own characters (a library's deSolve results), to write back the same.
     const consts = symEl ? tiConstants(kids(symEl, "e").map((e) => text(e, "v")).join("\n")) : [];
+    // What says stat.stat is still the results' own: stat.results as it came.
+    const results = Object.fromEntries([...sym].flatMap(([name, e]) => { const g = /^(.*\.)results$/.exec(name)?.[1]; return g && sym.has(`${g}stat`) ? [[g, toSymChars(e.v)]] : []; }));
     if (keptSym || extra || hasAttrs || consts.length)
-      tnsProblems[String(n)] = { ...(keptSym ? { sym: keptSym } : {}), ...(extra ? { extra } : {}), ...(hasAttrs ? { attrs } : {}), ...(consts.length ? { consts } : {}) };
+      tnsProblems[String(n)] = { ...(keptSym ? { sym: keptSym } : {}), ...(Object.keys(results).length ? { results } : {}), ...(extra ? { extra } : {}), ...(hasAttrs ? { attrs } : {}), ...(consts.length ? { consts } : {}) };
     // Each card's own text, for the pages that keep it (matched by position, so only when the counts agree).
     const cardEls = kids(root, "card");
     const cardTexts = rawCards(contents.xml.get(`Problem${n}.xml`)!);

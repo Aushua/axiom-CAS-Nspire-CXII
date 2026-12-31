@@ -28,7 +28,7 @@ import { buildTns } from "./encode";
 import { fromBase64 } from "./decode";
 import { pageShape, pictureXml, tiBmp, unpng } from "./picture";
 import { readDefinition, splitArgs, type Definition } from "../engine/program";
-import { accessFlags, blockText, definedVars, fromSymChars, symType, toSymChars, typedLines, type SymVar } from "./sym";
+import { accessFlags, blockText, definedVars, fromSymChars, sameValue, symType, toSymChars, typedLines, type SymVar } from "./sym";
 import { tiLine, tiText, tiTree } from "./program-text";
 import { notesCardFields } from "../notes/tns";
 import { graphsCard, graphsSym, graphsUnwritten, otherSystems, sequenceSym, tiExpression, type UnwrittenKind } from "./geographer-write";
@@ -435,16 +435,21 @@ function programCard(p: Extract<Page, { kind: "program" }>): string {
 
 /** One <sym> entry; a block's carriage returns written &#13; so the XML keeps them. */
 const symEntry = (name: string, v: SymVar) =>
-  `<e t="${v.t}" f="${v.f ?? 0}" c="${v.c ?? 0}"><n>${esc(name)}</n>${v.params === undefined ? "" : `<p>${esc(v.params)}</p>`}<v>${esc(v.value).replace(/\r/g, "&#13;")}</v>${v.x === undefined ? "" : `<x>${esc(v.x)}</x>`}</e>`;
+  `<e t="${v.t}" f="${v.f ?? 0}" c="${v.c ?? 0}"><n>${esc(toSymChars(name))}</n>${v.params === undefined ? "" : `<p>${esc(v.params)}</p>`}<v>${esc(v.value).replace(/\r/g, "&#13;")}</v>${v.x === undefined ? "" : `<x>${esc(v.x)}</x>`}</e>`;
 
 /**
  * The file's own <sym> entries kept to go back (CasDocument.tnsProblems), without those now written
  * afresh (a sequence's u1.initialterms), and without its system of differential equations (de1, and
- * its solutions de1.x_01 …) once that's written afresh or no page has it any more.
+ * its solutions de1.x_01 …) once that's written afresh or no page has it any more. The
+ * function a set of statistics results has of its own (stat.stat) goes back while stat.results is what it came with (results).
  */
-const keptEntries = (kept: string, written: string, pages: Page[]) => {
+const keptEntries = (kept: string, results: Record<string, string>, written: string, pages: Page[]) => {
   const system = !written.includes("<n>de1</n>") && pages.some((p) => p.kind === "graphs" && (p.xml || p.des?.length));
-  return kept.replace(/<e [^>]*><n>([^<]*)<\/n>[\s\S]*?<\/e>/g, (e, name: string) => (written.includes(`<n>${name}</n>`) || (!system && /^de1(\.|$)/.test(name)) ? "" : e));
+  return kept.replace(/<e [^>]*><n>([^<]*)<\/n>[\s\S]*?<\/e>/g, (e, name: string) => {
+    const was = results[/^(.*\.)stat$/.exec(name)?.[1] ?? ""];
+    const now = was === undefined ? "" : /<v>([\s\S]*?)<\/v>/.exec(written.split(`<n>${name.slice(0, -4)}results</n>`)[1] ?? "")?.[1];
+    return written.includes(`<n>${name}</n>`) || (!system && /^de1(\.|$)/.test(name)) || (was !== undefined && (now === undefined || !sameValue(now, esc(was)))) ? "" : e;
+  });
 };
 
 /**
@@ -926,7 +931,7 @@ export function exportTns(doc: CasDocument, settings: Settings, definitions?: st
     const vars = symXml(pages, doc.pendingSym?.[String(n)] ?? [], defs, kept?.attrs, kept?.consts, degree, geo);
     xml.set(
       `Problem${i + 1}.xml`,
-      `${DECL}<prob xmlns="urn:TI.Problem" ver="1.0" pbname="${esc(doc.problemNames?.[String(n)] ?? "")}">${vars.replace(/<\/sym>$/, () => `${keptEntries(kept?.sym ?? "", vars, pages)}</sym>`)}${kept?.extra ?? ""}${cards.join("")}</prob>`,
+      `${DECL}<prob xmlns="urn:TI.Problem" ver="1.0" pbname="${esc(doc.problemNames?.[String(n)] ?? "")}">${vars.replace(/<\/sym>$/, () => `${keptEntries(kept?.sym ?? "", kept?.results ?? {}, vars, pages)}</sym>`)}${kept?.extra ?? ""}${cards.join("")}</prob>`,
     );
   });
   // The original file's entries no page wrote (a Notes page's picture, a Python library's module), as they came.

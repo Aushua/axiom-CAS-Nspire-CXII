@@ -33,6 +33,26 @@ import { fromTiChars, outsideQuotes, toTiChars } from "./ti-text";
 export const fromSymChars = fromTiChars;
 export const toSymChars = toTiChars;
 
+/**
+ * A dotted variable the handheld works out for itself and doesn't give a student to work with: a
+ * sequence's first terms (u1.initialterms), what a system of differential equations was drawn from
+ * (de1.x_01, and de1.y1_01, which reads them), and the function a set of statistics results keeps itself
+ * in (stat.stat). Kept as the file has it, and written back beside what it belongs to.
+ */
+export const ownWorking = (name: string, f?: string) => Boolean(Number(f) & 0x100) || /^de1\./.test(name) || /\.(stat|initialterms)$/.test(name);
+
+/**
+ * Whether two values' text say the same, however each writes its decimals (8. and 8.0): what tells
+ * that statistics results are still the ones the file came with.
+ */
+export function sameValue(a: string, b: string): boolean {
+  const plain = (s: string) => s.replace(/−/g, "-").replace(/\s+/g, "").replace(/\d+\.?\d*|\.\d+/g, (n) => String(Number(Number(n).toPrecision(12))));
+  return plain(a) === plain(b);
+}
+
+/** A variable's name from the file: TI's x̄ in stat.x̄ as Axiom's, and the ² of stat.r² left a letter, not a power. */
+export const symName = (name: string) => fromTiChars(name).replace(/\^2/g, "²");
+
 /** Library access from an entry's flags. */
 export function symAccess(f: string | undefined): "" | "LibPub" | "LibPriv" {
   const n = Number(f) || 0;
@@ -126,7 +146,7 @@ export function definedVars(defs: string[]): Map<string, SymVar> {
     const m = /^([^\s(:=]+)\s*(?:\(([^)]*)\))?\s*:=([\s\S]*)$/.exec(d);
     if (!m) continue;
     const name = userName(m[1]!);
-    if (name.endsWith("_") || name.includes(".") || blocks.has(name)) continue;
+    if (name.endsWith("_") || blocks.has(name)) continue;
     const body = m[3]!.trim();
     if (m[2] !== undefined) {
       // A compiled Func block ({return(…);}) is written from its source below.
@@ -213,7 +233,7 @@ export function storesToValue(defs: string[]): Map<string, number> {
     const m = /^([A-Za-z]\w*)\s*:=([\s\S]*)$/.exec(d);
     if (!m) return;
     const name = userName(m[1]!);
-    if (name.endsWith("_") || name.includes(".")) return;
+    if (name.endsWith("_")) return;
     // Names in it, outside its strings and past a number's exponent (2.5e-3).
     // A condition kept unevaluated, '(x=1) and (y=2)', is its own value already.
     const names = !m[2]!.startsWith("'") && /[A-Za-z]/.test(m[2]!.replace(/"(?:[^"]|"")*"/g, "").replace(/\d\.?\d*e[-+]?\d+/gi, ""));

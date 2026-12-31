@@ -8,11 +8,12 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "../engine/evaluate";
 import { encodeSource } from "../engine/program";
+import { giacName } from "../engine/translate";
 import { newPage, type CasDocument } from "../state/document";
 import { decodeTns } from "./decode";
 import { exportTns, pendingVar } from "./export";
 import { statements, type SymEntry } from "./import";
-import { definedVars, fromSymChars, listDigits, listVars, storedValueKey, storesToValue, symType, tiValue, toSymChars, typedLines, withStoredValues } from "./sym";
+import { definedVars, fromSymChars, listDigits, listVars, sameValue, storedValueKey, storesToValue, symName, symType, tiValue, toSymChars, typedLines, withStoredValues } from "./sym";
 
 const src = (text: string) => `src_${/Define\s+(?:Lib\w+\s+)?(\w+)/.exec(text)![1]}_:="${encodeSource(text)}"`;
 
@@ -298,5 +299,40 @@ describe("a variable's flags and colour from a .tns", () => {
     const xml = problem1(doc);
     expect(xml).toContain('<e t="6" f="0" c="255"><n>f1</n>');
     expect(xml).not.toContain("<n>f2</n>");
+  });
+});
+
+describe("a dotted group's variables (stat., tvm. and a data set's run1.)", () => {
+  // The types, names and values as a real CX II CAS saves them.
+  it("come across as statements and go back as the entries they were", () => {
+    const sym = new Map<string, SymEntry>([
+      ["stat.r²", { t: "3", v: "0.89661157648479" }],
+      ["stat.resid", { t: "1", v: "{0.5,−1.25}" }],
+      ["stat.regeqn", { t: "6", p: "x", v: "1.5*x+−0.25" }],
+      ["stat1.x̄", { t: "3", v: "4.5" }],
+      ["tvm.n", { t: "3", v: "10" }],
+      ["run1.time", { t: "1", f: "262144", v: "{0,1,2.5}" }],
+    ]);
+    const { run, skipped } = statements(sym);
+    expect([run, skipped]).toEqual([["stat.r²:=0.89661157648479", "stat.resid:={0.5,−1.25}", "Define stat.regeqn(x)=1.5*x+−0.25", "stat1.x̄:=4.5", "tvm.n:=10", "run1.time:={0,1,2.5}"], 0]);
+    expect(run.map((s) => pendingVar(s)!.slice(0, 1)[0])).toEqual([...sym.keys()]);
+  });
+
+  it("leave the handheld's own working out: stat.stat, a sequence's first terms, what a differential equation was drawn from", () => {
+    const sym = new Map<string, SymEntry>([["stat.stat", { t: "6", p: "x", v: "0" }], ["u1.initialterms", { t: "1", f: "256", v: "{1}" }], ["de1.y1_01", { t: "6", p: "x", v: "x" }], ["de1.x_01", { t: "1", f: "262400", v: "" }]]);
+    expect(statements(sym)).toEqual({ run: [], skipped: 0 });
+  });
+
+  it("are written from what the engine holds", () => {
+    expect([...definedVars([`${giacName("tvm.n")}:=10`, `${giacName("stat.x̄")}:=4.5`, `${giacName("stat.regeqn")}(x):=1.5*x-0.25`, `purge(${giacName("tvm.n")})`])]).toEqual([
+      ["stat.x̄", { t: 3, value: "4.5" }],
+      ["stat.regeqn", { t: 6, params: "x", value: "1.5*x-0.25" }],
+    ]);
+  });
+
+  it("reads TI's names, and knows two results are the same however their decimals are written", () => {
+    expect([symName("stat1.Σx²"), symName("stat.\uF003")]).toEqual(["stat1.Σx²", "stat.x̄"]);
+    expect(sameValue('[["n",8.]["b",−0.5]]', '[["n",8.0]["b",-0.5]]')).toBe(true);
+    expect(sameValue('[["n",8.]]', '[["n",9.]]')).toBe(false);
   });
 });
