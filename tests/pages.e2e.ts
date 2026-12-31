@@ -110,6 +110,25 @@ describe("pages", () => {
     await expect(screen.getByRole("button", /^Page 1\./)).toHaveCount(2);
   });
 
+  test("a polar graph is the problem's function r1(θ) on the Calculator, listed by var", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const keypad = screen.getByRole("group", "Keypad");
+    await keypad.getByRole("button", "menu").tap();
+    for (const k of ["3", "5", "2", "Enter"]) await calculator.press(k);
+    await screen.getByRole("img", /^Graph of r1/).waitFor();
+    await calculator.press("Control+i");
+    await screen.getByRole("menuitem", "1 Add Calculator").tap();
+    await screen.getByRole("status").filter({ hasText: "Page 1.2, Calculator" }).waitFor();
+
+    await calculator.pressSequentially("r1(1)+1");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("r1(1)+1. Result: 3");
+    await keypad.getByRole("button", /^var/).tap();
+    await expect(screen.getByRole("menuitem")).toHaveText([/r1$/]);
+  });
+
   test("returns to the first page from its tab", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

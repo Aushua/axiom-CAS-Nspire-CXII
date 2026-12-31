@@ -75,6 +75,7 @@ import * as fnt from "./table/fn-table";
 import type { FnTableState, TableFn } from "./table/fn-table";
 import { columnMenu, tableContextMenu } from "./table/table-menu";
 import { undrawnTruth } from "./engine/truth";
+import { curveVariables } from "./graphs/variables";
 import { curveDefinition, curveSettings, deBody, deDefinition, fnBody, listDefinition, pageDefinitions, polarXY, sequenceCalls, sequenceDefinition } from "./graphs/definitions";
 import { graphName, graphsOf } from "./graphs/family";
 import { recognise } from "./graphs/mathdraw";
@@ -976,6 +977,45 @@ export function CasApp() {
     }, 250);
     return () => clearTimeout(t);
   }, [storedGeo, activeProblem, engineReady]);
+
+  /**
+   * The problem's polar, parametric, relation and 3D graphs are its functions r1(θ), x1(t), rel1(x,y),
+   * z1(x,y) … (graphs/variables.ts): defined as each is graphed, and again as its text changes. One the
+   * student has defined since on the Calculator stays theirs until then.
+   */
+  const sentCurves = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!engineReady) sentCurves.current.clear();
+    // A page as its file has it (xml) brought its variables with it, and what it graphs without a name is none.
+    const curves = doc.pages.flatMap((pg) => (pg.kind === "graphs" && !pg.xml && problemOf(pg) === activeProblem ? curveVariables(pg) : []));
+    if (!engineReady || !curves.length) return;
+    let gone = false;
+    void (async () => {
+      const e = engine.current;
+      if (!e) return;
+      // Two pages with an r1 each: the first page's is the problem's.
+      for (const c of curves.filter((v, i) => curves.findIndex((o) => o.name === v.name) === i)) {
+        const key = `${activeProblem}:${c.name}`;
+        const was = sentCurves.current.get(key);
+        if (was === c.text) continue;
+        // There already as the document opens, or a variable of the student's own.
+        if (definedNames(e.saved).has(c.name) && (was === undefined || !definedFunctions(e.saved).has(c.name))) {
+          sentCurves.current.set(key, c.text);
+          continue;
+        }
+        const r = await evaluate(`Define ${c.name}(${c.params})=${c.text}`, e.giac, { settings: current.current.settings }).catch(() => null);
+        if (gone) return;
+        sentCurves.current.set(key, c.text);
+        if (!r?.ok) continue;
+        for (const d of definitionsOf(r)) e.remember(d);
+        // At once: another change may come before the rest are in.
+        setDefined(definedNames(e.saved));
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [doc.pages, activeProblem, engineReady]);
 
   /**
    * What the problem's Data & Statistics pages plot by hand is variables of the problem: f1(x), v1 and
