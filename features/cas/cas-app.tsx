@@ -981,25 +981,45 @@ export function CasApp() {
   /**
    * The problem's polar, parametric, relation and 3D graphs are its functions r1(θ), x1(t), rel1(x,y),
    * z1(x,y) … (graphs/variables.ts): defined as each is graphed, and again as its text changes. One the
-   * student has defined since on the Calculator stays theirs until then.
+   * student has defined since on the Calculator stays theirs until then. A graph taken off its page takes
+   * its function with it, f1 too (checked on a real CX II CAS).
    */
   const sentCurves = useRef(new Map<string, string>());
+  /** The page each graph's function was last on, by problem and name. */
+  const curvePages = useRef(new Map<string, number>());
   useEffect(() => {
     if (!engineReady) sentCurves.current.clear();
+    if (!engineReady) return;
+    const graphs = doc.pages.filter((pg): pg is GraphsPage => pg.kind === "graphs" && problemOf(pg) === activeProblem);
     // A page as its file has it (xml) brought its variables with it, and what it graphs without a name is none.
-    const curves = doc.pages.flatMap((pg) => (pg.kind === "graphs" && !pg.xml && problemOf(pg) === activeProblem ? curveVariables(pg) : []));
-    if (!engineReady || !curves.length) return;
+    const curves = graphs.flatMap((pg) => (pg.xml ? [] : curveVariables(pg)));
+    const held = new Set([...graphs.flatMap((pg) => curveVariables(pg).map((c) => c.name)), ...doc.pages.flatMap((pg) => (pg.kind === "datastats" && problemOf(pg) === activeProblem ? (pg.names?.functions ?? []) : []))]);
+    const taken = [...curvePages.current].flatMap(([key, id]) => {
+      const name = key.slice(`${activeProblem}:`.length);
+      return key.startsWith(`${activeProblem}:`) && !held.has(name) && graphs.some((pg) => pg.id === id) ? [name] : [];
+    });
+    for (const pg of graphs) for (const c of curveVariables(pg)) curvePages.current.set(`${activeProblem}:${c.name}`, pg.id);
+    if (!curves.length && !taken.length) return;
     let gone = false;
     void (async () => {
       const e = engine.current;
       if (!e) return;
+      for (const name of taken) {
+        const key = `${activeProblem}:${name}`;
+        const r = definedFunctions(e.saved).has(name) ? await evaluate(`DelVar ${name}`, e.giac, { settings: current.current.settings }).catch(() => null) : null;
+        if (gone) return;
+        curvePages.current.delete(key);
+        sentCurves.current.delete(key);
+        if (r?.ok) for (const d of definitionsOf(r)) e.remember(d);
+        setDefined(definedNames(e.saved));
+      }
       // Two pages with an r1 each: the first page's is the problem's.
       for (const c of curves.filter((v, i) => curves.findIndex((o) => o.name === v.name) === i)) {
         const key = `${activeProblem}:${c.name}`;
         const was = sentCurves.current.get(key);
         if (was === c.text) continue;
-        // There already as the document opens, or a variable of the student's own.
-        if (definedNames(e.saved).has(c.name) && (was === undefined || !definedFunctions(e.saved).has(c.name))) {
+        // There already as the document opens, or a variable of the student's own; an f1 typed on the page is stored as it's entered.
+        if (definedNames(e.saved).has(c.name) && (was === undefined || /^f\d/.test(c.name) || !definedFunctions(e.saved).has(c.name))) {
           sentCurves.current.set(key, c.text);
           continue;
         }

@@ -447,4 +447,20 @@ describe("drawings on a graph", () => {
     await expect.poll(() => browser.evaluate(() => getComputedStyle(document.querySelector('[data-gobj="label:f1"]')!).color)).toBe("rgb(255, 0, 0)");
     expect(numbers).toEqual(Array.from({ length: 15 }, (_, i) => String(i + 1)));
   });
+
+  test("a graph deleted from its page takes the function f1 with it", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const keypad = screen.getByRole("group", "Keypad");
+    for (const k of ["x", "Enter"]) await calculator.press(k);
+    await screen.getByRole("img", /^Graph of f1/).waitFor();
+    // On y = x, a third as high in this window as in clickGraph's.
+    await browser.evaluate(clickGraph, [5, 15, 2]);
+    await screen.getByRole("menuitem", /Delete$/).tap();
+    await screen.getByRole("img", /^Graph of no functions/).waitFor();
+
+    await keypad.getByRole("button", /^var/).tap();
+
+    await expect(screen.getByText("(no variables)")).toBeVisible();
+  });
 });
