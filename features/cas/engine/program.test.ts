@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { print } from "../math/print";
-import { compileFunc, compileProgram, definedSources, definitionText, encodeSource, parseBlock, readDefinition, readLibraryLine, runProgram, sourceText, splitLines } from "./program";
+import { compileFunc, compileProgram, definedSources, definitionText, encodeSource, errorCode, parseBlock, readDefinition, readLibraryLine, runProgram, sourceText, splitLines } from "./program";
 
 describe("lines and blocks", () => {
   it("split at : but not :=, quotes or brackets", () => {
@@ -131,6 +131,18 @@ describe("programs run step by step", () => {
     };
     const r = await runProgram(compileProgram(splitLines("Try:boom:Disp 1:Else:Disp 2:EndTry")), [], [], host);
     expect(r.display).toEqual([["2"]]);
+  });
+
+  it("errCode is the number of the error Try caught, and 0 before one and after ClrErr", async () => {
+    const host = fake();
+    const run = host.run;
+    host.run = async (t: string) => {
+      if (t === "boom") throw new Error("Error: Sizes do not match");
+      return run(t);
+    };
+    const r = await runProgram(compileProgram(splitLines("Disp errCode:Try:boom:Else:Disp errCode:ClrErr:EndTry:Disp errcode")), [], [], host);
+    expect(r.display).toEqual([["0"], ["240"], ["0"]]);
+    expect(["Error: Too few arguments", "Error: A test did not resolve to TRUE or FALSE", "Error: anything else"].map(errorCode)).toEqual([930, 20, 40]);
   });
 });
 

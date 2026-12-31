@@ -582,6 +582,28 @@ export type ProgramHost = {
   stopped?(): boolean;
 };
 
+/**
+ * errCode's number for an error, by the words Axiom says it in (each number read off a real CX II CAS for an
+ * entry Axiom answers so), and 40, an argument error, for any other.
+ */
+const ERROR_CODES: [message: RegExp, code: number][] = [
+  [/did not resolve/, 20],
+  [/Wrong kind of input|must be a number/, 210],
+  [/Sizes do not match/, 240],
+  [/Dimension/, 230],
+  [/Domain error|Invalid date/, 260],
+  [/vectors of/, 300],
+  [/needs an equation/, 320],
+  [/Inconsistent units/, 345],
+  [/name can't be used/, 620],
+  [/isn't a real number/, 800],
+  [/Singular matrix/, 890],
+  [/Syntax/, 910],
+  [/Too few arguments/, 930],
+  [/Too many arguments/, 940],
+];
+export const errorCode = (message: string) => ERROR_CODES.find(([m]) => m.test(message))?.[1] ?? 40;
+
 const MAX_STEPS = 200_000;
 const MAX_MS = 60_000;
 
@@ -601,10 +623,12 @@ export async function runProgram(
 ): Promise<{ display: string[][]; definitions: string[]; temps: string[]; value?: Ran }> {
   const local = new Map<string, string>();
   for (const n of [...params, ...prog.locals]) local.set(n.toLowerCase(), `${n.toLowerCase()}_prgm${level || ""}_`);
+  /** errCode: the number of the last error Try caught, 0 before one and after ClrErr. */
+  let code = 0;
   const rename = (text: string): string => {
-    if (!local.size) return text;
+    if (!local.size && !/errcode/i.test(text)) return text;
     const a = mapAst(parse(text), (x) =>
-      x.k === "sym" && local.has(x.name) ? { ...x, name: local.get(x.name)! } : x.k === "call" && local.has(x.f) ? { ...x, f: local.get(x.f)! } : x,
+      x.k === "sym" && x.name === "errCode" ? { k: "num", v: String(code) } : x.k === "sym" && local.has(x.name) ? { ...x, name: local.get(x.name)! } : x.k === "call" && local.has(x.f) ? { ...x, f: local.get(x.f)! } : x,
     );
     return print(a);
   };
@@ -698,6 +722,7 @@ export async function runProgram(
           break;
         case "clrErr":
           error = null;
+          code = 0;
           pc++;
           break;
         case "passErr":
@@ -721,6 +746,7 @@ export async function runProgram(
       const handler = handlers.pop();
       if (handler === undefined) throw e instanceof ProgramError ? e : new ProgramError(message.startsWith("Error") ? message : `Error: ${message}`);
       error = message;
+      code = errorCode(message);
       pc = handler;
     }
   }

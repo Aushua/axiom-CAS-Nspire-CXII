@@ -576,7 +576,9 @@ function inputError(a: Ast): string | null {
     return found;
   };
   const target = a.k === "bin" && a.op === "→" ? a.b : a.k === "define" ? a.lhs : null;
-  if (target && !(target.k === "sym" && !["π", "ℯ", "pi", "∞"].includes(target.name)) && !(target.k === "call" && /^\p{L}/u.test(target.f)) && !(target.k === "call" && target.f === "index"))
+  // errCode is Try's to set.
+  if (a.k === "bin" && a.op === ":=" && a.a.k === "sym" && a.a.name === "errCode") return "Error: That name can't be used";
+  if (target && !(target.k === "sym" && !["π", "ℯ", "pi", "∞", "errCode"].includes(target.name)) && !(target.k === "call" && /^\p{L}/u.test(target.f)) && !(target.k === "call" && target.f === "index"))
     return "Error: That name can't be used";
   mapAst(a, (x) => {
     if (err) return x;

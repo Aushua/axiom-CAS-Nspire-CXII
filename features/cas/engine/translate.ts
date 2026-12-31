@@ -186,7 +186,7 @@ export const userName = (name: string): string => RENAME_OUT[name] ?? name;
 
 // ans with no answer yet to stand for: Giac's Ans (its own ans is a function).
 // ? is the element under test in a countIf or sumIf criterion (the bound Q_ there).
-const SYMS: Record<string, string> = { "π": "pi", "ℯ": "e", "∞": "inf", i: "i", ans: "Ans", "?": "Q_" };
+const SYMS: Record<string, string> = { "π": "pi", "ℯ": "e", "∞": "inf", i: "i", ans: "Ans", errCode: "0", "?": "Q_" };
 
 /** Straight renames: our name → Giac name, same arguments. */
 const RENAME_FN: Record<string, string> = {
