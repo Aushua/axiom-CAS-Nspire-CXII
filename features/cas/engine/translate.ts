@@ -2042,7 +2042,8 @@ export function defineParts(input: Ast, s: Ctx): DefineParts | null {
   const params = lhs.args.map((p) => (p as { name: string }).name);
   const names: Record<string, string> = {};
   const body = mapAst(rhs, (y) => {
-    if (y.k !== "sym" || y.name in SYMS || y.name === "") return y;
+    // A unit isn't a variable: held, it came back as "_m_q_".
+    if (y.k !== "sym" || y.name in SYMS || y.name === "" || isUnitName(y.name)) return y;
     const giacName = RENAME_IN[y.name] ?? y.name;
     const held = params.includes(y.name) ? `${giacName}_p_` : `${giacName}_q_`;
     names[held] = giacName;
