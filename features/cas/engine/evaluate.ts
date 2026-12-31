@@ -29,8 +29,8 @@ import { partOf, quotientKept, sharedAmong } from "./eval-quotient";
 import { isPolynomial, seriesWritten } from "./eval-series";
 import { WHOLE } from "./catalog-functions";
 import { relationMaths } from "./eval-relmath";
-import { isTaken, typedRefusal } from "./eval-typed";
-import { argumentRefusal, wholeCounts } from "./eval-arguments";
+import { lineWritten } from "./tangent-form";
+import { typedRefusal } from "./eval-typed";
 import { refuseTruth } from "./truth";
 import { conversionArg, kindOf, rungeKutta, toBase, varInfo } from "./eval-catalog";
 import { bitwise, complexSolves, conditionEntry, conditionStored, withConditions } from "./eval-conditions";
@@ -1615,6 +1615,11 @@ async function evaluateCore(
     if (top.k === "call" && top.f === "tExpand" && top.args.length === 1 && !approx && withAns === top) output = (await tangentExpanded(top.args[0]!, (t) => nested(t, giac, opts))) ?? output;
     if (top.k === "call" && (top.f === "∫" || top.f === "integral") && top.args.length === 2 && top.args[1]!.k === "sym" && !approx && !tr.complex && opts.settings.angle === "rad" && !/∫/.test(print(output)))
       output = /\d\./.test(print(output)) ? redisplayed(decimalLogs(top.args[0]!, top.args[1]!.name, output), opts.settings.digits) : integralWritten(top.args[0]!, top.args[1]!.name, output);
+    if (top.k === "call" && (top.f === "tangentLine" || top.f === "normalLine") && withAns === top && !approx) {
+      const at = top.args[1];
+      const v = at?.k === "bin" && at.op === "=" ? at.a : at;
+      if (v?.k === "sym") output = lineWritten(output, v.name);
+    }
     // Real solutions only, each once, none from general solutions that are never real,
     // and a numeric search of a bounded domain when Giac gives up there.
     if ((hint === "solve" || hint === "zeros") && tr.vars?.length !== 0 && top.k === "call" && ["solve", "zeros"].includes(top.f))

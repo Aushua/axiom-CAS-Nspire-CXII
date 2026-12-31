@@ -47,7 +47,7 @@ export const has = (a: Ast, test: (x: Ast) => boolean): boolean => {
 };
 
 /** Commands whose second argument is a variable of their own: a call in seq(string(k),k,1,3) can't be worked out before k has a value. */
-const BINDS = new Set("Σ sumSeq Π seq seqGen limit lim ∫ integral d derivative nInt nDerivative solve cSolve nSolve zeros cZeros fMin fMax nfMin nfMax taylor series arcLen countIf sumIf".split(" "));
+const BINDS = new Set("Σ sumSeq Π seq seqGen limit lim ∫ integral d derivative nInt nDerivative solve cSolve nSolve zeros cZeros fMin fMax nfMin nfMax taylor series arcLen tangentLine normalLine countIf sumIf".split(" "));
 
 /** Commands that work out only the arguments they need: a call in one is bound as WAITS too. */
 const LAZY = new Set(["when", "piecewise"]);
