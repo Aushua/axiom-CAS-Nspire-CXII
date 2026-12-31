@@ -154,9 +154,9 @@ function lettersFromGiac(name: string): string | undefined {
   const out = name.slice(3, -1).replace(/_(\d+)_/g, (_, d: string) => String.fromCodePoint(Number(d)));
   return lettersToGiac(out) === name ? out : undefined;
 }
-/** A command of Giac's as an earlier Axiom saved it (α:=5 in a document), its names the way they're written now. */
+/** A command of Giac's as an earlier Axiom saved it (α:=5 or v_s:=5 in a document), its names the way they're written now. */
 export const lettersInGiac = (cmd: string): string =>
-  /[^\x00-\x7f]/.test(cmd) ? cmd.replace(/"(?:[^"]|"")*"|[A-Za-z\p{L}][\w\p{L}₀-₉]*/gu, (m) => (m[0] === '"' ? m : m.replace(/^(.*?)(_[pq]_)?$/s, (_, n: string, held = "") => (lettersToGiac(n) ?? n) + held))) : cmd;
+  /[^\x00-\x7f]|_[dfilsv]\b/.test(cmd) ? cmd.replace(/"(?:[^"]|"")*"|[A-Za-z\p{L}][\w\p{L}₀-₉]*/gu, (m) => (m[0] === '"' ? m : m.replace(/^(.*?)(_[pq]_)?$/s, (_, n: string, held = "") => (/^axunit_|_46_/.test(n) ? n : (lettersToGiac(n) ?? n)) + held))) : cmd;
 
 /** The renamed names, and any with letters Giac can't work with, looked up like a table. */
 const lookUp = (table: Record<string, string>, other: (name: string) => string | undefined) =>

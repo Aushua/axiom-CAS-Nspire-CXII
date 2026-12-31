@@ -311,7 +311,7 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | Quadratic Regression | `stat.a` | `1.` | ✓ |
 | Exponential Regression | `stat.b` | `2.` | ✓ |
 | z Interval | `zInterval 1,{1,2,3,4,5},0.95` | `[["Title","z Interval"]["CLower",2.10071]["CUpper",3.89929]["x̄",3.]["ME",0.899293]["sx := sₙ₋₁x",1.59164]["n",4.75]["σ",1.]]` | ✓ |
-| z Test | `zTest 0,1,{1,2,3},1,0` | `[["Title","z Test"]["Alternate Hyp","μ ≠ μ0"]["z",3.4641]["PVal",0.000532]["x̄",2.]["sx := sₙ₋₁x",1.]["n",3.]]` | ✓ |
+| z Test | `zTest 0,1,{1,2,3},1,0` | `[["Title","z Test"]["Alternate Hyp","μ ≠ μ0"]["z",3.4641]["PVal",0.000532]["x̄",2.]["sx := sₙ₋₁x",1.]["n",3.]["σ",1.]]` | ✓ |
 | 2-Sample z Test | `stat.z` | `-3.34108` | ✓ |
 | 2-Sample t Interval (pooled) | `stat.sp` | `2.62062` | ✓ |
 | 2-Prop z Test | `stat.z` | `-1.16855` | ✓ |

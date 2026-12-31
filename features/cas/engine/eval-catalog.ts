@@ -60,7 +60,9 @@ export async function varInfo(giac: Giac, locked: ReadonlySet<string>): Promise<
   const all = (await giac("VARS")).split(/[[\],\s]+/).filter(Boolean);
   // The engine's own names end in _ or have a capital; a program is only its source's.
   const own = all.map(userName).filter((n) => !/_$|[A-Z]/.test(n));
-  const programs = all.flatMap((n) => /^src_(.+)_$/.exec(n)?.[1] ?? []).map(userName);
+  const sources = all.filter((n) => /^src_\w+_$/.test(n));
+  const kept = sources.length ? await giac(`[${sources.join(",")}]`) : "";
+  const programs = [...kept.matchAll(/"[^"]*"/g)].flatMap((m) => /^\s*Define\s+(?:Lib(?:Pub|Priv)\s+)?([^\s(=]+)[^=]*=\s*Prgm\b/i.exec(decodeSource(m[0]) ?? "")?.[1]?.toLowerCase() ?? []);
   const names = [...new Set([...own, ...programs])].sort();
   if (!names.length) return text("NONE");
   const kinds = await kindsOf(names, giac);

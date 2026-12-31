@@ -67,5 +67,6 @@ describe("names with letters Giac can't work with", () => {
     expect(lettersInGiac('α:=5')).toBe(`${RENAME_IN["α"]}:=5`);
     expect(lettersInGiac('f(α_p_):=α_p_^2+x')).toBe(`f(${RENAME_IN["α"]}_p_):=${RENAME_IN["α"]}_p_^2+x`);
     expect(lettersInGiac('s:="α"')).toBe('s:="α"');
+    expect(lettersInGiac("v_i:=5*axunit_s+stat_46_s+u_2")).toBe(`${RENAME_IN["v_i"]}:=5*axunit_s+stat_46_s+u_2`);
   });
 });
