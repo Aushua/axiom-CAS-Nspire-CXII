@@ -139,13 +139,15 @@ const RENAMED: Record<string, string> = Object.assign(
   Object.fromEntries(Object.entries(RENAMES).map(([k, v]) => [v, k])),
 );
 
+/** An end Giac takes for a type: it kept v_s:=3 as the text "3", and made v_i:=2.5 the whole number 2 (_d, _f, _i, _l, _s, _v). */
+const TYPED = /_[dfilsv]$/;
 /**
  * A name with a letter outside a–z in it (ω, xα, é, x₁) under one Giac can
  * work with: it takes such a letter for a name but not for a variable, so
  * 2ω+3ω wasn't 5ω nor ω·ω ω². Each is its code between underscores: ω is uc_969_u.
  */
 const lettersToGiac = (name: string): string | undefined =>
-  /^[a-z\p{L}]/iu.test(name) && /[^\x00-\x7f]/.test(name) && !name.includes(".") && !/^[πℯ𝑖]$/u.test(name) ? `uc_${Array.from(name, (c) => (/[a-z0-9]/i.test(c) ? c : `_${c.codePointAt(0)}_`)).join("")}u` : undefined;
+  /^[a-z\p{L}]/iu.test(name) && (/[^\x00-\x7f]/.test(name) || TYPED.test(name)) && !name.includes(".") && !/^[πℯ𝑖]$/u.test(name) ? `uc_${Array.from(name, (c) => (/[a-z0-9]/i.test(c) ? c : `_${c.codePointAt(0)}_`)).join("")}u` : undefined;
 function lettersFromGiac(name: string): string | undefined {
   if (!/^uc_(?:[a-z0-9]|_\d+_)+u$/i.test(name)) return undefined;
   const out = name.slice(3, -1).replace(/_(\d+)_/g, (_, d: string) => String.fromCodePoint(Number(d)));
@@ -158,26 +160,28 @@ export const lettersInGiac = (cmd: string): string =>
 /** The renamed names, and any with letters Giac can't work with, looked up like a table. */
 const lookUp = (table: Record<string, string>, other: (name: string) => string | undefined) =>
   new Proxy(table, { get: (t, k) => (typeof k === "string" ? (t[k] ?? other(k)) : undefined) });
-export const RENAME_IN = lookUp(RENAMES, lettersToGiac);
-export const RENAME_OUT = lookUp(RENAMED, lettersFromGiac);
+export const RENAME_IN = lookUp(RENAMES, (n) => (/^\D.*\../u.test(n) ? groupToGiac(n) : lettersToGiac(n)));
+export const RENAME_OUT = lookUp(RENAMED, (n) => lettersFromGiac(n) ?? groupFromGiac(n));
 
 /**
  * A member of a variable group (stat.q₁x, aa.b) under a name Giac can hold:
  * the dot and every other character outside a–z and 0–9 is written as its
  * code between underscores, so stat.q₁x is stat_46_q_8321_x.
  */
-const groupToGiac = (name: string) => Array.from(name, (c) => (/[a-z0-9]/.test(c) ? c : `_${c.codePointAt(0)}_`)).join("");
-function groupFromGiac(name: string): string | null {
-  if (!name.includes("_46_") || !/^(?:[a-z0-9]|_\d+_)+$/.test(name)) return null;
+const spelled = (name: string) => Array.from(name, (c) => (/[a-z0-9]/.test(c) ? c : `_${c.codePointAt(0)}_`)).join("");
+/** stat.s would end in a type (TYPED), so its last letter is a code too. */
+const groupToGiac = (name: string) => spelled(name).replace(TYPED, (end) => `__${end.codePointAt(1)}_`);
+function groupFromGiac(name: string): string | undefined {
+  if (!name.includes("_46_") || !/^(?:[a-z0-9]|_\d+_)+$/.test(name)) return undefined;
   const out = name.replace(/_(\d+)_/g, (_, d: string) => String.fromCodePoint(Number(d)));
-  return out.includes(".") && groupToGiac(out) === name ? out : null;
+  return out.includes(".") && (groupToGiac(out) === name || spelled(out) === name) ? out : undefined;
 }
 /** The name Giac knows a user's variable or function by. */
-export const giacName = (name: string): string => RENAME_IN[name] ?? (name.includes(".") ? groupToGiac(name) : name);
+export const giacName = (name: string): string => RENAME_IN[name] ?? name;
 /** What a Graphs page's u1(n−1)-style sequence says at an n it has no term for (graphs/sequence.ts), and a u1(x) left in an answer. */
 export const SEQ_MISUSED = "Invalid use of a sequence";
 /** A Giac name back to the user's: Giac's reserved words and group members renamed on the way in. */
-export const userName = (name: string): string => RENAME_OUT[name] ?? groupFromGiac(name) ?? name;
+export const userName = (name: string): string => RENAME_OUT[name] ?? name;
 
 // ans with no answer yet to stand for: Giac's Ans (its own ans is a function).
 // ? is the element under test in a countIf or sumIf criterion (the bound Q_ there).

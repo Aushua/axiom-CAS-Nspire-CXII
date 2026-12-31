@@ -60,7 +60,8 @@ describe("names with letters Giac can't work with", () => {
   });
   it("reads each back", () => {
     for (const n of ["ω", "é", "xα", "x₁", "a_é", "θ1", "αx"]) expect(userName(RENAME_IN[n]!)).toBe(n);
-    for (const n of ["x", "uc_x", "π", "ℯ", "stat.x̄"]) expect(RENAME_IN[n]).toBeUndefined();
+    for (const n of ["x", "uc_x", "π", "ℯ"]) expect(RENAME_IN[n]).toBeUndefined();
+    expect(userName(RENAME_IN["stat.x̄"]!)).toBe("stat.x̄");
   });
   it("gives what an earlier Axiom saved the same names, strings and held parameters aside", () => {
     expect(lettersInGiac('α:=5')).toBe(`${RENAME_IN["α"]}:=5`);

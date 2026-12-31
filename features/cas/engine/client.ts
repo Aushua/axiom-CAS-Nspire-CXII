@@ -4,7 +4,8 @@ import { angleCommand, setupCommands, type Giac, type Settings } from "./evaluat
 import { inRadiansOnly } from "./eval-limit";
 import { readSource } from "./eval-source";
 import { noteIn } from "./program";
-import { lettersInGiac, userName } from "./translate";
+import { statCommands, statNames } from "./stat-members";
+import { giacName, lettersInGiac, userName } from "./translate";
 
 /**
  * The page's handle on the Giac worker (public/cas/worker.js). One command at
@@ -145,7 +146,7 @@ export class CasEngine {
       }, TIMEOUT_MS);
       const entry: Pending = { resolve: (out) => resolve({ out, timedOut: Boolean(entry.timedOut) }), reject, timer };
       this.pending.set(id, entry);
-      this.worker?.postMessage({ id, cmd });
+      this.worker?.postMessage({ id, cmd: statCommands(cmd) });
     });
   }
 
@@ -285,15 +286,18 @@ const STATS_DEF = /^stat_results_:=/;
  * replayed in between could have read the dropped one. A Graphs page's own
  * working on its sequences (g1SqR_, graphs/sequence.ts) is replaced too, as
  * each comes again whenever one of them is entered. So are the statistics
- * results (stat.r …, engine/eval-stats.ts), which a plot's regression stores
+ * results (stat.r …, engine/stat-members.ts), which a plot's regression stores
  * again each time it's shown, unless something since could have read them.
  */
 export function addDefinition(defs: string[], cmd: string): string[] {
   const own = /^g\d+Sq\w*_\(/.exec(cmd)?.[0];
   if (own) return [...defs.filter((d) => !d.startsWith(own)), cmd];
-  if (STATS_DEF.test(cmd)) {
-    const j = defs.findLastIndex((d) => /\bstat_/.test(d));
-    return j >= 0 && STATS_DEF.test(defs[j]!) ? [...defs.slice(0, j), ...defs.slice(j + 1), cmd] : [...defs, cmd];
+  const stats = statNames(cmd);
+  if (stats) {
+    // Only for all it left: a copy to stat1. keeps what stat1. had besides.
+    const j = defs.findLastIndex((d) => new RegExp(`\\b${giacName(stats.group)}_`).test(d));
+    const old = j >= 0 && statNames(defs[j]!);
+    return old && old.own.every((n) => stats.own.includes(n) || stats.gone.includes(n)) ? [...defs.slice(0, j), ...defs.slice(j + 1), cmd] : [...defs, cmd];
   }
   const name = LITERAL_DEF.exec(cmd.trim())?.[1];
   if (!name) return [...defs, cmd];
@@ -313,6 +317,12 @@ export function addDefinition(defs: string[], cmd: string): string[] {
 export function definedNames(defs: string[]): Set<string> {
   const out = new Set<string>();
   for (const raw of defs) {
+    const stats = statNames(raw);
+    if (stats) {
+      for (const n of stats.gone) out.delete(n);
+      for (const n of stats.own) out.add(n);
+      continue;
+    }
     const d = lettersInGiac(raw.trim());
     const purge = /^purge\((.*)\)$/.exec(d);
     if (purge) {
@@ -332,6 +342,12 @@ export function definitionsFor(defs: string[], name: string): string[] {
   let out: string[] = [];
   for (const raw of defs) {
     const d = raw.trim();
+    const stats = name.includes(".") ? statNames(d) : null;
+    if (stats) {
+      if (stats.own.includes(name)) out = [d];
+      else if (stats.gone.includes(name)) out = [];
+      continue;
+    }
     const purge = /^purge\((.*)\)$/.exec(d);
     if (purge) {
       if (purge[1]!.split(",").some((n) => userName(n.trim()) === name)) out = [];

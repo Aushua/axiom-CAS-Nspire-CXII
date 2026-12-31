@@ -445,7 +445,7 @@ async function modeCommand(text: string, settings: Settings, giac: Giac, opts: O
 /** Locked names are kept in the engine as one string, so a restart keeps them locked. */
 const LOCKED = "locked_";
 
-async function lockedNames(giac: Giac): Promise<Set<string>> {
+export async function lockedNames(giac: Giac): Promise<Set<string>> {
   const raw = (await giac(LOCKED)).trim();
   const m = /^"(.*)"$/.exec(raw);
   return new Set(m ? m[1]!.split(",").filter(Boolean) : []);
@@ -489,6 +489,8 @@ async function lockCommand(text: string, giac: Giac, opts: Opts, evaluate: Evalu
   if (lock) {
     const names = splitArgs(lock[2]!).map((n) => n.toLowerCase());
     for (const n of names) if (!/^[a-z][\w.]*$/.test(n)) return { ok: false, input, error: "Error: Invalid variable name" };
+    // The handheld's own groups, which it goes on writing to.
+    if (names.some((n) => /^(stat|tvm|iostr)\./.test(n))) return { ok: false, input, error: "Error: A stat. or tvm. variable can't be locked" };
     const on = lock[1]!.toLowerCase() === "lock";
     for (const n of names) {
       if (!on) locked.delete(n);

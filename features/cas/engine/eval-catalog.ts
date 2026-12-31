@@ -40,6 +40,21 @@ export async function kindOf(name: string, giac: Giac, row: (name: string) => st
   return text(["integer", "rational", "real"].includes(type) && !/^(true|false)$/.test(value) ? "NUM" : "EXPR");
 }
 
+/** What each of these variables holds, all in one go: for the var key's list, which has every variable of the problem. */
+export async function kindsOf(names: string[], giac: Giac): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!names.length) return out;
+  const each = (name: string) => {
+    const n = giacName(name);
+    const list = `ifte(cas_row_${n}_==1,2,ifte(size(${n})==0,1,ifte(type(${n}[0])==DOM_LIST,2,1)))`;
+    // A name with no value is a program's: the engine keeps only its text.
+    return `ifte(type(${n})==DOM_FUNC,3,ifte(type(${n})==DOM_LIST,${list},ifte(type(${n})==DOM_STRING,4,ifte(string(${n})=="true" or string(${n})=="false",5,ifte(type(${n})==DOM_INT or type(${n})==DOM_RAT or type(${n})==DOM_FLOAT,0,ifte(string(${n})=="${n}",6,5))))))`;
+  };
+  const kinds = (await giac(`[${names.map(each).join(",")}]`)).replace(/^\s*(list)?\[|\]\s*$/g, "").split(",");
+  names.forEach((n, i) => out.set(n, ["NUM", "LIST", "MAT", "FUNC", "STR", "EXPR", "PRGM"][Number(kinds[i])] ?? "EXPR"));
+  return out;
+}
+
 /** The kind of a value given to a function, as its answer reads. */
 export function kindOfValue(a: Ast): Ast {
   const nested = a.k === "list" && a.items[0]?.k === "list";

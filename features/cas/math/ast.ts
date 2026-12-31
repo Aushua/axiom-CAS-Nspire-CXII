@@ -220,6 +220,13 @@ const SQUARED_MEMBERS = new Set(["r", "adjr", "Σx", "Σy", "χ"]);
  */
 const foldMember = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase()).replace(//g, "x̄").normalize("NFC");
 
+/** The commands that take a whole group of variables, and the command an entry's last part starts with. */
+const NAMES_GROUP = new Set(["CopyVar", "DelVar"]);
+const commandOf = (toks: Tok[]): string => {
+  const first = toks[toks.findLastIndex((t) => "v" in t && t.v === ":") + 1];
+  return first?.t === "id" ? first.v : "";
+};
+
 /** `asTyped` leaves names' case alone: Giac's answers (Gamma) aren't a person's typing. */
 export function tokenize(src: string, asTyped = false): Tok[] {
   const out: Tok[] = [];
@@ -321,6 +328,13 @@ export function tokenize(src: string, asTyped = false): Tok[] {
         while (i < chars.length && isMemberPart(peek())) m += take();
         if (peek() === "²" && SQUARED_MEMBERS.has(foldMember(m))) m += take();
         out.push({ t: "id", v: `${foldMember(v)}.${foldMember(m)}`, space });
+        space = false;
+        continue;
+      }
+      // stat., mine.: a whole group, named to CopyVar or DelVar.
+      if (!asTyped && peek() === "." && !isDigit(peek(1)) && NAMES_GROUP.has(commandOf(out))) {
+        i++;
+        out.push({ t: "id", v: `${foldMember(v)}.`, space });
         space = false;
         continue;
       }

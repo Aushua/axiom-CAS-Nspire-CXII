@@ -34,12 +34,13 @@ import { chainedValues, openPieces } from "./eval-given";
 import { callsComplex, definedPair, parsedSource, sourceNote, steadily } from "./eval-source";
 import { decodeSource, readDefinition, sourceVar } from "./program";
 import { eigenvalues, eigenvectors } from "./eigen";
-import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, powerOfE, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError } from "./translate";
+import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, powerOfE, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError, userName } from "./translate";
 import { inputWarning, warning, type Warning } from "./warnings";
 import { programEntry, shownCalls, type ProgramIO } from "./eval-program";
 import { factorCommand, vectorConversion } from "./eval-matrix";
-import { correlationMatrix, statistics, statResults, statVariables } from "./eval-stats";
-import { copyVar, financeCalls, numericFinance, OMITTED } from "./eval-finance";
+import { copyVar, correlationMatrix, delGroups, statistics, statResults, statVariables } from "./eval-stats";
+import { regressionCall } from "./stat-members";
+import { financeCalls, numericFinance, OMITTED } from "./eval-finance";
 import { domainCommand } from "./eval-domain";
 import { joinRelations, oriented, relationEntry } from "./eval-relation";
 import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
@@ -814,10 +815,10 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   // With no answer before it (a new document), ans is an error,
   // never whatever Giac last worked out.
   if (!opts.ans && namesAns(input)) return { ok: false, input, error: "Error: No earlier answer to use" };
-  if (input.k === "call" && input.f === "CopyVar") return copyVar(input, giac, opts.settings);
+  if (input.k === "call" && input.f === "CopyVar") return withRegression(await copyVar(input, giac, inner), giac, opts);
   const parts = await formOnParts(input, giac, opts);
   if (parts) return parts;
-  if (input.k === "call" && (STAT_COMMANDS.has(input.f) || TEST_COMMANDS.has(input.f))) return statistics(withAnswer(input, opts.ans) as typeof input, giac, opts.settings);
+  if (input.k === "call" && (STAT_COMMANDS.has(input.f) || TEST_COMMANDS.has(input.f))) return withRegression(await statistics(withAnswer(input, opts.ans) as typeof input, giac, opts.settings), giac, opts);
   if (input.k === "call" && input.f === "corrMat") return correlationMatrix(withAnswer(input, opts.ans) as typeof input, giac, opts.settings);
   const results = await statResults(input, giac, opts.settings);
   if (results) return results;
@@ -849,7 +850,7 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
     const output = await polar(r.output);
     return { ...r, output, outputText: print(output) };
   }
-  const stats = await statVariables(input, giac);
+  const stats = await statVariables(await delGroups(input, giac), giac);
   let typed = handheldForms(withAnswer(stats, opts.ans));
   if (hasParts(typed)) {
     const held = await containerVars(typed, giac);
@@ -2011,7 +2012,11 @@ async function lateBinding(a: Ast, hint: string | undefined, giac: Giac, opts: {
     arity = pair[0].args.length;
     if (userCalls(pair[1], name).size) own = { name, src: print({ k: "define", lhs: pair[0], rhs: pair[1] }) };
   } else if (hint === "delvar" && a.k === "call") {
-    changed = a.args.flatMap((x) => (x.k === "sym" ? [x.name] : []));
+    changed = a.args.flatMap((x) => (x.k === "sym" ? [userName(x.name)] : []));
+  } else if (hint === "stats" && a.k === "call") {
+    // A new regression's equation (regressionCall): f1(x):=stat.regeqn(x) follows it.
+    changed = [a.f];
+    arity = a.args.length || undefined;
   } else return [];
   const raw = (await giac(DEPENDS)).trim();
   const flat = [...raw.matchAll(/"([^"]*)"/g)].map((m) => m[1]!);
@@ -2054,6 +2059,13 @@ async function lateBinding(a: Ast, hint: string | undefined, giac: Giac, opts: {
     if (r.ok) defs.push(...(r.definitions ?? []), ...(r.definition ? [r.definition] : []));
   }
   return defs;
+}
+
+/** A statistics command's answer, or a group's copy, with the functions that call its equation defined again. */
+async function withRegression(r: EvalResult, giac: Giac, opts: TextOpts): Promise<EvalResult> {
+  const call = r.ok && r.definition ? regressionCall(r.definition) : null;
+  const again = r.ok && call ? await lateBinding(call, "stats", giac, opts) : [];
+  return r.ok && again.length ? { ...r, definitions: [...(r.definitions ?? []), ...again] } : r;
 }
 
 /** A condition stored in a name unevaluated, w:='(x=1) and (y=2)', so it's still one when the name is used (eval-conditions.ts). */
