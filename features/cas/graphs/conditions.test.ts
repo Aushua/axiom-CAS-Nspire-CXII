@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
 import { newPage, type GraphsPage } from "../state/document";
-import { conditioned, conditionNames, conditionsOf, setConditions } from "./conditions";
+import { axesColour, conditioned, conditionNames, conditionsOf, setConditions } from "./conditions";
 import { deleteObjs } from "./targets";
 
 const base = newPage("graphs") as GraphsPage;
@@ -42,6 +42,17 @@ describe("Set Conditions on a Graphs page's own objects", () => {
     // Hidden, it leaves the graph the graph's own condition.
     expect([three.functions[0], three.hiddenLabels]).toEqual([page.functions[0], ["label:f1"]]);
     expect(three.relations![0]!.colour).toBe("#ff0000");
+  });
+
+  it("the axes' Line Color is theirs and their names', a shown name's own goes over it, and a number's is its own", () => {
+    const p = given({ axes: { show: "a<5", line: "3" }, "axis:y": { show: "a=2", line: "1" }, "axis:xmax": { line: "4" }, "axis:ymin": { show: "a>9" } });
+    const at = (a: number) => conditioned(p, { a }, "rad");
+    expect([2, 3].map((a) => axesColour(at(a)))).toEqual(["#000080", "#3399ff"]);
+    expect(at(6).axisLooks).toMatchObject({ axes: { hide: true }, "axis:xmax": { hide: false, line: "#008000" }, "axis:ymin": { hide: true } });
+    expect(conditionNames(p)).toContain("a");
+    expect(conditionsOf(p, "axis:xmax")).toEqual({ line: "4" });
+    expect(setConditions({ ...page, axes: false }, "axes", { show: "a>0" }).axes).toBe(true);
+    expect(["axes", "axis:y", "axis:xmax", "axis:ymin"].reduce((q, k) => setConditions(q, k, undefined), p).axisConds).toBeUndefined();
   });
 
   it("leaves a page with none as it is, and one whose Show When has no value showing", () => {

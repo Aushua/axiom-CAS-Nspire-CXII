@@ -567,6 +567,7 @@ describe("Set Conditions on everything else on a graph", () => {
     customPlots: [{ n: 1, x: 1, y: 2, cond: { show: "a>1" } }],
     texts: [{ x: 1, y: 2, text: "hello", cond: { show: "a=2", line: "8" } }],
     labelConds: { "label:f1": { show: "a=2", line: "6" }, "label:u2": { show: "a>2" } },
+    axisConds: { axes: { show: "a<5", line: "3" }, "axis:x": { show: "a>3" }, "axis:y": { show: "a>4" }, "axis:xmin": { line: "4" }, "axis:xmax": { show: "a>1" }, "axis:ymin": { line: "5" }, "axis:ymax": { line: "6" }, "axis:xscl": { line: "7" }, "axis:yscl": { show: "a=2" } },
   });
   const conds = (g: ReturnType<typeof readGeoGrapher>) => [...g.relations, ...g.parametrics, ...g.sequences, ...g.customPlots, ...g.texts].map((o) => o.cond);
 
@@ -574,9 +575,15 @@ describe("Set Conditions on everything else on a graph", () => {
     const g = readGeoGrapher(rawObjects(graphsCard(page)));
     expect(conds(g)).toEqual([line, { line: "a+3" }, { show: "a=2" }, { line: "7" }, undefined, { show: "a>1" }, { show: "a=2", line: "8" }]);
     expect(g.labelConds).toEqual(page.labelConds);
+    expect(g.axisConds).toEqual(page.axisConds);
     expect(graphsUnwritten(page)).toEqual([]);
     // The variable they read, which the handheld works them out again for as it changes.
     expect(rawObjects(graphsCard(page)).find((o) => o.fields.r_dexpr !== undefined)?.fields.expr).toBe("a");
+  });
+
+  it("an axis' name has its Line Color on the axes, as on the name it freezes the handheld", () => {
+    const g = readGeoGrapher(rawObjects(graphsCard({ ...page, axisConds: { axes: { show: "a<5", line: "3" }, "axis:y": { show: "a>4", line: "a+1" } } })));
+    expect(g.axisConds).toEqual({ axes: { show: "a<5", line: "a+1" }, "axis:y": { show: "a>4" } });
   });
 
   it("a graph, a text or a label the handheld saved while its Show When was false isn't hidden for good", () => {
@@ -585,6 +592,7 @@ describe("Set Conditions on everything else on a graph", () => {
     expect(conds(g)).toHaveLength(7);
     expect([...g.relations, ...g.parametrics, ...g.customPlots].map((o) => o.hidden)).toEqual([undefined, undefined, undefined, undefined]);
     expect(g.hiddenLabels).toEqual([]);
+    expect(g.axes).toBe(true);
   });
 });
 

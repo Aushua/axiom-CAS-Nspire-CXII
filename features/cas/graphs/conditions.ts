@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
  * Set Conditions (Conditional Attributes) on a Graphs page's relations,
- * parametric and polar curves, sequences, Custom plots, texts and labels:
+ * parametric and polar curves, sequences, Custom plots, texts, labels and axes:
  * where each keeps its three expressions, and the page as they have it drawn.
  * A function's own are worked out by the engine as it's plotted
  * (graphs-app.tsx), a drawing's by geometry-app.tsx.
@@ -10,13 +10,15 @@
  * curve or a region's edge, and its label; Fill Color a region. A text's
  * words take its Line Color. A label's Show When hides the label alone, but
  * its Line Color colours its graph too, over the graph's own, while the label
- * shows.
+ * shows. The axes' Line Color colours them and their names, one of whose own
+ * does the same over it, and a number's only itself; numbers and the grid stay
+ * while the axes' Show When hides them.
  */
 import { evalNumber, freeNames, type AngleUnit } from "../geometry/numeric";
 import type { GeoCond } from "../geometry/model";
 import type { GraphFunction, GraphsPage } from "../state/document";
 import { conditionColour } from "./colours";
-import { objOf } from "./targets";
+import { isAxisPart, objOf } from "./targets";
 
 /** What an object's conditions make of it now: hidden, and the colours its numbers pick. */
 export type Look = { hide: boolean; line?: string; fill?: string };
@@ -28,17 +30,17 @@ export function lookOf(cond: GeoCond, vars: Record<string, number>, angle: Angle
 }
 
 /** The names a page's graphs', labels' and texts' conditions use, for the shell to read their values. */
-export const conditionNames = (p: Partial<Pick<GraphsPage, "relations" | "parametrics" | "sequences" | "customPlots" | "texts" | "labelConds">>): string[] =>
+export const conditionNames = (p: Partial<Pick<GraphsPage, "relations" | "parametrics" | "sequences" | "customPlots" | "texts" | "labelConds" | "axisConds">>): string[] =>
   [...(p.relations ?? []), ...(p.parametrics ?? []), ...(p.sequences ?? []), ...(p.customPlots ?? []), ...(p.texts ?? [])]
     .map((o) => o.cond)
-    .concat(Object.values(p.labelConds ?? {}))
+    .concat(Object.values(p.labelConds ?? {}), Object.values(p.axisConds ?? {}))
     .flatMap((c) => (c ? [c.show, c.line, c.fill] : []))
     .flatMap((src) => (src ? freeNames(src) : []));
 
 /** A sequence's or a Custom plot's key (u1, p1), which isn't an object of its own to the pointer (targets.ts). */
 const PLOTTED = /^([up])(\d+)$/;
 
-/** Change one object's conditions, by its key (targets.ts's, with u1 and p1 for a sequence and a Custom plot). */
+/** Change one object's conditions, by its key (targets.ts's, with u1 and p1 for a sequence and a Custom plot, and an AxisPart). */
 export function setConditions(p: GraphsPage, key: string, cond: GeoCond | undefined): GraphsPage {
   // One with a Show When isn't hidden any other way: setting it shows the object (checked on a real CX II CAS).
   const put = <T extends { cond?: GeoCond; hidden?: boolean }>(o: T): T => ({ ...o, cond, ...(cond?.show ? { hidden: undefined } : {}) });
@@ -46,6 +48,11 @@ export function setConditions(p: GraphsPage, key: string, cond: GeoCond | undefi
   if (plotted) {
     const n = Number(plotted[2]);
     return plotted[1] === "u" ? { ...p, sequences: p.sequences?.map((s) => (s.n === n ? put(s) : s)) } : { ...p, customPlots: p.customPlots?.map((c) => (c.n === n ? put(c) : c)) };
+  }
+  if (isAxisPart(key)) {
+    const { [key]: _was, ...rest } = p.axisConds ?? {};
+    const axisConds: GraphsPage["axisConds"] = cond ? { ...rest, [key]: cond } : rest;
+    return { ...p, axisConds: Object.keys(axisConds).length ? axisConds : undefined, ...(key === "axes" && cond?.show ? { axes: true } : {}) };
   }
   const o = objOf(key);
   if (o?.kind === "rel") return { ...p, relations: p.relations?.map((r) => (r.n === o.n ? put(r) : r)) };
@@ -62,6 +69,7 @@ export function setConditions(p: GraphsPage, key: string, cond: GeoCond | undefi
 export function conditionsOf(p: GraphsPage, key: string): GeoCond | undefined {
   const plotted = PLOTTED.exec(key);
   if (plotted) return (plotted[1] === "u" ? p.sequences : p.customPlots)?.find((s) => s.n === Number(plotted[2]))?.cond;
+  if (isAxisPart(key)) return p.axisConds?.[key];
   const o = objOf(key);
   if (o?.kind === "fn") {
     const f = p.functions.find((q) => q.n === o.n);
@@ -75,7 +83,8 @@ export function conditionsOf(p: GraphsPage, key: string): GeoCond | undefined {
 
 /** The page as these conditions have it drawn: what they hide hidden, and the rest in the colours they pick. Only for drawing, never to keep. */
 export function conditioned(p: GraphsPage, vars: Record<string, number>, angle: AngleUnit): GraphsPage {
-  if (!p.labelConds && ![p.relations, p.parametrics, p.sequences, p.customPlots, p.texts].some((l) => l?.some((o) => o.cond))) return p;
+  if (!p.labelConds && !p.axisConds && ![p.relations, p.parametrics, p.sequences, p.customPlots, p.texts].some((l) => l?.some((o) => o.cond))) return p;
+  const axisLooks = p.axisConds && (Object.fromEntries(Object.entries(p.axisConds).map(([k, c]) => [k, lookOf(c, vars, angle)])) as GraphsPage["axisLooks"]);
   const labels = new Map(Object.entries(p.labelConds ?? {}).map(([k, c]) => [k, lookOf(c, vars, angle)]));
   /** The colour a graph's label gives it, while that's shown. */
   const byLabel = (name: string) => {
@@ -102,6 +111,13 @@ export function conditioned(p: GraphsPage, vars: Record<string, number>, angle: 
     sequences: draw(p.sequences, (s) => `u${s.n}`),
     customPlots: draw(p.customPlots, (c) => `p${c.n}`),
     texts: draw(p.texts, () => ""),
+    ...(axisLooks ? { axisLooks } : {}),
     ...(away.length ? { hiddenLabels: [...(p.hiddenLabels ?? []), ...away] } : {}),
   };
 }
+
+/** The colour the axes, and their names, are drawn in: a shown name's Line Color, the axes' own, or their Color. */
+export const axesColour = (p: GraphsPage): string | undefined => {
+  const of = (part: "axis:x" | "axis:y") => (p.axisLooks?.[part]?.hide ? undefined : p.axisLooks?.[part]?.line);
+  return of("axis:x") ?? of("axis:y") ?? p.axisLooks?.axes?.line ?? p.axesColour;
+};

@@ -662,6 +662,7 @@ function geoGrapher(c: Element, w: Element, problem: number, sym: Map<string, Sy
   if (g.customPlots.length) page.customPlots = g.customPlots;
   if (g.hiddenLabels.length) page.hiddenLabels = g.hiddenLabels;
   if (Object.keys(g.labelConds).length) page.labelConds = g.labelConds;
+  if (Object.keys(g.axisConds).length) page.axisConds = g.axisConds;
   page.families = familySizes({ functions: page.functions, families: g.families }, []);
   page.marks = g.marks.map((m) => (onItsGraph(m, page.functions, degree) ? m : { ...m, gone: true }));
   if (g.des.length) page.des = g.des.map((d) => ({ ...d, rhs: fromTiMath(d.rhs), row: mathRow(fromTiMath(d.rhs)) }));

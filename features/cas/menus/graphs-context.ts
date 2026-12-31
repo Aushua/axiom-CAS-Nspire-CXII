@@ -61,7 +61,7 @@ export function graphsPointerMenu(p: GraphsPage, m: GraphMenuFor, s: GraphsConte
         graphsMenu({ axes: true, entryLine: false, grid: "none", table: false }).find((it) => it.label === "Window / Zoom")!,
         app(p.pinAxes ? "Unpin" : "Pin", "gt:axesPin"),
         colourSub(palette, "gt:axesColour:", "an axis"),
-        off("Conditions..."),
+        app("Conditions...", "gt:conditions"),
       ];
     case "value":
       // A window end value or the first tick's number: the handheld keeps both with the axes, so it can't
@@ -76,7 +76,21 @@ export function graphsPointerMenu(p: GraphsPage, m: GraphMenuFor, s: GraphsConte
         na("Pin", "an axis' number moves with the axes"),
         na("Attach", "an axis' number stays with the axes"),
         na("Detach", "an axis' number stays with the axes"),
-        off("Conditions..."),
+        app("Conditions...", "gt:conditions"),
+      ];
+    case "axisName":
+      // The x or y at an axis' end is the axis' label (checked on a real CX II CAS).
+      return [
+        recentSub(recent),
+        off("Hide"),
+        off("Delete"),
+        na("Calculate", "an axis' name isn't an expression to work out"),
+        na("Convert to geometric", "an axis' name stays an axis'"),
+        na("Pin", "an axis' name moves with the axes"),
+        na("Attach", "an axis' name stays with the axes"),
+        na("Detach", "an axis' name stays with the axes"),
+        colourSub(palette, "gt:axesColour:", "an axis"),
+        app("Conditions...", "gt:conditions"),
       ];
     case "rel":
     case "par": {

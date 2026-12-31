@@ -120,6 +120,21 @@ function clickGraph([x, y, button]: number[]) {
   if (button) target.dispatchEvent(new MouseEvent("contextmenu", { ...at, button, bubbles: true, cancelable: true }));
 }
 
+/** The colour of what the graph has drawn in a box, its corners in a window 20 across and 40 up. */
+function inkIn([x0, y0, x1, y1]: number[]) {
+  const graph = document.querySelector<HTMLCanvasElement>('canvas[aria-label^="Graph of"]')!;
+  const [W, H] = [graph.width, graph.height];
+  const [left, top] = [Math.round(((x0! + 10) / 20) * W), Math.round(((20 - y0!) / 40) * H)];
+  const d = graph.getContext("2d")!.getImageData(left, top, Math.round(((x1! - x0!) / 20) * W), Math.round(((y0! - y1!) / 40) * H)).data;
+  let [red, black] = [0, 0];
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3]! < 128 || d[i + 1]! > 128) continue;
+    if (d[i]! > 180) red++;
+    else black++;
+  }
+  return red > 2 ? "red" : black > 2 ? "black" : "none";
+}
+
 // What's drawn on a graph is in the graph's own units, along both its axes (checked on a real CX II CAS).
 describe("drawings on a graph", () => {
   test("a circle and a length follow both axes in a window that isn't square", async ({ app, screen, browser }) => {
@@ -377,6 +392,34 @@ describe("drawings on a graph", () => {
 
     await expect(screen.getByRole("dialog", "Conditional Attributes")).toContainText("a>0");
     expect(await colour()).toBe(before);
+  });
+
+  // Checked on a real CX II CAS: the axes' numbers keep their own colour, and stay when a Show When hides the axes.
+  test("the axes take a Line Color and a Show When from their ctrl menu, their numbers apart", async ({ app, screen, browser }) => {
+    await openDrawings(app, screen, { sliders: [{ name: "a", value: 1, min: 0, max: 5, step: "auto" as const }] });
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const dialog = screen.getByRole("dialog", "Conditional Attributes");
+    const conditions = async (at: number[]) => {
+      await browser.evaluate(clickGraph, at);
+      await screen.getByRole("menuitem", /Conditions\.\.\.$/).tap();
+      await dialog.waitFor();
+    };
+    const axis = () => browser.evaluate(inkIn, [6.2, 0.4, 6.8, -0.4]);
+    const number = () => browser.evaluate(inkIn, [8.8, -0.8, 10, -2.4]);
+    const before = [await axis(), await number()];
+
+    await conditions([6.5, 0, 2]);
+    await calculator.press("Tab");
+    await calculator.pressSequentially("a+6");
+    await calculator.press("Enter");
+    await expect.poll(axis).toBe("red");
+    const coloured = await number();
+    await conditions([6.5, 0, 2]);
+    await calculator.pressSequentially("a>2");
+    await calculator.press("Enter");
+
+    await expect.poll(axis).toBe("none");
+    expect([before, coloured, await number()]).toEqual([["black", "black"], "black", "black"]);
   });
 
   test("Conditional Attributes' Colors... shows the numbered colours, and one of them colours a graph and its label", async ({ app, screen, browser }) => {

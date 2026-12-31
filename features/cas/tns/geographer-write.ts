@@ -31,6 +31,7 @@ import { autoColour } from "../graphs/colours";
 import { conditionNames } from "../graphs/conditions";
 import { memberFn, FAMILY_SIZE, membersOf } from "../graphs/family";
 import { framedWindow, windowNumber, type GraphWindow } from "../graphs/model";
+import type { AxisPart } from "../graphs/targets";
 import { bin, mapAst, num, parse, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import { DE_DEFAULTS, PLANE_FRAME, PLANE_VIEW, showsPlane, type CustomPlot, type DESettings, type GeometryPage, type GraphDE, type GraphSequence, type GraphsPage, type Slider } from "../state/document";
@@ -251,6 +252,8 @@ export type AxesOptions = {
   endValues?: boolean;
   /** Where the window is on the page, when it isn't all of it. */
   surface?: typeof pageSurface;
+  /** Set Conditions on the axes, their names and their numbers. */
+  conds?: GraphsPage["axisConds"];
 };
 
 /**
@@ -262,6 +265,9 @@ export type AxesOptions = {
 export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}): number {
   const shown = o.axes !== false ? 1 : 0;
   const surface = o.surface ?? pageSurface;
+  // A name's Line Color colours the axes and both names, so it goes on the axes: the handheld freezes opening a file
+  // with one on the name itself, even one it saved (checked on a real CX II CAS).
+  const nameColour = o.conds?.["axis:x"]?.line ?? o.conds?.["axis:y"]?.line;
   const sys = objs.add("axes_system", "axes", [], [
     ["umin", ggNum(w.xmin)],
     ["umax", ggNum(w.xmax)],
@@ -281,8 +287,9 @@ export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}
     ["asho", shown],
     // View ▸ Hide Axes End Values: the axes system's aalh, not the numbers' own asho (checked on a real CX II CAS).
     ["aalh", o.endValues === false ? 1 : 0],
+    ...conditionFields({ ...o.conds?.axes, line: nameColour ?? o.conds?.axes?.line }, !shown),
   ]);
-  const label = (axis: number, t: number, name: string) =>
+  const label = (axis: number, t: number, name: "x" | "y") =>
     objs.add("label", ["lbl_a", `<gg:t>${t}</gg:t><gg:dx>0</gg:dx><gg:dy>0</gg:dy>`], [axis], [
       ["chrs", chrs("1 1 3 0 0 0", name)],
       ["deta", 0],
@@ -290,10 +297,13 @@ export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}
       ["atco", 1],
       ["afon", 1],
       ["asho", shown],
+      ...conditionFields({ show: o.conds?.[`axis:${name}`]?.show }, !shown),
     ]);
   // Where the handheld puts the axes' names: near the right end of x, the top of y.
-  label(objs.add("axis", "xaxis", [sys], [["asho", shown]]), 0.85, "x");
-  label(objs.add("axis", "yaxis", [sys], [["asho", shown]]), 0.105, "y");
+  // stat 16 leaves an axis to the axes system to draw: without it the lines stay while a Show When hides the axes (checked on a real CX II CAS).
+  const axis = (how: string, name: string) => objs.add("axis", how, [sys], [["asho", shown], ...(o.conds?.axes?.show ? ([["lbl", name], ["stat", 16]] as [string, string | number][]) : [])]);
+  label(axis("xaxis", "x"), 0.85, "x");
+  label(axis("yaxis", "y"), 0.105, "y");
   // agst: 1 a dot grid, 2 a lined grid; without its colour and pen the handheld doesn't draw it.
   const grid = o.grid && o.grid !== "none" ? 1 : 0;
   objs.add("grid", "grid_as", [sys], [
@@ -305,7 +315,7 @@ export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}
     ["asho", grid],
     ["stat", grid ? 0 : 16],
   ]);
-  const numberText = (num: number, visible: number, label: string) =>
+  const numberText = (num: number, visible: number, label: string, part: AxisPart) =>
     objs.add("text", ["text_", "<gg:dx>0</gg:dx><gg:dy>0</gg:dy><gg:t>0</gg:t>"], [num], [
       ["chrs", chrs("1 1 1 0 0 1", label)],
       ["deta", 1],
@@ -313,13 +323,14 @@ export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}
       ["atco", 1],
       ["afon", 1],
       ["asho", visible],
+      ...conditionFields(o.conds?.[part], !visible),
     ]);
   /**
    * typed: an end kept as typed (2*π), in tge, and as its label's text, as the
    * handheld writes Zoom – Trig's (checked on a real CX II CAS). Any other
    * label is left empty: the handheld writes the number itself as it draws.
    */
-  const number = (how: string, ty: number, v: number, visible: number, extra = "", typed = "") =>
+  const number = (how: string, ty: number, v: number, visible: number, part: AxisPart, extra = "", typed = "") =>
     numberText(
       objs.add("number", [how, `<gg:ty>${ty}</gg:ty>${extra}`], [sys], [
         ["num", ggNum(v)],
@@ -331,19 +342,20 @@ export function axesObjects(objs: GgObjects, w: GraphWindow, o: AxesOptions = {}
       ]),
       visible,
       typed,
+      part,
     );
   const typedEnd = (k: "xmin" | "xmax" | "ymin" | "ymax") => {
     const t = w.text?.[k];
     return t && t.v === w[k] ? toTiChars(t.s.trim()).replace(/-/g, "−") : "";
   };
   // The end values: ty 0 the right, 1 the left, 2 the top, 3 the bottom.
-  number("axisval", 0, w.xmax, shown, "", typedEnd("xmax"));
-  number("axisval", 1, w.xmin, shown, "", typedEnd("xmin"));
-  number("axisval", 2, w.ymax, shown, "", typedEnd("ymax"));
-  number("axisval", 3, w.ymin, shown, "", typedEnd("ymin"));
+  number("axisval", 0, w.xmax, shown, "axis:xmax", "", typedEnd("xmax"));
+  number("axisval", 1, w.xmin, shown, "axis:xmin", "", typedEnd("xmin"));
+  number("axisval", 2, w.ymax, shown, "axis:ymax", "", typedEnd("ymax"));
+  number("axisval", 3, w.ymin, shown, "axis:ymin", "", typedEnd("ymin"));
   // The first tick's number on each axis.
-  number("axistic", 0, w.xscl, shown, `<gg:eh>${w.fixed?.x ? ggNum(w.xscl) : ""}</gg:eh>`);
-  number("axistic", 1, w.yscl, shown, `<gg:eh>${w.fixed?.y ? ggNum(w.yscl) : ""}</gg:eh>`);
+  number("axistic", 0, w.xscl, shown, "axis:xscl", `<gg:eh>${w.fixed?.x ? ggNum(w.xscl) : ""}</gg:eh>`);
+  number("axistic", 1, w.yscl, shown, "axis:yscl", `<gg:eh>${w.fixed?.y ? ggNum(w.yscl) : ""}</gg:eh>`);
   return sys;
 }
 
@@ -874,6 +886,7 @@ export function graphsCard(page: GraphsPage, degree = Math.PI / 180, geo = 1): s
     endValues: !page.hideEndValues,
     ...(page.view === "plane" ? { fsmo: 1 as const } : {}),
     surface,
+    conds: page.axisConds,
   });
   // From here on, places on the graph are worked out from the range all of the page would show.
   const w = rangeAround(page.window, surface);

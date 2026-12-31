@@ -17,6 +17,7 @@
  */
 import { coordsFrom, hangAt, hangBase, meet, placeOn, planeFigures, refsOf, resolve, windowUnits, nextLabel, nextId, type GeoAttrs, type GeoCond, type GeoObj, type Pt, type Shape, type TransformOp } from "../geometry/model";
 import { numberColour, solutionColour } from "../graphs/colours";
+import type { AxisPart } from "../graphs/targets";
 import { autoScale, windowInput, type GraphWindow, type Mark } from "../graphs/model";
 import { DE_DEFAULTS, PLANE_VIEW, type CustomPlot, type DESettings, type GraphDE, type GraphFunction, type GraphSequence, type GraphsPage, type RelationOp, type Slider } from "../state/document";
 import { fromTiChars, fromTiText } from "./ti-text";
@@ -55,6 +56,8 @@ export type GeoGrapherPage = Read3d & {
   hiddenLabels: string[];
   /** The labels' own Set Conditions, by the same names. */
   labelConds: Record<string, GeoCond>;
+  /** The axes', their names' and their numbers' Set Conditions. */
+  axisConds: NonNullable<GraphsPage["axisConds"]>;
   /** How many graphs each function giving a list has, by its number. */
   families: Record<number, number>;
   /** What Analyze Graph found and left marked. */
@@ -114,7 +117,8 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const y0 = ok ? srfy - vmin / ky : 50;
 
   const shown = (o: RawObj) => o.fields.asho !== "0";
-  const axisShown = raw.some((o) => o.type === "axis" && shown(o)) && (!axesSys || shown(axesSys));
+  // Axes their Show When hides are written as hidden, as a graph is.
+  const axisShown = raw.some((o) => o.type === "axis" && shown(o)) && (!axesSys || shown(axesSys) || Boolean(axesSys.fields.lhf?.trim()));
   const graphs = raw.filter((o) => o.type.startsWith("graph") || o.type === "scatter_plot");
   // The axes system's fsmo is 1 on a plane Geometry page (its axes, when shown, are the
   // analytic window) and 0 on Graphs; a file without it is Graphs if it graphs anything.
@@ -300,6 +304,17 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   const customPlots: CustomPlot[] = [];
   const hiddenLabels: string[] = [];
   const labelConds: Record<string, GeoCond> = {};
+  // The axes' own Set Conditions: on the axes system, on each axis' label, and on each number's text.
+  const axisConds: GeoGrapherPage["axisConds"] = {};
+  const axisCond = (part: AxisPart, o: RawObj | undefined) => {
+    const cond = conditions(o);
+    if (cond) axisConds[part] = cond;
+  };
+  const numberWords = (of: RawObj | undefined, type: string) => of && raw.find((o) => o.type === type && o.fields.par?.trim() === of.fields.id);
+  axisCond("axes", raw.find((o) => o.type === "axes_system"));
+  for (const [axis, part] of [["xaxis", "axis:x"], ["yaxis", "axis:y"]] as const) axisCond(part, numberWords(raw.find((o) => o.type === "axis" && ctorOf(o) === axis), "label"));
+  (["axis:xmax", "axis:xmin", "axis:ymax", "axis:ymin"] as const).forEach((part, ty) => axisCond(part, numberWords(raw.find((o) => o.fields["axisval.ty"] === String(ty)), "text")));
+  (["axis:xscl", "axis:yscl"] as const).forEach((part, ty) => axisCond(part, numberWords(raw.find((o) => o.fields["axistic.ty"] === String(ty)), "text")));
   const families: Record<number, number> = {};
   /**
    * A shown graph whose label isn't: one hidden is kept with asho 0, one deleted isn't in the file (both checked on
@@ -987,7 +1002,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void, degr
   }
   // An analytic window of 1 cm units with no end values is how Axiom's own axes, right across the page, are written (geometry-write.ts).
   const pageAxes = app === "geometry" && axes && hideEndValues && Math.abs(kx - 1) < 1e-9 && Math.abs(ky - 1) < 1e-9;
-  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, hiddenLabels, labelConds, families, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, ...(plane ? { plane } : {}), ...mode, lost, unshown: system?.unshown ?? 0 };
+  return { app, window, axes, ...(pageAxes ? { pageAxes } : {}), ...(unit ? { unit } : {}), grid, gridLines, ...(hideEndValues ? { hideEndValues } : {}), objects, functions, relations, parametrics, scatters, sequences, customPlots, hiddenLabels, labelConds, axisConds, families, marks, des, ...(system?.settings ? { deSettings: system.settings } : {}), ...read3d(raw, fig.mode, lose), texts, view, ...(plane ? { plane } : {}), ...mode, lost, unshown: system?.unshown ?? 0 };
 }
 
 /** A Geometry object with every length in it (a place, a radius, a label's offset) k times as long. */

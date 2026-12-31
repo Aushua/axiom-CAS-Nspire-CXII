@@ -3,6 +3,7 @@
 import { emptyEdit, type EditState } from "../math/editor";
 import type { Row } from "../math/tree";
 import { STANDARD, type GraphWindow, type Mark, type Tool } from "../graphs/model";
+import type { AxisPart } from "../graphs/targets";
 import { geoAngleOf, graphAngleOf, type GeoCond, type GeoObj, type GeoTool, type Hang } from "../geometry/model";
 import type { AngleUnit } from "../geometry/numeric";
 import type { Look3D, View3D } from "../graphs/view3d";
@@ -270,6 +271,10 @@ export type GraphsPage = {
   hiddenLabels?: string[];
   /** Graphs' labels' own Set Conditions (label:f1 …), apart from their graphs'. */
   labelConds?: Record<string, GeoCond>;
+  /** Set Conditions on the axes and what's written on them (graphs/targets.ts AxisPart). */
+  axisConds?: Partial<Record<AxisPart, GeoCond>>;
+  /** What those make of them now, only as the page is drawn (graphs/conditions.ts). */
+  axisLooks?: Partial<Record<AxisPart, { hide: boolean; line?: string }>>;
   /** The pointer the arrows move over the graph (fractions of its width and height, from the top left), once they have. */
   ptr?: { x: number; y: number };
   /** MathDraw: a stroke drawn on the graph becomes the line or circle it looks like. */

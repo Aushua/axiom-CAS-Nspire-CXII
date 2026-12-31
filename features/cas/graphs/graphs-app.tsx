@@ -35,7 +35,8 @@ import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, t
 import { autoColour, conditionColour, dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
 import { acrossWindow, autoScale, deName, endNumber, fnName, isPar, isStandardWindow, labelRow, pageNumber, parNames, placePointLabels, relName, stopAt, tickNumber, wheelZoom, type GraphWindow, type Samples, type TraceStop, belowOthers } from "./model";
 import { graphSaid } from "../a11y";
-import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphTarget, type Labelled } from "./targets";
+import { axesColour } from "./conditions";
+import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type AxisPart, type GraphObj, type GraphTarget, type Labelled } from "./targets";
 import { seqTerms, type SeqTerms } from "./sequence";
 import type { Highlight } from "../screen/highlights";
 import { FlagBadge, flagHex } from "../screen/flag";
@@ -599,7 +600,9 @@ export function GraphsApp({
     const r = box.current!.getBoundingClientRect();
     const [X, Y] = [e.clientX - r.left, e.clientY - r.top];
     const num = axisNumberBoxes(page, size.w, size.h, size.sw).find((b) => X >= b.left - 2 && X <= b.left + b.w + 2 && Y >= b.top - 2 && Y <= b.top + b.h + 2);
-    if (num) return { kind: "value", end: num.end };
+    if (num) return { kind: "value", end: num.end, part: num.part };
+    const name = axisNames(page, size.w, size.h, size.sw).find((b) => Math.abs(X - b.mid) <= b.half + 2 && Math.abs(Y - b.y - b.half) <= b.half + 2);
+    if (name) return { kind: "axisName", part: name.part };
     const n = graphAt(e as ReactPointerEvent);
     if (n !== undefined) return { kind: "fn", n: ownerFn(n) };
     const reach = Math.max(6, r.height * 0.02);
@@ -609,7 +612,7 @@ export function GraphsApp({
     if (c) return { kind: "par", n: c.n, ...(c.polar ? { polar: true } : {}) };
     const rel = relCurves.find((q) => nearCurve(q.pts, toX, toY, X, Y, reach));
     if (rel) return { kind: "rel", n: rel.n };
-    if (onAxes(page, r.width, r.height, X, Y)) return { kind: "axes" };
+    if (!page.axisLooks?.axes?.hide && onAxes(page, r.width, r.height, X, Y)) return { kind: "axes" };
     return { kind: "page" };
   };
   // The keypad's pointer (graph-keys.ts movePointer): shown once the arrows move it, until the mouse moves;
@@ -1686,7 +1689,7 @@ function endText(w: GraphsPage["window"], k: "xmin" | "xmax" | "ymin" | "ymax"):
 
 function axisNumbers(page: GraphsPage, W: number, H: number) {
   /** end: one of the window's end values, else the first tick's number. */
-  type N = { text: string; x: number; y: number; align: "left" | "right" | "center"; baseline: "top" | "bottom" | "middle"; end?: boolean };
+  type N = { text: string; part: AxisPart; x: number; y: number; align: "left" | "right" | "center"; baseline: "top" | "bottom" | "middle"; end?: boolean };
   const w = page.window;
   if (!page.axes || page.hideAnalytic) return [];
   const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
@@ -1705,16 +1708,35 @@ function axisNumbers(page: GraphsPage, W: number, H: number) {
   const out: N[] = [];
   if (!page.hideEndValues)
     out.push(
-      { text: endText(w, "xmin"), x: 2, y: xy, align: "left", baseline: xBase, end: true },
-      { text: endText(w, "xmax"), x: W - 2, y: xy, align: "right", baseline: xBase, end: true },
-      { text: endText(w, "ymax"), x: yx, y: 2, align: yAlign, baseline: "top", end: true },
+      { text: endText(w, "xmin"), part: "axis:xmin", x: 2, y: xy, align: "left", baseline: xBase, end: true },
+      { text: endText(w, "xmax"), part: "axis:xmax", x: W - 2, y: xy, align: "right", baseline: xBase, end: true },
+      { text: endText(w, "ymax"), part: "axis:ymax", x: yx, y: 2, align: yAlign, baseline: "top", end: true },
       // In the bottom-left corner it would sit on XMin's: the handheld leaves it out there.
-      ...(xb && yl ? [] : [{ text: endText(w, "ymin"), x: yx, y: H - 2, align: yAlign, baseline: "bottom" as const, end: true }]),
+      ...(xb && yl ? [] : [{ text: endText(w, "ymin"), part: "axis:ymin" as const, x: yx, y: H - 2, align: yAlign, baseline: "bottom" as const, end: true }]),
     );
   // The first tick's number, when that tick is in the window.
-  if (w.xscl > 0 && w.xscl > w.xmin && w.xscl < w.xmax && niceTicks(w.xmin, w.xmax, w.xscl).length) out.push({ text: tickNumber(page, "x"), x: px(w.xscl), y: xy, align: "center", baseline: xBase });
-  if (w.yscl > 0 && w.yscl > w.ymin && w.yscl < w.ymax && niceTicks(w.ymin, w.ymax, w.yscl).length) out.push({ text: tickNumber(page, "y"), x: yx, y: py(w.yscl), align: yAlign, baseline: "middle" });
-  return out;
+  if (w.xscl > 0 && w.xscl > w.xmin && w.xscl < w.xmax && niceTicks(w.xmin, w.xmax, w.xscl).length) out.push({ text: tickNumber(page, "x"), part: "axis:xscl", x: px(w.xscl), y: xy, align: "center", baseline: xBase });
+  if (w.yscl > 0 && w.yscl > w.ymin && w.yscl < w.ymax && niceTicks(w.ymin, w.ymax, w.yscl).length) out.push({ text: tickNumber(page, "y"), part: "axis:yscl", x: yx, y: py(w.yscl), align: yAlign, baseline: "middle" });
+  // One whose Show When is false isn't there; the axes' own leaves them all (checked on a real CX II CAS).
+  return page.axisLooks ? out.filter((n) => !page.axisLooks?.[n.part]?.hide) : out;
+}
+
+/** The axes' names where draw writes them, and about where each is: its middle, its top and half its size (pixels). Hidden with the axes, or by their own Show When. */
+function axisNames(page: GraphsPage, W: number, H: number, SW: number) {
+  if (!page.axes || page.hideAnalytic || page.axisLooks?.axes?.hide) return [];
+  const w = page.window;
+  const ax = Math.min(Math.max((w.ymax / (w.ymax - w.ymin)) * H, 0), H);
+  const ay = Math.min(Math.max((-w.xmin / (w.xmax - w.xmin)) * W, 0), W);
+  const tick = Math.max(2.5, W * 0.008);
+  const f = Math.max(8, SW * 0.025);
+  // With the y-axis at the left edge its YMax sits right of it, and the y goes after that (9.33 y).
+  const past = ay < W * 0.08 && !page.hideEndValues && !page.axisLooks?.["axis:ymax"]?.hide ? endText(w, "ymax").length * f * 0.56 + f * 0.4 : 0;
+  const half = f * 0.4;
+  const names = [
+    { name: "x", part: "axis:x" as const, mid: W - 3 - f * 0.26, y: ax - tick - f, half },
+    { name: "y", part: "axis:y" as const, mid: ay + tick + 2 + past + f * 0.26, y: 1, half },
+  ];
+  return names.filter((n) => !page.axisLooks?.[n.part]?.hide);
 }
 
 /** axisNumbers as boxes (the canvas's font, Arial digits about 0.56em wide). */
@@ -1722,7 +1744,7 @@ function axisNumberBoxes(page: GraphsPage, W: number, H: number, SW: number) {
   const f = Math.max(8, SW * 0.025);
   return axisNumbers(page, W, H).map((n) => {
     const w = n.text.length * f * 0.56;
-    return { left: n.align === "left" ? n.x : n.align === "right" ? n.x - w : n.x - w / 2, top: n.baseline === "top" ? n.y : n.baseline === "bottom" ? n.y - f : n.y - f / 2, w, h: f, end: Boolean(n.end) };
+    return { left: n.align === "left" ? n.x : n.align === "right" ? n.x - w : n.x - w / 2, top: n.baseline === "top" ? n.y : n.baseline === "bottom" ? n.y - f : n.y - f / 2, w, h: f, end: Boolean(n.end), part: n.part };
   });
 }
 
@@ -2414,10 +2436,9 @@ function draw(
   }
 
   // Axes, a tick per scale unit, the window's end values and the axis names.
-  if (page.axes) {
+  if (page.axes && !page.axisLooks?.axes?.hide) {
     // Color ▸ Line Color on the axes colours them; unset, they're the ink's.
-    g.strokeStyle = page.axesColour ?? palette.casInk;
-    g.fillStyle = page.axesColour ?? palette.casInk;
+    g.strokeStyle = g.fillStyle = axesColour(page) ?? palette.casInk;
     g.lineWidth = 1;
     const ax = Math.min(Math.max(py(0), 0), H);
     const ay = Math.min(Math.max(px(0), 0), W);
@@ -2448,21 +2469,22 @@ function draw(
     g.lineTo(ay + ah * 0.8, ah * 1.6);
     g.closePath();
     g.fill();
-    g.font = `${fs}px Arial, Helvetica, sans-serif`;
-    for (const n of axisNumbers(page, W, H)) {
-      g.textAlign = n.align;
-      g.textBaseline = n.baseline;
-      g.fillText(n.text, n.x, n.y);
-    }
     g.font = `${fs * 1.05}px Arial, Helvetica, sans-serif`;
     g.textAlign = "right";
     g.textBaseline = "bottom";
-    g.fillText("x", W - 3, ax - tick);
+    if (!page.axisLooks?.["axis:x"]?.hide) g.fillText("x", W - 3, ax - tick);
     g.textAlign = "left";
     g.textBaseline = "top";
     // With the y-axis at the left edge its YMax sits right of it, and the y goes after that (9.33 y).
-    const yEnd = ay < W * 0.08 && !page.hideEndValues ? g.measureText(endText(w, "ymax")).width + fs * 0.4 : 0;
-    g.fillText("y", ay + tick + 2 + yEnd, 1);
+    const yEnd = ay < W * 0.08 && !page.hideEndValues && !page.axisLooks?.["axis:ymax"]?.hide ? g.measureText(endText(w, "ymax")).width + fs * 0.4 : 0;
+    if (!page.axisLooks?.["axis:y"]?.hide) g.fillText("y", ay + tick + 2 + yEnd, 1);
+  }
+  g.font = `${fs}px Arial, Helvetica, sans-serif`;
+  for (const n of axisNumbers(page, W, H)) {
+    g.fillStyle = page.axisLooks?.[n.part]?.line ?? page.axesColour ?? palette.casInk;
+    g.textAlign = n.align;
+    g.textBaseline = n.baseline;
+    g.fillText(n.text, n.x, n.y);
   }
 
   // Curves, broken at gaps and at jumps across an asymptote.

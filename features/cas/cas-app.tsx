@@ -100,7 +100,7 @@ import { MATH_ACTION } from "./menus/math-actions";
 import { graph3dContextMenu, graphsContextMenu, graphsMenu, graphsObjectContextMenu } from "./menus/graphs-menu";
 import { graphsPointerMenu, menuObjs } from "./menus/graphs-context";
 import { conditioned, conditionNames, conditionsOf, setConditions } from "./graphs/conditions";
-import { clickObj, colourObjs, deleteObjs, hideObj, menuFor, objKey, PAGE, pickedObjs, showLabel, togglePins, traceOn, type GraphMenuFor, type GraphTarget } from "./graphs/targets";
+import { AXIS_PARTS, clickObj, colourObjs, deleteObjs, hideObj, menuFor, objKey, PAGE, pickedObjs, showLabel, togglePins, traceOn, type GraphMenuFor, type GraphTarget } from "./graphs/targets";
 import { clickAsKeys, MenuOverlay, menuKeyPress, openMenu, openMenuOn, type MenuState } from "./menus/menu";
 import { type Menu, type MenuAction, type MenuItem, type WizardField } from "./menus/types";
 import { paletteCommands, templateCommands, type Command } from "./menus/command-list";
@@ -3258,7 +3258,10 @@ export function CasApp() {
       else if (what === "axesPin") setGraphs((q) => ({ ...q, pinAxes: !q.pinAxes || undefined }));
       else if (what.startsWith("axesColour:")) setGraphs((q) => ({ ...q, axesColour: what.slice(11) || undefined }));
       else if (what.startsWith("colour:")) setGraphs((q) => colourObjs(q, objs, what.slice(7)));
-      else if (what === "conditions") graphConditions(...objs.map(objKey));
+      else if (what === "conditions") {
+        const on = graphCtx.current;
+        graphConditions(...(on.kind === "axes" ? ["axes"] : on.kind === "value" || on.kind === "axisName" ? [on.part] : objs.map(objKey)));
+      }
       else {
         const o = objs[0];
         if (what === "edit" && o?.kind === "rel") setGraphs((q) => openRelation(q, o.n));
@@ -3328,6 +3331,8 @@ export function CasApp() {
           ...(plane ? [] : (g.customPlots ?? []).map((c) => ({ name: `p${c.n}`, key: `p${c.n}` }))),
           ...texts,
         ];
+        // The axes too, but a page's only graph is asked about straight away: theirs are on the ctrl menu over them.
+        if (all.length !== 1 && !plane && g.axes && !g.hideAnalytic) all.push(...AXIS_PARTS.filter((x) => !g.hideEndValues || !x.end));
         if (!all.length) return setError("Error: Nothing on this page to set conditions on"), true;
         if (all.length === 1) return pickConditions(all[0]!.key), true;
         const names = all.map((x) => x.name);
@@ -3627,6 +3632,7 @@ export function CasApp() {
       else if (id === "viewDotGrid") setGraphs((g) => ({ ...g, grid: "dot" }));
       else if (id === "viewLinedGrid") setGraphs((g) => ({ ...g, grid: "line" }));
       else if (id === "viewNoGrid") setGraphs((g) => ({ ...g, grid: "none" }));
+      else if (id === "viewHideAxes" && heldByConditions(["axes"])) return;
       else if (id === "viewHideAxes") setGraphs((g) => ({ ...g, axes: !g.axes }));
       else if (id === "viewEntryLine")
         setGraphs((g) => (g.editing !== null ? { ...g, editing: null } : g.view === "3d" ? openSurface(g) : openEntry(g, nextFree(g, takenFns))));
@@ -5744,9 +5750,9 @@ export function CasApp() {
       return programMenu({ readOnly: Boolean(page.readOnly), back: prgBack.current !== null });
     }
     return page?.kind === "graphs"
-      ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale, functions: page.functions.some((f) => f.text.trim() !== ""), traced: Boolean(page.geoTrace), tableFocus: page.tableFocus, tableState: page.tableState, view3d: page.view3d, image: Boolean(page.image) })
+      ? graphsMenu({ axes: page.axes && !conditionedGraph(page).axisLooks?.axes?.hide, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale, functions: page.functions.some((f) => f.text.trim() !== ""), traced: Boolean(page.geoTrace), tableFocus: page.tableFocus, tableState: page.tableState, view3d: page.view3d, image: Boolean(page.image) })
       : calculatorMenu;
-  }, [page, listsInfo]);
+  }, [page, listsInfo, geoEnv]); // eslint-disable-line react-hooks/exhaustive-deps
   // The packs' commands go in a submenu after the handheld's last item, so no handheld key moves (extend.ts).
   // extVersion: a pack added or took away a command.
   const pageMenu = useCallback((): Menu => {

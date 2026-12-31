@@ -22,11 +22,27 @@ export type Labelled = GraphRef | { kind: "seq"; n: number } | { kind: "custom";
 /** Something on the page that can be clicked, selected and pinned. */
 export type GraphObj = GraphRef | { kind: "label"; of: Labelled } | { kind: "text"; i: number };
 
+/** What Set Conditions takes on the axes: both of them, either's name, a window end's number or a first tick's, each with its own (checked on a real CX II CAS). */
+export type AxisPart = "axes" | "axis:x" | "axis:y" | "axis:xmin" | "axis:xmax" | "axis:ymin" | "axis:ymax" | "axis:xscl" | "axis:yscl";
+/** Those by the names Actions ▸ Set Conditions lists them under. end: only while the window's end values show. */
+export const AXIS_PARTS: { name: string; key: AxisPart; end?: boolean }[] = [
+  { name: "axes", key: "axes" },
+  { name: "x-axis name", key: "axis:x" },
+  { name: "y-axis name", key: "axis:y" },
+  { name: "XMin number", key: "axis:xmin", end: true },
+  { name: "XMax number", key: "axis:xmax", end: true },
+  { name: "YMin number", key: "axis:ymin", end: true },
+  { name: "YMax number", key: "axis:ymax", end: true },
+  { name: "x tick number", key: "axis:xscl" },
+  { name: "y tick number", key: "axis:yscl" },
+];
+export const isAxisPart = (key: string): key is AxisPart => key === "axes" || key.startsWith("axis:");
+
 /**
- * What's under the pointer: the page itself, the axes, one of the axes'
+ * What's under the pointer: the page itself, the axes, one's name, one of the axes'
  * numbers (`end`: a window end value, else the first tick's number), or an object.
  */
-export type GraphTarget = { kind: "page" } | { kind: "axes" } | { kind: "value"; end: boolean } | GraphObj;
+export type GraphTarget = { kind: "page" } | { kind: "axes" } | { kind: "axisName"; part: "axis:x" | "axis:y" } | { kind: "value"; end: boolean; part: AxisPart } | GraphObj;
 
 /** What the ctrl menu is for: the target, or several selected objects at once. */
 export type GraphMenuFor = GraphTarget | { kind: "multi"; keys: string[] };
@@ -221,6 +237,8 @@ export function targetTip(t: GraphTarget): string {
       return t.polar ? `polar graph r${t.n}` : `parametric graph x${t.n},y${t.n}`;
     case "axes":
       return "axes";
+    case "axisName":
+      return "label";
     case "label":
     case "text":
       return "text";
