@@ -275,9 +275,6 @@ export class CasEngine {
 /** name:=a value with no names in it (a number, a list of numbers): nothing it says depends on anything else. */
 const LITERAL_DEF = /^([A-Za-z]\w*)\s*:=\s*[\d\s.,[\]+\-*/^()]*$/;
 
-/** The latest statistics results (engine/eval-stats.ts). */
-const STATS_DEF = /^stat_results_:=/;
-
 /**
  * A definition added to the list to replay, dropping an earlier one it makes
  * pointless: a Lists column stores its list again on every cell typed, which

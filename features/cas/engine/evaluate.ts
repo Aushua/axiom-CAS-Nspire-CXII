@@ -31,7 +31,8 @@ import { isPolynomial, seriesWritten } from "./eval-series";
 import { WHOLE } from "./catalog-functions";
 import { relationMaths } from "./eval-relmath";
 import { lineWritten } from "./tangent-form";
-import { typedRefusal } from "./eval-typed";
+import { isTaken, typedRefusal } from "./eval-typed";
+import { argumentRefusal, wholeCounts } from "./eval-arguments";
 import { refuseTruth } from "./truth";
 import { conversionArg, kindOf, rungeKutta, toBase, varInfo } from "./eval-catalog";
 import { bitwise, complexSolves, conditionEntry, conditionStored, withConditions } from "./eval-conditions";
@@ -40,7 +41,7 @@ import { callsComplex, definedPair, parsedSource, sourceNote, steadily } from ".
 import { decodeSource, readDefinition, sourceVar } from "./program";
 import { eigenvalues, eigenvectors } from "./eigen";
 import { givenWhole, matrixCalls } from "./eval-square";
-import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, powerOfE, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError } from "./translate";
+import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, powerOfE, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError, userName } from "./translate";
 import { inputWarning, warning, type Warning } from "./warnings";
 import { lockedNames, programEntry, shownCalls, type ProgramIO } from "./eval-program";
 import { factorCommand, vectorConversion } from "./eval-matrix";
@@ -949,7 +950,7 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
     const output = await polar(r.output);
     return { ...r, output, outputText: print(output) };
   }
-  const stats = await statVariables(input, giac);
+  const stats = await statVariables(await delGroups(input, giac), giac);
   let typed = wholeCounts(handheldForms(withAnswer(stats, opts.ans)));
   if (hasParts(typed)) {
     const held = await containerVars(typed, giac);

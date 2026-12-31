@@ -204,6 +204,11 @@ function conjugateLog(a: Ast): Ast {
 /** Whether an entry is a power of a sum, or a sum with more than one term that isn't 0: cos(5π/12)^2+sin(2π) is −(√(3)−2)/4, one value. */
 const added = (input: Ast): boolean => (input.k === "bin" && input.op === "^" && whole(input.b) !== null && isSum(input.a)) || isSum(input) && terms(input).filter(({ t }) => !(Math.abs(numericValue(t)) < 1e-12)).length > 1;
 
+/** A number times a bracket of π and an inverse tangent. */
+const anAngle = (t: Ast): boolean => {
+  const at = factorsOf(t).top.filter((x) => whole(x) === null);
+  return at.length === 1 && isSum(at[0]!) && terms(at[0]!).every((x) => factorsOf(x.t).top.every((y) => whole(y) !== null || isName(y, "π") || (y.k === "call" && y.f === "tan⁻¹")));
+};
 const rootOfSum = (t: Ast): boolean => holds(t, (x) => (x.k === "call" && x.f === "√" && isSum(x.args[0]!)) || (x.k === "bin" && x.op === "^" && isSum(x.a)));
 
 /** −6·√(47)/7·π·4 as −24·π·√(47)/7, and 2·π/((√(2)+10)/3) as 6·π/(√(2)+10): one fraction, one number in front. */
@@ -243,7 +248,8 @@ export function constantsWritten(output: Ast, input: Ast | undefined): Ast {
     }
     if (asked && (integral || added(asked)) && plain(a)) {
       const ts = terms(a);
-      const out = apart(ts, integral);
+      // One inverse tangent and π keep theirs: −(2·tan⁻¹(2/3)−π)/4 is ∫(1/(x^2+4),x,0,3).
+      const out = integral && ts.length === 1 && anAngle(ts[0]!.t) ? ts : apart(ts, integral);
       if (out.length > ts.length && !(integral && out.some(({ t }) => rootOfSum(t))) && !out.some(({ t }) => print(t) === "0")) return constantSum(integral ? hyperbolic(sum(out), true) : sum(out), false);
     }
     return constantSum(a, root);

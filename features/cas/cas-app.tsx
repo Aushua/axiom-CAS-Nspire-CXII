@@ -148,7 +148,7 @@ import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, squared, u
 import { COLOUR_OPTIONS, COLOURS_ASIDE, numberColour } from "./graphs/colours";
 import { geometryContextMenu, onGraphsPage, geometryMenu, type GeoUnder, type RecentItem } from "./geometry/geometry-menu";
 import { freeNames } from "./geometry/numeric";
-import { ASKS, coordsFrom, geoAngleOf, graphAngleOf, letterNewPoints, planeFigures, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, offPlane, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool, type GeoCond } from "./geometry/model";
+import { ASKS, coordsFrom, geoAngleOf, graphAngleOf, letterNewPoints, planeFigures, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, offPlane, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool, type GeoCond, type Hang } from "./geometry/model";
 import { decimalText, namePlotted, plotted, replot, withoutName } from "./data/plotted";
 import { effectivePlot, logicalPage, NO_INFO, ONE_VAR, type DataInfo } from "./data/plot";
 import type { GraphWindow } from "./graphs/model";
