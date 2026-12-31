@@ -299,6 +299,67 @@ function powerOf(at: Ast, e: Ast): { of: Ast; below: boolean } {
   return { of: print(k) === "0" ? num("1") : print(k) === "1" ? at : /^(1\/2|0?\.50*)$/.test(print(k)) ? { k: "call", f: "√", args: [at] } : { k: "bin", op: "^", a: at, b: k }, below };
 }
 
+/**
+ * ℯ^(x+h)−ℯ^x is (ℯ^h−1)·ℯ^x: what every term of a sum has in its power is
+ * taken out, for powers of one number or letter. What's taken from one goes
+ * with it, ℯ^(−x−h)−ℯ^(−x) being −(ℯ^h−1)·ℯ^(−x−h).
+ */
+export function sharedPowers(a: Ast): Ast {
+  if (!/\^\([^()]*[+-]/.test(print(a))) return a;
+  const walk = (x: Ast): Ast => {
+    if (isSum(x)) return taken(x) ?? sum(terms(x).map(({ neg, t }) => ({ neg, t: walk(t) })));
+    switch (x.k) {
+      case "neg":
+        return { ...x, a: walk(x.a) };
+      case "bin":
+        return { ...x, a: walk(x.a), b: walk(x.b) };
+      case "call":
+        return { ...x, args: x.args.map(walk) };
+      case "list":
+        return { ...x, items: x.items.map(walk) };
+      default:
+        return x;
+    }
+  };
+  const taken = (x: Ast): Ast | null => {
+    const each = terms(x).map(({ neg, t }) => {
+      const { top, below, sign } = factorsOf(t);
+      const at = top.filter((y) => y.k === "bin" && y.op === "^" && letters(y.b));
+      if (at.length !== 1) return null;
+      const power = at[0] as Extract<Ast, { k: "bin" }>;
+      return { neg: neg !== sign.neg, base: power.a, of: terms(power.b).map((e) => ({ ...e, key: `${e.neg ? "-" : "+"}${print(e.t)}` })), top: top.filter((y) => y !== power), below };
+    });
+    const [first] = each;
+    if (each.length < 2 || !first || each.some((e) => !e || print(e.base) !== print(first.base))) return null;
+    const all = each as NonNullable<(typeof each)[number]>[];
+    if (all.every((e) => e.of.length === first.of.length && e.of.every((y, i) => y.key === first.of[i]!.key))) return null;
+    const common = first.of.filter((y) => all.every((e) => e.of.some((z) => z.key === y.key)));
+    if (!common.some((y) => letters(y.t))) return null;
+    // 2^(x+2)−2^x is a number of 2^x, worked out as one (exponentials).
+    if (numberBase(first.base) && all.every((e) => e.of.every((y) => !letters(y.t) || common.some((z) => z.key === y.key)))) return null;
+    const less = all.flatMap((e) => e.of.filter((y) => y.neg && letters(y.t) && !common.some((z) => z.key === y.key)));
+    const out = [...common, ...less.filter((y, i) => less.findIndex((z) => z.key === y.key) === i)];
+    const inner = all.map((e): Term => {
+      const left: Term[] = [...e.of.filter((y) => !out.some((z) => z.key === y.key)), ...out.filter((y) => !e.of.some((z) => z.key === y.key)).map((y) => ({ neg: !y.neg, t: y.t }))];
+      const of = left.length ? sum(left) : num("0");
+      return { neg: e.neg, t: over(times([...e.top, ...powersOf(e.base, of)]), times(e.below)) };
+    });
+    // (ℯ−1)·ℯ^x and 3·(ℯ^h−1)·ℯ^x: a number comes last in the bracket, and one in every term is taken out.
+    const g = inner.reduce((m, { t }) => gcd(m, factorsOf(t).below.length ? 1n : factorsOf(t).top.reduce((n, y) => n * (whole(y) ?? 1n), 1n)), 0n);
+    const last = (t: Term) => (whole(t.t) !== null ? 1 : 0);
+    const bracket = sum(
+      [...inner].sort((p, q) => last(p) - last(q)).map(({ neg, t }) => {
+        const { top } = factorsOf(t);
+        const n = top.reduce((m, y) => m * (whole(y) ?? 1n), 1n) / g;
+        const rest = top.filter((y) => whole(y) === null);
+        return g === 1n ? { neg, t } : { neg, t: times(n === 1n && rest.length ? rest : [num(n.toString()), ...rest]) };
+      }),
+    );
+    return times([...(g === 1n ? [] : [num(g.toString())]), bracket, { k: "bin", op: "^", a: first.base, b: sum(out) }]);
+  };
+  return walk(a);
+}
+
 /** A sum's ℯ^u and ℯ^(−u), each times the same, as the handheld writes them: 3·ℯ^x+3·ℯ^(−x) is 6·cosh(x), ℯ^x−ℯ^(−x) 2·sinh(x). numbers: ℯ^3−ℯ^(−3) too, as in a definite integral. */
 export function hyperbolic(a: Ast, numbers = false): Ast {
   if (!isSum(a)) return a;

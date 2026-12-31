@@ -23,7 +23,7 @@ import { spreadOut } from "./mixed";
 import { isolated, names, solutionsWithin, rootOrder } from "./eval-isolate";
 import { phased } from "./phase";
 import { decimalFactors } from "./eval-factors";
-import { factorsWritten, splitFurther } from "./factor-form";
+import { factorsWritten, minusAbove, partWritten, splitFurther } from "./factor-form";
 import { decided, NO_PIECE, piecesJoined, slopesOnly } from "./eval-piecewise";
 import { partOf, quotientKept, sharedAmong } from "./eval-quotient";
 import { isPolynomial, seriesWritten } from "./eval-series";
@@ -57,7 +57,7 @@ import { answerCells, cellsChecked, cellsWorked, defines, elementWise, has, hasP
 import { asSignOfZero, eitherSign, badSign, hasPlusMinus, settled, signsSettled } from "./plus-minus";
 import { canonical } from "./canonical";
 import { sumsWorked, TAKES_SUMS } from "./eval-sum";
-import { decimal, factorsOf, isSum, letters, over, powersTogether, sum, terms, times } from "./roots";
+import { content, decimal, factorsOf, isSum, letters, over, powersTogether, sum, terms, times } from "./roots";
 import { byDegree } from "./trig";
 import { hasUnitSymbols, isUnitName, showUnits, UnitsError } from "./units";
 
@@ -340,6 +340,21 @@ function expandedTrig(a: Ast): Ast {
   if (!all?.length) return a;
   const out = canonical(sum(all));
   return all.length > 2 ? sum(byDegree(terms(out))) : out;
+}
+
+/** tExpand(tan(x+y)) is tExpand(sin(x+y)) over tExpand(cos(x+y)); null where the angle isn't a sum or a multiple. */
+async function tangentExpanded(a: Ast, run: (text: string) => Promise<EvalResult>): Promise<Ast | null> {
+  if (!(a.k === "call" && a.f === "tan" && letters(a.args[0]!))) return null;
+  const [s, c] = [await run(`tExpand(sin(${print(a.args[0]!)}))`), await run(`tExpand(cos(${print(a.args[0]!)}))`)];
+  if (!s.ok || !c.ok || !isSum(c.output)) return null;
+  // tan(x+π/4)'s share √(2)/2.
+  const [p, q] = [content(s.output), content(c.output)];
+  const same = p.v && q.v && p.p === q.p && p.q === q.q && print(times(p.shared)) === print(times(q.shared));
+  const [up, down] = [terms(same ? p.v! : s.output), byDegree(terms(same ? q.v! : c.output))];
+  // The highest term below is positive: tan(3·x) is over 4·sin(x)²·cos(x)−cos(x).
+  if (!down[0]!.neg) return over(sum(up), sum(down));
+  const turned = up.map((t) => ({ ...t, neg: !t.neg }));
+  return over(sum(turned.length === 2 && turned[0]!.neg && !turned[1]!.neg ? [turned[1]!, turned[0]!] : turned), sum(down.map((t) => ({ ...t, neg: !t.neg }))));
 }
 
 /** sin(2·(x−π/6)) as −cos(2·x+π/6) (phase.ts), and tan⁻¹(2) as π/2−tan⁻¹(1/2) (arctan.ts). */
@@ -1569,6 +1584,8 @@ async function evaluateCore(
     const part = top.k === "call" && (top.f === "getNum" || top.f === "getDenom");
     if (hint === "plain" && !tr.complex && letters(output) && ((part && !approx) || (tr.unwrapped && ["bin", "neg"].includes(core(withAns).k)))) output = await keptBrackets(output, part, approx, raw, tr, giac, opts.settings);
     if ((hint === "plain" || hint === "bool") && !approx && sumsIn(withAns, output)) output = await workedSums(output, withAns, tr, giac, opts.settings);
+    if (part && !approx && !tr.complex) output = redisplayed(partWritten(output, top.k === "call" && top.f === "getDenom"), opts.settings.digits);
+    if (top.k === "call" && top.f === "comDenom") output = minusAbove(output);
     if (hint === "plain" && !approx && isSum(core(withAns))) output = constantSum(output);
     if (top.k === "call" && (top.f === "limit" || top.f === "lim")) {
       const once = powersTogether(output);
@@ -1594,6 +1611,7 @@ async function evaluateCore(
       output = factorsWritten(output, v);
     }
     if (top.k === "call" && top.f === "tExpand" && top.args.length === 1 && !approx) output = redisplayed(expandedTrig(output), opts.settings.digits);
+    if (top.k === "call" && top.f === "tExpand" && top.args.length === 1 && !approx && withAns === top) output = (await tangentExpanded(top.args[0]!, (t) => nested(t, giac, opts))) ?? output;
     if (top.k === "call" && (top.f === "∫" || top.f === "integral") && top.args.length === 2 && top.args[1]!.k === "sym" && !approx && !tr.complex && opts.settings.angle === "rad" && !/\d\.|∫/.test(print(output)))
       output = integralWritten(top.args[0]!, top.args[1]!.name, output);
     // Real solutions only, each once, none from general solutions that are never real,

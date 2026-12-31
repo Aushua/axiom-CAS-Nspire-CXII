@@ -9,7 +9,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { parse } from "../math/ast";
 import { print } from "../math/print";
 import { DEFAULT_SETTINGS, evaluate, type Giac } from "./evaluate";
-import { factorsWritten } from "./factor-form";
+import { factorsWritten, minusAbove, partWritten } from "./factor-form";
 
 describe("factorsWritten", () => {
   it.each([
@@ -32,6 +32,30 @@ describe("factorsWritten", () => {
     ["(x+2*√(3)-2)*(x-2*√(3)-2)", "(x+2*(√(3)-1))*(x-2*(√(3)+1))"],
     ["(x-√(2))*(x-1)*(x+1)*(x+√(2))", "(x-1)*(x+1)*(x+√(2))*(x-√(2))"],
   ])("%s by x is %s", (typed, want) => expect(print(factorsWritten(parse(typed), "x"))).toBe(want));
+});
+
+describe("comDenom's, getNum's and getDenom's minus", () => {
+  it.each([
+    ["-(3*x+2)/(x+1)", "(-3*x-2)/(x+1)"],
+    ["-(2*x-7)/(x-2)", "(7-2*x)/(x-2)"],
+    ["-(x^2-2*x-2)/(x+1)", "(-x^2+2*x+2)/(x+1)"],
+    ["-(a-b)/(a*b)", "(b-a)/(a*b)"],
+    ["-x/(x+1)", "-x/(x+1)"],
+    ["-(x^2-1.2)/x", "-(x^2-1.2)/x"],
+  ])("%s is %s", (typed, want) => expect(print(minusAbove(parse(typed)))).toBe(want));
+  it.each([
+    ["3-2*x", false, "-(2*x-3)"],
+    ["-x^2-4*x+1", false, "-(x^2+4*x-1)"],
+    ["2*x+1", false, "2*x+1"],
+    ["1.5*x+2.25", false, "1.5*(x+1.5)"],
+    ["3*x^2-1.5", false, "3*(x^2-0.5)"],
+    ["3-1.5*x", false, "-1.5*(x-2.)"],
+    ["3*x^3+1.5*x^2+5*x-6", false, "3*(x^3+0.5*x^2+5*x/3-2)"],
+    ["x^2-1.5", false, "x^2-1.5"],
+    ["0.5*x-3", true, "x-6."],
+    ["4*x+0.5", true, "4*(x+0.125)"],
+    ["0.2*x", true, "x"],
+  ])("%s (under the bar: %s) is %s", (typed, below, want) => expect(print(partWritten(parse(typed), below))).toBe(want));
 });
 
 const on = import.meta.env.MODE === "bench" || process.env.AXIOM_BENCH === "1";

@@ -57,6 +57,17 @@ describe("Powers brought together", () => {
     ["x*2^x+2^x", "(x+1)*2^x"],
     ["ln(x)*ℯ^x", "ℯ^x*ln(x)"],
     ["2*ℯ^x+ℯ^(2*x)+1", "ℯ^(2*x)+2*ℯ^x+1"],
+    // What every power has in it is taken out.
+    ["ℯ^(x+h)-ℯ^x", "(ℯ^h-1)*ℯ^x"],
+    ["(2^(x+h)-2^x)/h", "(2^h-1)*2^x/h"],
+    ["(3*ℯ^(x+h)-3*ℯ^x)/h", "3*(ℯ^h-1)*ℯ^x/h"],
+    ["(ℯ^(2*x+2*h)-ℯ^(2*x))/h", "(ℯ^(2*h)-1)*ℯ^(2*x)/h"],
+    ["(ℯ^(-x-h)-ℯ^(-x))/h", "-(ℯ^h-1)*ℯ^(-x-h)/h"],
+    ["ℯ^(x+1)-ℯ^x", "(ℯ-1)*ℯ^x"],
+    ["a^(x+1)-a^x", "(a-1)*a^x"],
+    ["2^(x+2)-2^x", "3*2^x"],
+    ["ℯ^(x+1)+x", "ℯ^(x+1)+x"],
+    ["ℯ^(2*x)-ℯ^x", "ℯ^(2*x)-ℯ^x"],
   ])("%s is %s", (typed, answer) => {
     expect(print(canonical(parse(typed)))).toBe(shown(answer));
   });

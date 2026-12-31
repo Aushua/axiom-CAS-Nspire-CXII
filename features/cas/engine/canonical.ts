@@ -3,7 +3,7 @@
 import { isCommand, mapAst, num, type Ast } from "../math/ast";
 import { numericValue } from "./format";
 import { print } from "../math/print";
-import { hyperbolic, likeFactors } from "./products";
+import { hyperbolic, likeFactors, sharedPowers } from "./products";
 import { commonFactors, squareRoots } from "./roots";
 import { trigTogether } from "./trig";
 
@@ -19,7 +19,7 @@ import { trigTogether } from "./trig";
 export function canonical(input: Ast, opts: { ascending?: boolean; asGiven?: boolean; apart?: boolean } = {}): Ast {
   const shared = opts.asGiven ? (a: Ast) => a : commonFactors;
   const cosh = opts.asGiven || opts.apart ? (a: Ast) => a : hyperbolic;
-  const out = mapAst(opts.asGiven ? input : trigTogether(input), (a) => minusOut(fractionSigns(orderSum(orderProduct(reorderMade(tidy(halfPowers(squareRoots(shared(likeFactors(cosh(expFactor(productPower(ePower(largest(a))))), opts.apart))))))), false))));
+  const out = mapAst(opts.asGiven ? input : trigTogether(opts.apart ? input : sharedPowers(input)), (a) => minusOut(fractionSigns(orderSum(orderProduct(reorderMade(tidy(halfPowers(squareRoots(shared(likeFactors(cosh(expFactor(productPower(ePower(largest(a))))), opts.apart))))))), false))));
   // Only the series itself runs lowest power first; its brackets stay as they are: (x−1)².
   return opts.ascending ? orderSum(out, true) : out;
 }

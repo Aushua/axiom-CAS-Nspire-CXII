@@ -6,7 +6,8 @@
  * - in a product, tan(u)·cos(u) is sin(u), sin(u)²/cos(u)² is tan(u)² and
  *   sin(2·u)/cos(u) is 2·sin(u), where sin(u)/cos(u)² stays;
  * - in a sum, sin(u)²+cos(u)² is 1 and 1−sin(u)² is cos(u)², each times
- *   anything: x−x·sin(u)², tan(u)²+1, tan(u)+1/tan(u), 1/cos(u)−cos(u);
+ *   anything: x−x·sin(u)², tan(u)²+1, tan(u)+1/tan(u), 1/cos(u)−cos(u), and
+ *   sin(u)⁴−cos(u)⁴ is sin(u)²−cos(u)²;
  * - other numbers of them leave one square: 3·sin(u)²+2·cos(u)² is sin(u)²+2,
  *   cos(u)²−sin(u)² is 2·cos(u)²−1, and 3−2·sin(u)² is 2·cos(u)²+1.
  */
@@ -118,6 +119,8 @@ function pair(ps: Part[]): Part[] | null {
         // 1−sin² and 1−cos².
         if (alike && a === -b && x.c === y.c && x.s === y.s + 2) return [...left, as(q, q.n, q.d, y.s, y.c + 2)];
         if (alike && a === -b && x.s === y.s && x.c === y.c + 2) return [...left, as(q, q.n, q.d, y.s + 2, y.c)];
+        // sin⁴−cos⁴ is sin²−cos².
+        if (alike && a === -b && x.s === 4 && !x.c && !y.s && y.c === 4) return [...left, as(p, p.n, p.d, 2, 0), as(q, q.n, q.d, 0, 2)];
         const [sin2, cos2] = [(z: Trig) => z.s === 2 && !z.c, (z: Trig) => !z.s && z.c === 2];
         if (hasTrig(p, k) || hasTrig(q, k)) continue;
         if (sin2(x) && cos2(y)) {
@@ -216,7 +219,15 @@ function through(xs: Ast[]): Ast[] {
 
 /** An expression with its trig functions brought together, itself where none are. */
 export function trigTogether(a: Ast): Ast {
-  if (!/(sin|cos|tan)h?\(/.test(print(a))) return a;
+  const text = print(a);
+  if (!/(sin|cos|tan)h?\(/.test(text)) return a;
+  // sec(x)² comes as (1/cos(x))², cot(x)² as (cos(x)/sin(x))².
+  const isTrig = (x: Ast) => x.k === "call" && /^(sin|cos|tan)$/.test(x.f);
+  if (/\)\^\d/.test(text))
+    a = mapAst(a, (x) => {
+      if (!(x.k === "bin" && x.op === "^" && whole(x.b) !== null && x.a.k === "bin" && x.a.op === "/" && isTrig(x.a.b) && (isTrig(x.a.a) || whole(x.a.a) === 1n))) return x;
+      return { ...x.a, a: isTrig(x.a.a) ? { ...x, a: x.a.a } : x.a.a, b: { ...x, a: x.a.b } };
+    });
   const walk = (x: Ast): Ast => {
     if (isSum(x)) {
       const was = terms(x);

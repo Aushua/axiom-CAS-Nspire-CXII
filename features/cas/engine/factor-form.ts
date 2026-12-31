@@ -211,3 +211,51 @@ export async function splitFurther(out: Ast, v: string, giac: Giac, toGiac: (a: 
   const made = over(times(up), times(down));
   return sign.neg ? { k: "neg", a: made } : made;
 }
+
+/** comDenom's minus goes to the terms above the bar, a positive one of two first: (−3·x−2)/(x+1), (7−2·x)/(x−2). */
+export function minusAbove(out: Ast): Ast {
+  if (decimal(out)) return out;
+  if (out.k === "bin" && out.op === "/" && out.a.k === "neg") return minusAbove({ k: "neg", a: { ...out, a: out.a.a } });
+  if (out.k !== "neg") return out;
+  const top = out.a.k === "bin" && out.a.op === "/" ? out.a.a : out.a;
+  if (!isSum(top)) return out;
+  const ts = signedTerms(top).map((t) => ({ ...t, neg: !t.neg }));
+  const above = sum(ts.length === 2 && ts[0]!.neg && !ts[1]!.neg ? [ts[1]!, ts[0]!] : ts);
+  return top === out.a ? above : { ...(out.a as Extract<Ast, { k: "bin" }>), a: above };
+}
+
+/**
+ * getNum's and getDenom's sum with its minus out, −(x²+4·x−1), and one with
+ * decimals with its leading number out, 1.5·(x+1.33333) and 2·(2·x+1.).
+ * Under the bar a decimal is no part of it: getDenom(1/(0.5·x−3)) is x−6.
+ */
+export function partWritten(out: Ast, below: boolean): Ast {
+  const a = out.k === "neg" ? out.a : out;
+  if (!isSum(a) || !letters(a)) return below && decimal(out) && out.k === "bin" && out.op === "*" && out.a.k === "num" && /\.\d/.test(out.a.v) ? out.b : out;
+  const ordered = signedTerms(orderSum(a, false, false)).map((t) => ({ ...t, neg: t.neg !== (out.k === "neg") }));
+  const minus = ordered[0]!.neg;
+  const ts = minus ? ordered.map((t) => ({ ...t, neg: !t.neg })) : ordered;
+  const signed = (x: Ast): Ast => (minus ? { k: "neg", a: x } : x);
+  if (!decimal(a)) return signed(sum(ts));
+  const each = ts.map(({ neg, t }) => {
+    const { top, below: under } = factorsOf(t);
+    const n = top.filter((x): x is Extract<Ast, { k: "num" }> => x.k === "num");
+    return { neg, n: n.reduce((m, x) => m * Number(x.full ?? x.v), 1), typed: n.length === 1 ? n[0]!.v : "1", rest: top.filter((x) => x.k !== "num"), whole: !under.length && n.length < 2 };
+  });
+  const lead = each[0]!.n;
+  if (each.some((e) => !e.whole || !Number.isFinite(e.n)) || each.filter((e) => !e.rest.length).length > 1) return signed(sum(ts));
+  const by = each.every((e) => Number.isInteger(e.n)) ? each.reduce((m, e) => Number(gcd(BigInt(m), BigInt(e.n))), 0) : lead;
+  if (by === 1) return signed(sum(ts));
+  // A number typed without a point stays exact, 3·(x³+0.5·x²+5·x/3−2); every other one is worked out, a decimal.
+  const exact = (e: (typeof each)[number]) => !e.typed.includes(".") || (Number.isInteger(e.n) && Number.isInteger(e.n / by) && e === each[0]);
+  const text = (n: number) => (Number.isInteger(n) ? `${n}.` : String(Number(n.toPrecision(14))));
+  const inner = sum(
+    each.map((e): Term => {
+      if (!exact(e) || !Number.isInteger(by)) return { neg: e.neg, t: e.n === by && e.rest.length ? times(e.rest) : times([num(text(e.n / by)), ...e.rest]) };
+      const g = Number(gcd(BigInt(e.n), BigInt(by)));
+      return { neg: e.neg, t: over(times([...(e.n === g && e.rest.length ? [] : [num(String(e.n / g))]), ...e.rest]), num(String(by / g))) };
+    }),
+  );
+  const dropped = below && (!Number.isInteger(by) || (each[0]!.typed.includes(".") && !each.every((e) => Number.isInteger(e.n))));
+  return signed(dropped ? inner : bin("*", num(String(by)), inner));
+}
