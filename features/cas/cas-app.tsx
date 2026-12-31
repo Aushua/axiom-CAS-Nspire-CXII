@@ -2100,7 +2100,7 @@ export function CasApp() {
       // An edit that changes no procedure's results leaves stat. with what had it: a command, or a plot looked at since.
       const stale = !r.stats.changed && before !== undefined;
       if (stale && r.stats.definitions.length) await e.giac(before);
-      for (const d of r.stats.definitions) if (!stale || (!d.startsWith("stat_results_:=") && !e.saved.includes(d))) e.remember(d);
+      for (const d of r.stats.definitions) if (!stale || (/^stat\d+_results_:=/.test(d) && !e.saved.includes(d))) e.remember(d);
       if (r.stats.changed) for (const [n, text] of saved) await plotRegression(e, { n, text }, true);
       for (const d of r.definitions) {
         e.remember(d);
@@ -2195,12 +2195,15 @@ export function CasApp() {
   /**
    * The stat. variables of the regressions on Data & Statistics pages
    * (data/stat-vars.ts): a plot's command runs each time the plot comes on
-   * screen, and again when its data change while it's there. A document that
-   * opens with no statistics yet has its plots' from the start, as the last
-   * would have left them. `ran` is what each plot on screen was last worked
-   * out from; null until the engine has the problem's variables.
+   * screen, and again while it's there when its data change or something else
+   * (a Calculator beside it, a sheet) takes stat. from it, as on the handheld
+   * (checked on a real CX II CAS). A document that opens with no statistics yet
+   * has its plots' from the start, as the last would have left them. `ran` is
+   * what each plot on screen was last worked out from, null until the engine
+   * has the problem's variables; `mine` is the results a plot left.
    */
   const ran = useRef<Map<number, string> | null>(null);
+  const mine = useRef<string | undefined>(undefined);
   const plots = useMemo(() => JSON.stringify(plotStats(doc)), [doc]);
   useEffect(() => {
     if (!engineReady) return void (ran.current = null);
@@ -2216,19 +2219,22 @@ export function CasApp() {
       // The same results as the engine holds already aren't a change.
       const defs = definitionsOf(r).filter((d) => d !== e.saved.at(-1));
       for (const d of defs) e.remember(d);
+      mine.current = held();
       if (defs.length) setDefined(definedNames(e.saved));
       return true;
     };
+    const held = () => e.saved.findLast((d) => d.startsWith("stat_results_:="));
     // Keys wait for it, so an entry typed on the page after the plot has its stat.r; after any sheet still being worked out.
     const done = begin();
     void queueLists(async () => {
       // Another problem's variables have come in since.
       if (ran.current !== last) return;
-      if (opening && !shown.length && !e.saved.some((d) => d.startsWith("stat_results_:="))) for (const p of [...all].reverse()) if (await run(p)) return;
+      if (opening && !shown.length && !held()) for (const p of [...all].reverse()) if (await run(p)) return;
+      const taken = held() !== mine.current;
       for (const p of shown) {
         const data = await e.giac(`[${p.lists.map((n) => `evalf(${RENAME_IN[n] ?? n})`).join(",")}]`).catch(() => "");
         const was = `${p.command}:${data}`;
-        if (last.get(p.id) === was) continue;
+        if (last.get(p.id) === was && !taken) continue;
         last.set(p.id, was);
         await run(p);
       }

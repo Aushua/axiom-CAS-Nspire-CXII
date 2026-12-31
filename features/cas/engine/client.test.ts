@@ -2,6 +2,7 @@
 // The engine handle's restart and replay, against a stand-in worker (no Giac).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDefinition, CasEngine, definedFunctions, definedNames, definitionsFor } from "./client";
+import { packStats } from "./stat-members";
 import { DEFAULT_SETTINGS } from "./evaluate";
 
 /** A worker that answers each command with itself, fails on any containing "bad" and never answers one containing "hang". */
@@ -171,8 +172,9 @@ describe("addDefinition", () => {
     expect(add(["g1SqR_(M_):=1", "a:=2", "g1SqRe_(M_):=1", "g2SqR_(M_):=1", "g1SqR_(M_):=3"])).toEqual(["a:=2", "g1SqRe_(M_):=1", "g2SqR_(M_):=1", "g1SqR_(M_):=3"]);
   });
   it("keeps only the latest statistics results, unless something stored since could have read the ones before", () => {
-    expect(add(['stat_results_:="a"', "q:=5", 'stat_results_:="b"'])).toEqual(["q:=5", 'stat_results_:="b"']);
-    expect(add(['stat_results_:="a"', "k:=stat_46_r", 'stat_results_:="b"'])).toEqual(['stat_results_:="a"', "k:=stat_46_r", 'stat_results_:="b"']);
+    const [a, b] = [1, 2].map((r) => packStats({ rows: [["r", r]] })) as [string, string];
+    expect(add([a, "q:=5", b])).toEqual(["q:=5", b]);
+    expect(add([a, "k:=stat_46_r", b])).toEqual([a, "k:=stat_46_r", b]);
   });
 });
 

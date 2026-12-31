@@ -308,3 +308,30 @@ describe("keys pressed as the answers arrive", () => {
     await expect(screen.getByText("82")).toBeVisible();
   });
 });
+
+// The groups a spreadsheet's results are kept in, and when they're worked out again (checked on a real CX II CAS).
+test("each statistics result keeps its own group, and only a change of its data takes stat. back", async ({ app, screen }) => {
+  const calculator = await openLists(app, screen);
+  await keys(calculator, "{ArrowUp}{ArrowUp}xs{Enter}{ArrowDown}1{Enter}2{Enter}6{Enter}");
+  const statistics = async (item: RegExp) => {
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    for (const name of [/Statistics$/, /Stat Calculations$/, item]) await screen.getByRole("menuitem", name).tap();
+  };
+  await statistics(/One-Variable Statistics\.\.\.$/);
+  await screen.getByRole("dialog", /One-Variable Statistics/).waitFor();
+  await keys(calculator, "{Enter}");
+  await screen.getByRole("dialog", /One-Variable Statistics/).filter({ hasText: "X1 List" }).waitFor();
+  await keys(calculator, "xs{Tab}{Tab}{Tab}{Tab}c[]{Enter}");
+  await screen.getByText("41.").waitFor();
+  await calculatorLines(screen, calculator, [["stat1.n", "3"], ["OneVar seq(k,k,1,2)", '[["Title"'], ["stat.n", "2"]]);
+
+  // A cell beside the data: stat. stays the command's.
+  await calculator.press("Control+ArrowLeft");
+  await keys(calculator, "{ArrowRight}9{Enter}{Control+ArrowRight}stat.n+0{Enter}");
+  await screen.getByRole("status").filter({ hasText: "stat.n+0. Result: 2" }).waitFor();
+  // A fourth value: it's the sheet's again, and so is stat1.
+  await calculator.press("Control+ArrowLeft");
+  await keys(calculator, "{ArrowUp}{ArrowLeft}8{Enter}{Control+ArrowRight}stat.n*10+stat1.n{Enter}");
+
+  await expect(screen.getByRole("status")).toHaveText("stat.n*10+stat1.n. Result: 44.");
+});
