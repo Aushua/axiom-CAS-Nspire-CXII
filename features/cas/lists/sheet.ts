@@ -898,6 +898,32 @@ export function setStatColumns(p: ListsPage, col: number, labels: string[], form
 export const STAT_FORMULA =
   /^=\s*(OneVar|TwoVar|LinRegMx|LinRegBx|MedMed|QuadReg|CubicReg|QuartReg|PowerReg|ExpReg|LnReg|SinReg|Logistic|LogisticD|MultReg|zInterval|tInterval|zInterval_2Samp|tInterval_2Samp|zInterval_1Prop|zInterval_2Prop|LinRegtIntervals|MultRegIntervals|zTest|tTest|zTest_2Samp|tTest_2Samp|zTest_1Prop|zTest_2Prop|χ²GOF|χ²2way|FTest_2Samp|LinRegtTest|MultRegTests|ANOVA|ANOVA2way)\s*\(/;
 
+/**
+ * A procedure's column formula as the handheld writes it (checked on a real
+ * CX II CAS): =LinRegMx(xs,ys,1): CopyVar Stat.RegEqn,'f1: CopyVar Stat., Stat2.
+ * The procedure, then the copies made each time it's worked out: its equation
+ * as a function (the ' keeps f1 from being cell F1), and all its results as a
+ * group of their own, stat2.
+ */
+export function statFormula(run: string, group: number, saveAs?: string): string {
+  return `=${run}${saveAs ? `: CopyVar Stat.RegEqn,'${saveAs}` : ""}: CopyVar Stat., Stat${group}.`;
+}
+
+/** That formula's parts: the procedure (with its =) and the CopyVar commands after it, as the engine takes them. */
+export function statFormulaParts(formula: string): { run: string; copies: string[] } {
+  const [run = "", ...copies] = formula.split(/\s*:\s*(?=CopyVar\b)/i);
+  return { run, copies: copies.map((c) => c.trim().replace(/^CopyVar\s+Stat\./i, "CopyVar stat.").replace(/'/g, "").replace(/,\s*Stat(\d+)\.$/i, ",stat$1.")) };
+}
+
+/** The number the next result's group takes: one past every group there is, by the names defined and the sheets' own formulas, as the handheld counts them. */
+export function nextStatGroup(names: Iterable<string>, sheets: ListsPage[]): number {
+  let last = 0;
+  const seen = (m: RegExpMatchArray | null) => m && (last = Math.max(last, Number(m[1])));
+  for (const n of names) seen(/^stat(\d+)(?:\.|_results_)/.exec(n));
+  for (const p of sheets) for (const c of p.cols) seen(/,\s*Stat(\d+)\.\s*$/i.exec(c.formula ?? ""));
+  return last + 1;
+}
+
 /** Numbers in a column, for the statistics dialogs (cells that aren't numbers are skipped). */
 export function columnNumbers(c: ListsColumn | undefined): number[] {
   if (!c) return [];
@@ -951,6 +977,14 @@ export function withRefs(formula: string, value: (row: number, col: number) => s
 export type Evaluate = (text: string) => Promise<{ ok: boolean; text: string; definitions: string[] }>;
 
 /**
+ * What the sheet's procedures stored (stat., stat1. …), in the order they
+ * ran, and whether any came out differently from what its column showed:
+ * the handheld runs one again only when its data change, so an edit that
+ * changes none leaves stat. with whatever has it.
+ */
+export type SheetStats = { definitions: string[]; changed: boolean };
+
+/**
  * Whole-column references (a[], b[]) as list literals of the columns'
  * numbers, as the handheld lets formulas and the statistics dialogs name an
  * unnamed column.
@@ -1002,7 +1036,7 @@ export function typedNumberShown(text: string, settings: Pick<Settings, "mode" |
   return den === 1n ? `${num}` : `${num}/${den}`;
 }
 
-export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Promise<string[] | null>): Promise<{ page: ListsPage; definitions: string[] }> {
+export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Promise<string[] | null>): Promise<{ page: ListsPage; definitions: string[]; stats: SheetStats }> {
   // A cell worked out: a formula (=…), or a linked cell (name:=…), whose variable is defined from it.
   const worked = (x: string) => x.startsWith("=") || linkOf(x) !== null;
   // A Data Capture column's cells are what it captured, never worked out again.
@@ -1013,6 +1047,7 @@ export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Pro
   const linked = new Map<string, string[]>();
   const plain: string[] = [];
   const latest = new Map<string, string[]>();
+  const stats = new Map<number, string[]>();
   const valueAt = (row: number, col: number) => cols[col]?.values[row - 2] ?? "";
   const define = async (c: (typeof cols)[number]) => {
     if (!c.name) return [];
@@ -1052,9 +1087,20 @@ export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Pro
       if (!isFormula(c)) continue;
       const before = c.values.slice();
       if (c.formula) {
-        const r = await formula(c.formula, ci);
+        const procedure = STAT_FORMULA.test(c.formula);
+        const parts = procedure ? statFormulaParts(c.formula) : null;
+        const r = await formula(parts?.run ?? c.formula, ci);
         // A procedure's column shows each of its results, read back as the procedure left them.
-        const stat = statValues && STAT_FORMULA.test(c.formula) ? (r.ok ? await statValues() : null) : undefined;
+        const stat = statValues && procedure ? (r.ok ? await statValues() : null) : undefined;
+        // One that can't be worked out leaves what it stored before, as the handheld does.
+        if (parts && r.ok) {
+          const made = [...r.definitions];
+          for (const copy of parts.copies) {
+            const kept = await run(copy);
+            if (kept.ok) made.push(...kept.definitions);
+          }
+          stats.set(ci, made);
+        }
         c.values = stat !== undefined ? (stat ?? ["Error"]) : r.ok ? splitList(r.text) : ["Error"];
       }
       for (let i = 0; i < c.cells.length; i++) {
@@ -1089,5 +1135,9 @@ export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Pro
     cols[ci]!.values[i] = "Error";
   }
   for (const c of cols) if (moving.size && c.name && isFormula(c)) latest.set(c.name, await define(c));
-  return { page: { ...p, cols: cols.map((c) => ({ ...c })) }, definitions: [...plain, ...[...latest.values()].flat(), ...[...linked.values()].flat()] };
+  return {
+    page: { ...p, cols: cols.map((c) => ({ ...c })) },
+    definitions: [...plain, ...[...latest.values()].flat(), ...[...linked.values()].flat()],
+    stats: { definitions: [...stats.values()].flat(), changed: [...stats.keys()].some((ci) => JSON.stringify(cols[ci]!.values) !== JSON.stringify(p.cols[ci]!.values)) },
+  };
 }

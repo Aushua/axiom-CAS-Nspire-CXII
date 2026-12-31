@@ -1442,6 +1442,46 @@ export function CasApp() {
     [setEntry, openProgram],
   );
 
+  /**
+   * A regression copied to f1 (CopyVar stat.RegEqn,f1, which defines f1) is
+   * plotted on every Graphs page of the problem, as the handheld's shared
+   * functions are. `quiet`: from a spreadsheet, whose f1 is in a page's list
+   * but not drawn until it's ticked there (checked on a real CX II CAS); one
+   * already there is changed as it is.
+   */
+  const plotRegression = useCallback(
+    async (e: CasEngine, { n, text }: { n: number; text: string }, quiet = false) => {
+      let row: Row;
+      try {
+        row = astToRow(parse(text));
+      } catch {
+        row = chars(text);
+      }
+      const { pages, active } = latestDoc.current;
+      const here = (pg: Page): pg is GraphsPage => pg.kind === "graphs" && problemOf(pg) === problemOf(pages[active]);
+      if (!pages.some(here)) return;
+      for (const pg of pages)
+        if (here(pg)) {
+          const own = await curveDefinition(`${fnName(pg.id, n)}(x):=${fnBody(text, settings)}`, text, e.giac, settings);
+          await e.giac(own);
+          e.remember(own);
+        }
+      setDoc((d) => ({
+        ...d,
+        pages: d.pages.map((pg) =>
+          here(pg)
+            ? {
+                ...pg,
+                functions: [...pg.functions.filter((f) => f.n !== n), { ...(quiet && (pg.functions.find((f) => f.n === n) ?? { hidden: true })), n, text, row }].sort((a, b) => a.n - b.n),
+                ...(quiet ? {} : { selected: undefined }),
+              }
+            : pg,
+        ),
+      }));
+    },
+    [settings],
+  );
+
   const runEvaluate = useCallback(
     async (p: CalculatorPage, approx: boolean) => {
       const e = engine.current;
@@ -1481,36 +1521,7 @@ export function CasApp() {
         update("calculator", (cur) => ({ ...cur, edit: emptyEdit(), history: [...cur.history, entry] }), p.id);
         say(historySaid(entry));
         ext.emit("evaluated", { input: text, output: res.outputText });
-        if (res.regEqn) {
-          // A regression copied to f1 (CopyVar stat.RegEqn,f1, which defines
-          // f1) is plotted on every Graphs page, as the handheld's shared
-          // functions are.
-          const { n, text } = res.regEqn;
-          let row: Row;
-          try {
-            row = astToRow(parse(text));
-          } catch {
-            row = chars(text);
-          }
-          for (const pg of doc.pages)
-            if (pg.kind === "graphs") {
-              const own = await curveDefinition(`${fnName(pg.id, n)}(x):=${fnBody(text, settings)}`, text, e.giac, settings);
-              await e.giac(own);
-              e.remember(own);
-            }
-          setDoc((d) => ({
-            ...d,
-            pages: d.pages.map((pg) =>
-              pg.kind === "graphs"
-                ? {
-                    ...pg,
-                    functions: [...pg.functions.filter((f) => f.n !== n), { n, text, row }].sort((a, b) => a.n - b.n),
-                    selected: undefined,
-                  }
-                : pg,
-            ),
-          }));
-        }
+        if (res.regEqn) await plotRegression(e, res.regEqn);
       } catch (err) {
         // Stopped, or out of time (CasEngine.entry).
         setError(errorText(err));
@@ -1519,7 +1530,7 @@ export function CasApp() {
         setBasicDraw((d) => (d && !d.done ? { ...d, done: true } : d));
       }
     },
-    [settings, update, say, doc.pages, ext, begin],
+    [settings, update, say, plotRegression, ext, begin],
   );
 
   /** The trace point or bound moved: x on a function, the position along a relation or parametric curve. */
@@ -2061,10 +2072,12 @@ export function CasApp() {
     async (p: ListsPage) => {
       const e = engine.current;
       if (!e) return;
+      const saved = new Map<number, string>();
       const run: sheet.Evaluate = async (text) => {
         try {
           const r = await evaluate(text, e.giac, { settings });
           if (!r.ok) return { ok: false, text: r.error, definitions: [] };
+          if (r.regEqn) saved.set(r.regEqn.n, r.regEqn.text);
           return { ok: true, text: r.outputText, definitions: definitionsOf(r) };
         } catch {
           return { ok: false, text: "Error", definitions: [] };
@@ -2082,7 +2095,13 @@ export function CasApp() {
         };
         return store.rows.map(([, v]) => cell(v));
       };
+      const before = e.saved.findLast((d) => d.startsWith("stat_results_:="));
       const r = await sheet.recalc(p, run, statValues);
+      // An edit that changes no procedure's results leaves stat. with what had it: a command, or a plot looked at since.
+      const stale = !r.stats.changed && before !== undefined;
+      if (stale && r.stats.definitions.length) await e.giac(before);
+      for (const d of r.stats.definitions) if (!stale || (!d.startsWith("stat_results_:=") && !e.saved.includes(d))) e.remember(d);
+      if (r.stats.changed) for (const [n, text] of saved) await plotRegression(e, { n, text }, true);
       for (const d of r.definitions) {
         e.remember(d);
         for (const n of definedNames([d])) sheetDefs.current.set(n, d.trim());
@@ -2094,7 +2113,7 @@ export function CasApp() {
         q.kind === "lists" && q.cols.length === cols.length && q.cols.every((c, i) => sameCells(c, cols[i]!)) ? { ...q, cols: q.cols.map((c, i) => ({ ...c, values: cols[i]!.values })) } : q,
       );
     },
-    [settings, updatePage],
+    [settings, updatePage, plotRegression],
   );
   /** Work on the problem's lists, one job at a time: two at once would leave the engine with some of each. */
   const listsWork = useRef<Promise<unknown>>(Promise.resolve());
@@ -5530,9 +5549,14 @@ export function CasApp() {
         const parts = sheet.splitList(`{${args}}`);
         // OneVar n, List1, …: a value column for each list, as the handheld lays them out.
         const multi = name === "OneVar" && /^\d+$/.test(parts[0]?.trim() ?? "") && Number(parts[0]) > 1;
-        const formulas = multi ? parts.slice(1).map((l) => `=OneVar(${l.trim()},1)`) : [`=${name}(${args})`];
+        // Each result has a group of its own too, stat1., stat2. …, and a regression its function, worked out again with it.
+        const saveAs = side.map((c) => /^CopyVar\s+stat\.RegEqn\s*,\s*(\w+)$/i.exec(c)?.[1]).find(Boolean);
+        const d = latestDoc.current;
+        const group = sheet.nextStatGroup([...definedNames(engine.current?.saved ?? []), ...(engine.current?.saved ?? [])], d.pages.filter((q): q is ListsPage => q.kind === "lists" && problemOf(q) === problemOf(page)));
+        const runs = multi ? parts.slice(1).map((l) => `OneVar(${l.trim()},1)`) : [`${name}(${args})`];
+        const formulas = runs.map((r, i) => sheet.statFormula(r, group + i, saveAs));
         const go = async () => {
-          const first = formulas[0]!.slice(1);
+          const first = runs[0]!;
           const r = await notesEvaluate(sheet.columnRefs(first, latestLists().cols), false);
           if (!r.ok) return setError(r.text.startsWith("Error") ? r.text : `Error: ${r.text}`);
           for (const cmd of side) {

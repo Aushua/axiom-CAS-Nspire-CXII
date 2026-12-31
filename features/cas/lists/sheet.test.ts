@@ -4,7 +4,7 @@ import { newPage, type ListsPage } from "../state/document";
 import { rowText } from "../math/editor";
 import { rowToLinear } from "../math/tree";
 import { listsContextMenu } from "./lists-menu";
-import { blockCells, cellLine, cellsToPaste, clipboardGrid, gridText, columnRefs, setCellColour, styleAt, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
+import { blockCells, cellLine, cellsToPaste, clipboardGrid, gridText, columnRefs, setCellColour, styleAt, columnsUsed, deleteCell, setStatColumns, nextStatGroup, statFormula, statFormulaParts, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
 
 const page = () => newPage("lists") as ListsPage;
 const type = (p: ListsPage, s: string) => [...s].reduce((q, c) => listsKey(q, { k: "char", c }).page, p);
@@ -191,6 +191,39 @@ describe("statistics results in columns", () => {
     expect(r.page.cols[1]!.values).toEqual(['"One-Variable Statistics"', "3."]);
     // Text shows without its quotes.
     expect(displayRow(r.page, 2, 1).map((n) => ("c" in n ? n.c : "")).join("")).toBe("One-Variable Statistics");
+  });
+});
+
+// The formula's form and when a procedure runs again are as a real CX II CAS has them.
+describe("a procedure's own group of results", () => {
+  it("is written after the procedure, with its function's name kept from being a cell's", () => {
+    const f = statFormula("LinRegMx(xs,ys,1)", 2, "f1");
+    expect(f).toBe("=LinRegMx(xs,ys,1): CopyVar Stat.RegEqn,'f1: CopyVar Stat., Stat2.");
+    expect(statFormulaParts(f)).toEqual({ run: "=LinRegMx(xs,ys,1)", copies: ["CopyVar stat.RegEqn,f1", "CopyVar stat.,stat2."] });
+    expect(statFormulaParts("=OneVar(xs,1)")).toEqual({ run: "=OneVar(xs,1)", copies: [] });
+  });
+
+  it("takes the number after every group there is, defined or in a sheet", () => {
+    const sheet = { ...page(), cols: [{ cells: [], formula: statFormula("OneVar(xs,1)", 3) }] };
+    expect(nextStatGroup(["xs", "stat.r"], [])).toBe(1);
+    expect(nextStatGroup(["stat2.r", "stat1_results_:=\"a\""], [])).toBe(3);
+    expect(nextStatGroup(["stat2.r"], [sheet])).toBe(4);
+  });
+
+  it("is stored each time the procedure runs, and says whether its results changed", async () => {
+    const p = setStatColumns({ ...page(), cols: [{ cells: ["1", "2"] }] }, 1, ["n"], [statFormula("OneVar(a[],1)", 1, "f1")]);
+    const ran: string[] = [];
+    let n = "2.";
+    const run: Evaluate = async (text) => (ran.push(text), { ok: true, text: "Done", definitions: text.includes("OneVar") || text.startsWith("CopyVar") ? [`d:${text}`] : [] });
+    const first = await recalc(p, run, async () => [n]);
+    expect(first.stats).toEqual({ definitions: ["d:OneVar({1,2},1)", "d:CopyVar stat.RegEqn,f1", "d:CopyVar stat.,stat1."], changed: true });
+    expect((await recalc(first.page, run, async () => [n])).stats.changed).toBe(false);
+    n = "3.";
+    expect((await recalc(first.page, run, async () => [n])).stats.changed).toBe(true);
+    // One that can't be worked out leaves what it stored before.
+    const failed = await recalc(first.page, async () => ({ ok: false, text: "Error", definitions: [] }), async () => [n]);
+    expect(failed.stats).toEqual({ definitions: [], changed: false });
+    expect(ran.filter((t) => t.startsWith("CopyVar stat.,"))).not.toHaveLength(0);
   });
 });
 

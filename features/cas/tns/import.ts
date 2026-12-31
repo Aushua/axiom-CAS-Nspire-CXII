@@ -227,13 +227,6 @@ export const TI_WIDTH_CQW = 21 / 70;
  */
 const tiChars = fromTiChars;
 
-/**
- * TI's statistics column formula carries a copy of the results for that
- * column (=OneVar(a[],1): CopyVar Stat., Stat3.); here the results are read
- * back from the engine as the column is worked out, so the copy is left off.
- */
-export const statFormula = (f: string) => f.replace(/\s*:\s*CopyVar\s+Stat\.\s*,\s*Stat\d*\.\s*$/i, "");
-
 /** A Lists & Spreadsheet column as the file has it (the widget's tb:column), before it's read. */
 export type RawColumn = {
   type: string;
@@ -260,7 +253,7 @@ export function readColumns(raw: RawColumn[]): { cols: ListsColumn[]; widths?: R
     const capture = col.type === "capture column";
     const captured = capture ? col.formula?.trim().replace(/^=*\s*(?=\S)/, "=") || "" : "";
     // One = in front, as Axiom keeps a column formula (a file that had two still works out).
-    const formula = capture ? "" : statFormula(col.formula?.trim() ?? "").replace(/^=*\s*(?=\S)/, "=");
+    const formula = capture ? "" : (col.formula?.trim() ?? "").replace(/^=*\s*(?=\S)/, "=");
     const cells: string[] = [];
     const values: string[] = [];
     for (const cell of col.cells) {
