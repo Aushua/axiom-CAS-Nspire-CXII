@@ -9,6 +9,9 @@
  * - Cdf bounds past the ends are cut to them, and only the whole numbers
  *   between them count: binomCdf(2,0.9,−3,1) is binomCdf(2,0.9,0,1), and
  *   geomCdf(0.3,2.5,4.5) is P(X=3 or 4).
+ * - normCdf goes by the rational approximation of the normal tail that Hastings
+ *   gave (26.2.17 in Abramowitz and Stegun), so its answers past the seventh
+ *   place are that one's: normCdf(4,∞) is 3.1686E−5, not 3.16712E−5.
  * - A probability over 1, a trial count that isn't whole, a standard
  *   deviation of 0 or less, or bounds the wrong way round is a domain error.
  */
@@ -65,6 +68,23 @@ function counted(x: Call, kind: string, pdf: boolean, value: (a: Ast) => number)
   return { ...x, args: [...x.args.slice(0, first), number(from), number(to)] };
 }
 
+/** The chance of more than x, from 0 on. */
+function tail(x: number): number {
+  if (x > 40) return 0;
+  const t = 1 / (1 + 0.2316419 * x);
+  const b = [0.31938153, -0.356563782, 1.781477937, -1.821255978, 1.330274429];
+  return (Math.exp((-x * x) / 2) / Math.sqrt(2 * Math.PI)) * b.reduceRight((sum, c) => (sum + c) * t, 0);
+}
+/** The chance between two places on the standard normal curve, to the handheld's 14 digits. */
+export function normalBetween(from: number, to: number): number {
+  if (from >= 0) return Number((tail(from) - tail(to)).toPrecision(14));
+  // Below a place, in units of the 15th place after the point.
+  const below = (x: number): number => (x < 0 ? 1e15 - below(-x) : Math.round((1 - tail(x)) * 1e15));
+  const between: number = below(to) - below(from);
+  const more = 10 ** Math.max(String(between).length - 14, 0);
+  return (Math.round(between / more) * more) / 1e15;
+}
+
 /** The entry with its distributions' numbers put right; the same one if they are. Throws DistributionError. */
 export function distributions(a: Ast, value: (a: Ast) => number = numericValue): Ast {
   return mapAst(a, (x) => {
@@ -74,7 +94,22 @@ export function distributions(a: Ast, value: (a: Ast) => number = numericValue):
     const at = (i: number, otherwise: number) => (x.args[i] ? value(x.args[i]!) : otherwise);
     // NaN (a letter, ∞) passes each of these.
     if (x.f === "normPdf") demand(!(at(2, 1) <= 0));
-    if (x.f === "normCdf") demand(!(at(3, 1) <= 0));
+    if (x.f === "normCdf") {
+      const [p, q] = x.args;
+      // Bounds in two lists, a pair at a time.
+      if (p?.k === "list" && q?.k === "list" && p.items.length === q.items.length) return { k: "list", items: p.items.map((y, i) => distributions({ ...x, args: [y, q.items[i]!, ...x.args.slice(2)] }, value)) };
+      demand(!(at(3, 1) <= 0));
+      const end = (i: number) => {
+        const [y, sign] = x.args[i]?.k === "neg" ? [(x.args[i] as Extract<Ast, { k: "neg" }>).a, -1] : [x.args[i], 1];
+        return ((y?.k === "sym" && y.name === "∞" ? sign * Infinity : at(i, NaN)) - at(2, 0)) / at(3, 1);
+      };
+      const [from, to] = [end(0), end(1)];
+      if (x.args.length < 2 || x.args.length > 4 || Number.isNaN(from) || Number.isNaN(to)) return x;
+      const between = normalBetween(from, to);
+      demand(between >= 0);
+      const v = between.toString();
+      return { k: "num", v: /[.e]/.test(v) ? v.replace("e", "E") : `${v}.` };
+    }
     if (x.f === "tCdf" || x.f === "χ²Cdf" || x.f === "FCdf") demand(!(at(0, NaN) > at(1, NaN)));
     if (x.f === "χ²Pdf" && at(0, NaN) < 0 && at(1, NaN) > 0) return NONE;
     return x;

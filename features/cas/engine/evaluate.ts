@@ -165,6 +165,8 @@ export async function evaluate(
     nested?: boolean;
     /** Typed on a Calculator page or stored from the Program Editor just now: refused where the handheld refuses it (eval-typed.ts). */
     typed?: boolean;
+    /** Exact mode's decimals stay decimals, as string( writes them. */
+    decimals?: boolean;
   },
 ): Promise<EvalResult> {
   // Press-to-Test's switched-off commands (restrict.ts), refused before anything runs.
@@ -192,7 +194,10 @@ export async function evaluate(
     if (opts.nested) return await evaluateText(text, giac, opts);
     const run = () => steadily(text, giac, () => evaluateText(text, giac, opts));
     if (opts.settings.mode !== "exact") return await asSettingsShow(anglesWritten(await run(), opts.settings), text, giac, opts);
-    return await withExactValues(text, giac, async () => asSettingsShow(anglesWritten(await run(), opts.settings), text, giac, opts));
+    // Every digit the handheld keeps goes in its fractions, not only those Giac shows.
+    await giac("Digits:=14");
+    const r = await withExactValues(text, giac, async () => asSettingsShow(anglesWritten(await run(), opts.settings), text, giac, opts));
+    return opts.approx || opts.decimals ? r : inFractions(r, text);
   } catch (e) {
     if (e instanceof EngineError || e instanceof PartError) return { ok: false, error: e.message };
     if (e instanceof ParseError) return { ok: false, error: "Error: Syntax" };
@@ -200,6 +205,7 @@ export async function evaluate(
     return { ok: false, error: "Error: Invalid input" };
   } finally {
     setNumberStyle(was);
+    if (!opts.nested && opts.settings.mode === "exact") await giac("Digits:=12");
   }
 }
 
@@ -227,7 +233,8 @@ async function withExactValues(text: string, giac: Giac, run: () => Promise<Eval
     if (/error/i.test(value) || !/\d\.|\.\d|\de[-+]?\d/.test(value)) continue;
     const keep = `axexact${swapped.length}_`;
     await giac(`${keep}:=${name}`);
-    const exact = await giac(`${name}:=exact(eval(${name}))`);
+    const digits = /^-?\d+\.\d*(e[-+]?\d+)?$/.test(value) ? fractionOf(value.replace(/\.$/, "")) : null;
+    const exact = await giac(`${name}:=${digits ? `${digits[0]}/${digits[1]}` : `exact(eval(${name}))`}`);
     swapped.push({ name, keep, exact });
   }
   let r: EvalResult | undefined;
@@ -240,6 +247,43 @@ async function withExactValues(text: string, giac: Giac, run: () => Promise<Eval
       await giac(`purge(${keep})`);
     }
   }
+}
+
+/** A decimal's 14 digits as a fraction in its lowest terms. */
+function fractionOf(text: string): [bigint, bigint] | null {
+  const d = parseDecimal(Number(text).toPrecision(14));
+  if (!d) return null;
+  const [n, m] = [d.c * 10n ** BigInt(Math.max(d.e, 0)), 10n ** BigInt(Math.max(-d.e, 0))];
+  let [p, q] = [n < 0n ? -n : n, m];
+  while (q) [p, q] = [q, p % q];
+  return p ? [n / p, m / p] : [0n, 1n];
+}
+
+const hasUnitNames = (a: Ast) => has(a, (x) => x.k === "sym" && isUnitName(x.name));
+
+/** The commands Exact mode leaves an answer of theirs as it was asked rather than approximate it. */
+const LEFT_ASKED = /(?:∫|(?<!n)solve|zeros|polyroots)\(/i;
+
+/**
+ * Exact mode's answer with no decimal in it: one worked out with decimals
+ * (normCdf, eigVl, nSolve, a loan, approx(√(2))) is written as the fraction
+ * its 14 digits make, normCdf(0,1) as 17067236995603/50000000000000, as on
+ * the handheld. A measurement keeps its decimals there, 5_ft being 1.524·_m.
+ */
+function inFractions(r: EvalResult, text: string): EvalResult {
+  if (!r.ok || r.output.k === "str" || (LEFT_ASKED.test(text) && !/approx\(|▶Decimal/i.test(text)) || hasUnitNames(r.output)) return r;
+  let some = false;
+  let alone = true;
+  const swap = mapAst(r.output, (x) => {
+    if (x.k === "sym") alone = false;
+    const f = x.k === "num" && /[.eEᴇ]/.test(x.v) ? fractionOf((x.full ?? x.v).replace("ᴇ", "E")) : null;
+    if (!f) return x;
+    some = true;
+    return f[1] === 1n ? num(String(f[0])) : { k: "bin", op: "/", a: num(String(f[0])), b: num(String(f[1])) };
+  });
+  if (!some) return r;
+  const output = alone ? swap : canonical(swap);
+  return { ...r, output, outputText: print(output) };
 }
 
 /** evaluate for a step inside an entry (see `nested`). */
@@ -757,7 +801,7 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
     });
     if (condition) return keepCondition(input, condition, giac, opts);
     const own = async (name: string) => parsedSource(decodeSource(await giac(sourceVar(name))));
-    const text = await textCalls(held, run, (t) => evaluate(t, giac, opts), own, (name) => kindOf(name, giac, rowFlag));
+    const text = await textCalls(held, run, (t) => evaluate(t, giac, { ...opts, decimals: true }), own, (name) => kindOf(name, giac, rowFlag));
     const read = "typed" in text ? text : await answerCells(await namedConditions(text, run), run);
     if ("whole" in read) return { ok: true, input, output: read.whole, outputText: print(read.whole) };
     const now = "typed" in read ? read.typed : print(read);

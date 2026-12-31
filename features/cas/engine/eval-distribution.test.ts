@@ -41,7 +41,15 @@ describe("distributions", () => {
     ["tCdf(2,1,5)", DOMAIN],
   ])("%s", (line, expected) => expect(put(line)).toBe(expected));
 
-  it.each(["binomPdf(5,0.3,2)", "binomCdf(5,0.3,1,3)", "binomCdf(5,0.3,3)", "binomPdf(5,0.3)", "binomPdf(n,0.3,x)", "normCdf(-∞,1,0,1)", "normCdf(a,b,μ,σ)", "poissCdf(3,2)", "geomCdf(0.3,2,4)", "1+binomPdf(10,1/2,3)"])(
+  // The handheld's own approximation, off in the eighth figure, with each area cut to 15 places.
+  it.each([
+    ["normCdf(-1,1,0,1)", "0.68268948087374"],
+    ["normCdf(-∞,1,0,1)", "0.84134474043687"],
+    ["normCdf(1,-1,10,1)", "0."],
+    ["normCdf(1,0,0,1)", DOMAIN],
+  ])("%s", (line, expected) => expect(put(line)).toBe(expected));
+
+  it.each(["binomPdf(5,0.3,2)", "binomCdf(5,0.3,1,3)", "binomCdf(5,0.3,3)", "binomPdf(5,0.3)", "binomPdf(n,0.3,x)", "normCdf(a,b,μ,σ)", "poissCdf(3,2)", "geomCdf(0.3,2,4)", "1+binomPdf(10,1/2,3)"])(
     "leaves %s",
     (line) => expect(put(line)).toBe(print(parse(line))),
   );

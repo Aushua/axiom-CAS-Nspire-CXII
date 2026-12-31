@@ -128,6 +128,21 @@ describe.skipIf(!on)("On the engine", () => {
     ["gcd(4,6)", "2."],
   ])("%s is %s in Approximate", async (entry, want) => expect(await under(entry, { mode: "approx" })).toBe(want));
 
+  // No decimal is left in Exact, but in a measurement; an equation nothing solves exactly stays unsolved.
+  it.each([
+    ["normCdf(-1,1)", "34134474043687/50000000000000"],
+    ["normCdf(4,∞)", "3960754323897/125000000000000000"],
+    ["binomPdf(5,0.3,2)", "3087/10000"],
+    ["poissPdf(3,2)", "22404180765539/100000000000000"],
+    ["eigVl([[2,1][1,2]])", "{3,1}"],
+    ["approx(√(2))", "14142135623731/10000000000000"],
+    ["approx(√(2)*x)", "14142135623731*x/10000000000000"],
+    ["nSolve(x^2=2,x)", "14142135623731/10000000000000"],
+    ["mean({1.5,2.5})", "2"],
+    ["5_ft", "1.524*_m"],
+    ["string(approx(√(2)))", "\"1.41421\""],
+  ])("%s is %s in Exact", async (entry, want) => expect(await under(entry, { mode: "exact" })).toBe(want));
+
   it.each([
     ["angle(1+i)", "45"],
     ["angle(-1+i)", "135"],
