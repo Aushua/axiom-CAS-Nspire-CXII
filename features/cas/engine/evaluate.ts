@@ -26,7 +26,8 @@ import { partOf, quotientKept, sharedAmong } from "./eval-quotient";
 import { isPolynomial, seriesWritten } from "./eval-series";
 import { WHOLE } from "./catalog-functions";
 import { relationMaths } from "./eval-relmath";
-import { typedRefusal } from "./eval-typed";
+import { isTaken, typedRefusal } from "./eval-typed";
+import { argumentRefusal, wholeCounts } from "./eval-arguments";
 import { refuseTruth } from "./truth";
 import { conversionArg, kindOf, rungeKutta, toBase, varInfo } from "./eval-catalog";
 import { bitwise, complexSolves, conditionEntry, conditionStored, withConditions } from "./eval-conditions";
@@ -177,6 +178,17 @@ export async function evaluate(
   if (/√|\^|[\p{L}\p{N}_]\(/u.test(text)) giac = rootsSafely(giac);
   // Whatever goes wrong inside, the entry answers with an error rather than throwing.
   try {
+    const wrong = opts.typed
+      ? await argumentRefusal(
+          text,
+          async (name) => {
+            const kind = await kindOf(name, giac, rowFlag);
+            return kind.k === "str" ? kind.v : "";
+          },
+          async (name) => parsedSource(decodeSource(await giac(sourceVar(name)))),
+        )
+      : null;
+    if (wrong) return { ok: false, error: wrong };
     if (opts.nested) return await evaluateText(text, giac, opts);
     const run = () => steadily(text, giac, () => evaluateText(text, giac, opts));
     if (opts.settings.mode !== "exact") return await asSettingsShow(anglesWritten(await run(), opts.settings), text, giac, opts);
@@ -856,8 +868,8 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
     const output = await polar(r.output);
     return { ...r, output, outputText: print(output) };
   }
-  const stats = await statVariables(await delGroups(input, giac), giac);
-  let typed = handheldForms(withAnswer(stats, opts.ans));
+  const stats = await statVariables(input, giac);
+  let typed = wholeCounts(handheldForms(withAnswer(stats, opts.ans)));
   if (hasParts(typed)) {
     const held = await containerVars(typed, giac);
     typed = await givenWhole(typed, held, async (name) => parsedSource(decodeSource(await giac(sourceVar(name)))));
@@ -2100,6 +2112,8 @@ const ALREADY = {
 async function takenName(a: Ast, giac: Giac): Promise<string | null> {
   const name = definedPair(a)?.[0];
   if (name?.k !== "sym") return null;
+  // 5→sin, which Giac answers with a list.
+  if (isCommand(name.name) && isTaken(name.name)) return "Error: That name can't be used";
   // A page's own copy of its f1 is g<page>f1_ (graphs/model.ts), and of its u3, g<page>u3_ (graphs/sequence.ts).
   if (/^[fu]\d+$/.test(name.name) && (await giac(`type(${name.name})`)).trim() === "func" && new RegExp(`\\bg\\d+${name.name}_`).test(await giac("VARS()"))) return ALREADY.graph;
   const source = decodeSource(await giac(sourceVar(name.name)));

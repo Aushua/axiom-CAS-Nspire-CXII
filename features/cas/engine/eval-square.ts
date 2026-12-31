@@ -72,8 +72,11 @@ const OF: Record<string, (a: Z) => Z> = {
 /** The commands that go down a matrix's columns, and how many rows they need. */
 const COLUMNS: Record<string, number> = { sum: 1, product: 1, mean: 1, median: 1, max: 1, min: 1, cumulativeSum: 1, stDevSamp: 2, stDevPop: 2, varSamp: 2, varPop: 2 };
 
+/** The commands Giac takes a matrix of the wrong shape for, or gives a list back for one of one row. */
+const SHAPED = new Set(["trace", "diag", "subMat", "ref", "rref", "list▶mat"]);
+
 /** Whether an entry has one of these in it, so its names are looked up. */
-export const ofMatrix = (x: Ast): boolean => (x.k === "call" && (x.f in OF || x.f in COLUMNS || x.f === "log" || (x.f === "index" && x.args.length === 2))) || (x.k === "bin" && x.op === "^" && x.b.k !== "num");
+export const ofMatrix = (x: Ast): boolean => (x.k === "call" && (x.f in OF || x.f in COLUMNS || x.f === "log" || x.f === "root" || SHAPED.has(x.f) || (x.f === "index" && x.args.length === 2))) || (x.k === "bin" && x.op === "^" && x.b.k !== "num");
 
 /** f of a square matrix, from its eigenvalues l₁, l₂ … : Σ f(lᵢ)·Π(m−lⱼ)/(lᵢ−lⱼ), which is what V·f(D)·V⁻¹ comes to. */
 function applied(m: number[][], f: (a: Z) => Z): Z[][] {
@@ -127,7 +130,7 @@ export async function matrixCalls(a: Ast, held: Held, run: Run, settings: Settin
   if (defines(a)) return a;
   // m^(1/2) and 2^m go the same way as √(m).
   const POWER = "^";
-  const powers = mapAst(a, (x) => (x.k === "bin" && x.op === "^" && (boxed(x.a, held) || boxed(x.b, held)) ? { k: "call", f: POWER, args: [x.a, x.b] } : x));
+  const powers = mapAst(a, (x) => (x.k === "bin" && x.op === "^" && (boxed(x.a, held) || boxed(x.b, held)) ? { k: "call", f: POWER, args: [x.a, x.b] } : x.k === "call" && x.f === "root" && x.args.length === 2 && boxed(x.args[0]!, held) ? { k: "call", f: POWER, args: [x.args[0]!, { k: "bin", op: "/", a: num("1"), b: x.args[1]! }] } : x));
   const show = (m: Z[][]): Ast => {
     if (m.flat().some((x) => Number.isNaN(x.re) || Number.isNaN(x.im))) return { k: "mat", rows: m.map((r) => r.map(() => sym("undef"))) };
     if (settings.complex === "real" && m.flat().some((x) => x.im)) throw new PartError("Error: The result isn't a real number");
@@ -163,7 +166,9 @@ export async function matrixCalls(a: Ast, held: Held, run: Run, settings: Settin
       if (!Number.isFinite(n)) throw new PartError(KIND);
       const m = numbers(base);
       if (settings.angle !== "rad") throw new PartError(DOMAIN);
-      return show(applied(m, (l) => (l.re || l.im ? exp(by(z(n), ln(l))) : z(0))));
+      // An odd root of a negative number is the real one, as (−8)^(1/3) is −2.
+      const odd = settings.complex === "real" && Math.abs(1 / n - Math.round(1 / n)) < 1e-12 && Math.round(1 / n) % 2 !== 0;
+      return show(applied(m, (l) => (odd && !l.im ? z(Math.sign(l.re) * Math.abs(l.re) ** n) : l.re || l.im ? exp(by(z(n), ln(l))) : z(0))));
     }
     // [3,8][1] is that row, all of it.
     if (c.f === "index" && x && y?.k === "num" && c.args.length === 2 && ((x.k === "mat" && x.rows.length === 1) || (x.k === "sym" && held.rows?.has(giacName(x.name))))) {
@@ -176,6 +181,10 @@ export async function matrixCalls(a: Ast, held: Held, run: Run, settings: Settin
       if (m?.k === "list" && (c.f === "sum" || c.f === "product")) places(c, m.items.length);
       if (m?.k !== "mat") return c;
       return columns(c, m, y ? ((await value(y, false, bound)) ?? y) : undefined, run);
+    }
+    if (SHAPED.has(c.f) && x) {
+      const m = await value(x, false, bound);
+      return m ? shaped(c, m, run) : c;
     }
     if (!(c.f in OF || c.f === "log") || !x) return c;
     const m = await value(x, true, bound);
@@ -191,6 +200,26 @@ export async function matrixCalls(a: Ast, held: Held, run: Run, settings: Settin
   // Whatever wasn't one goes back to a power.
   const plain = mapAst(out, (x): Ast => (x.k === "call" && x.f === POWER ? { k: "bin", op: "^", a: x.args[0]!, b: x.args[1]! } : x));
   return unrounded(plain);
+}
+
+/** trace, diag, subMat, ref, rref or list▶mat given m, with its shape checked; one row stays a matrix. */
+async function shaped(c: Extract<Ast, { k: "call" }>, m: Ast, run: Run): Promise<Ast> {
+  const width = c.args[1] ? numericValue(unrounded(c.args[1])) : NaN;
+  if (c.f === "list▶mat") return m.k === "list" && m.items.length && width >= m.items.length ? { k: "mat", rows: [Array.from({ length: width }, (_, i) => (m.items[i] ? unrounded(m.items[i]!) : num("0")))] } : c;
+  if (m.k !== "mat") return c;
+  const [rows, columns] = [m.rows.length, m.rows[0]!.length];
+  if ((c.f === "trace" || (c.f === "diag" && rows > 1)) && rows !== columns) throw new PartError(SQUARE);
+  if (c.f === "subMat") {
+    const [top, left, bottom, right] = [1, 1, rows, columns].map((n, i) => (c.args[i + 1] ? numericValue(unrounded(c.args[i + 1]!)) : n)) as [number, number, number, number];
+    if (top > bottom || left > right || bottom > rows || right > columns) throw new PartError(DOMAIN);
+  }
+  if ((c.f === "ref" || c.f === "rref") && rows === 1) {
+    const lead = m.rows[0]!.findIndex((x) => numericValue(x) !== 0);
+    if (lead < 0) return m;
+    const r = await run(print({ k: "list", items: m.rows[0]!.map((x) => ({ k: "bin", op: "/", a: unrounded(x), b: unrounded(m.rows[0]![lead]!) })) }));
+    return r.ok && r.output.k === "list" ? { k: "mat", rows: [r.output.items] } : c;
+  }
+  return c;
 }
 
 /** Where sum(list,first,last) starts and ends; null when that isn't known yet. */

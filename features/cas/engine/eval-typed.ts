@@ -7,8 +7,8 @@
  * program stored from its editor, is refused: a Notes box or a column of a
  * document saved before works on as it did, and so does a function in it.
  */
-import { isCommand, mapAst, parse, type Ast } from "../math/ast";
-import { number } from "./conditions";
+import { isCommand, isReservedName, mapAst, parse, type Ast } from "../math/ast";
+import { isRelation, MIRROR, number } from "./conditions";
 import { readDefinition } from "./program";
 
 const SYNTAX = "Error: Syntax";
@@ -19,6 +19,11 @@ const CONDITION = "Error: Invalid constraint";
 
 /** Names that are values already, so no Local, parameter or store can have them. */
 const TAKEN = new Set(["i", "π", "pi", "ans"]);
+
+/** The conversions' names without their ▶, and three only Axiom has: the handheld lets a variable have them. */
+const FREE = new Set("approxfraction base2 base10 base16 cylind dd decimal dms grad logbase polar rad rect sphere d comden nextprim".split(" "));
+/** A function's or a command's name: 5→sin, Local abs and Define g(mean)=1 are refused. */
+export const isTaken = (name: string): boolean => TAKEN.has(name) || (isReservedName(name) && !FREE.has(name.toLowerCase()));
 
 const conjuncts = (a: Ast): Ast[] => (a.k === "bin" && a.op === "and" ? [...conjuncts(a.a), ...conjuncts(a.b)] : [a]);
 const isI = (a: Ast | undefined): boolean => a?.k === "sym" && a.name === "i";
@@ -49,9 +54,25 @@ function lineStoresInside(line: string): boolean {
 function conditionRefused(c: Ast): string | null {
   if (c.k === "call" && c.f === "index") return c.args[0]?.k === "sym" ? ITEM : CONDITION;
   if (c.k === "call" && !isCommand(c.f)) return CONDITION;
-  // 5=5 says nothing of a name.
-  if (c.k === "bin" && c.op === "=" && number(c.a) !== null && number(c.b) !== null) return CONDITION;
+  // 5=5 and 2<3 say nothing of a name.
+  if (isRelation(c) && number(c.a) !== null && number(c.b) !== null) return CONDITION;
   return ["num", "str", "list", "mat"].includes(c.k) ? CONDITION : null;
+}
+
+/** Whether conditions joined by and leave no number for a name: x>1 and x<0. */
+function leavesNone(cs: Ast[]): boolean {
+  const lines = new Map<string, { lo: number; above: boolean; hi: number; below: boolean }>();
+  return cs.some((c) => {
+    if (!isRelation(c) || c.op === "≠") return false;
+    const [a, b] = [number(c.a), number(c.b)];
+    const [name, op, n] = c.a.k === "sym" && b !== null ? [c.a.name, c.op, b] : c.b.k === "sym" && a !== null ? [c.b.name, MIRROR[c.op]!, a] : ["", c.op, 0];
+    if (!name) return false;
+    const l = lines.get(name) ?? { lo: -Infinity, above: false, hi: Infinity, below: false };
+    lines.set(name, l);
+    if (op !== "<" && op !== "≤" && (n > l.lo || (n === l.lo && op === ">"))) [l.lo, l.above] = [n, op === ">"];
+    if (op !== ">" && op !== "≥" && (n < l.hi || (n === l.hi && op === "<"))) [l.hi, l.below] = [n, op === "<"];
+    return l.lo > l.hi || (l.lo === l.hi && (l.above || l.below));
+  });
 }
 
 /** An entry or a program as it was typed: the error the handheld answers it with, or null. args: where a command takes its variable. */
@@ -66,10 +87,10 @@ export function typedRefusal(text: string, args: Record<string, number[]>): stri
     return null;
   }
   if (block) {
-    if (block.params.some((p) => TAKEN.has(p))) return NAME;
+    if (block.params.some(isTaken)) return NAME;
     for (const line of block.lines) {
       const local = /^\s*Local\s+(.+)$/i.exec(line)?.[1];
-      if (local?.split(",").some((n) => TAKEN.has(n.trim()))) return NAME;
+      if (local?.split(",").some((n) => isTaken(n.trim()))) return NAME;
       if (/→\s*i\s*$/.test(line) || /^\s*i\s*:=/.test(line)) return NAME;
       if (lineStoresInside(line)) return SYNTAX;
     }
@@ -78,12 +99,15 @@ export function typedRefusal(text: string, args: Record<string, number[]>): stri
   if (!a) return null;
   if (storesInside(a)) return SYNTAX;
   const to = a.k === "define" ? a.lhs : a.k === "bin" && (a.op === "→" || a.op === ":=") ? (a.op === "→" ? a.b : a.a) : null;
-  if (isI(to ?? undefined) || (to?.k === "call" && to.f !== "index" && [{ k: "sym", name: to.f } as Ast, ...to.args].some((p) => p.k === "sym" && TAKEN.has(p.name)))) return NAME;
+  if ((to?.k === "sym" && isTaken(to.name)) || (to?.k === "call" && to.f !== "index" && [{ k: "sym", name: to.f } as Ast, ...to.args].some((p) => p.k === "sym" && isTaken(p.name)))) return NAME;
   // What's in a function is looked at when it's called.
   if (to?.k === "call" && to.f !== "index") return null;
   let error: string | null = null;
   mapAst(a, (x) => {
-    if (x.k === "bin" && x.op === "|") for (const c of conjuncts(x.b)) error ??= conditionRefused(c);
+    if (x.k === "bin" && x.op === "|") {
+      for (const c of conjuncts(x.b)) error ??= conditionRefused(c);
+      if (leavesNone(conjuncts(x.b))) error ??= CONDITION;
+    }
     if (x.k === "call" && x.f === "DelVar" && x.args.some(isI)) error ??= VARIABLE;
     if (x.k === "call" && (args[x.f] ?? []).some((n) => isValue(x.args[n]) || (x.args[n]?.k === "list" && (x.args[n] as Extract<Ast, { k: "list" }>).items.some(isI)))) error ??= VARIABLE;
     return x;

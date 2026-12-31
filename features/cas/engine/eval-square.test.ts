@@ -88,6 +88,11 @@ describe.skipIf(!on)("matrices on the engine", () => {
     ["exp▶list(x=1 and y=2 or x=3 and y=4,{x,y})", "[[3,4][1,2]]"],
     ["exp▶list(solve({y=x^2,y=x+2},{x,y}),{x,y})", "[[2,4][-1,1]]"],
     ["exp▶list(solve(x^2=4,x),x)", "{-2,2}"],
+    ["trace([[1,2,3][4,5,6]])", "Error: Needs a square matrix"],
+    ["diag([[1,2][3,4]])", "[1,4]"],
+    ["diag([[1,2,3][4,5,6]])", "Error: Needs a square matrix"],
+    ["subMat([[1,2][3,4]],1,1,3,3)", "Error: Domain error"],
+    ["list▶mat({1,2,3},2)", "[[1,2][3,0]]"],
   ])("%s is %s", async (lines, want) => {
     expect(await answer(lines)).toBe(want);
   });

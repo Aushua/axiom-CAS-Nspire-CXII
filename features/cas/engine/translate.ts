@@ -1523,6 +1523,8 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         const from = constantValue(args[2]!);
         if (Number.isInteger(from) && from <= 1) return from <= 0 ? "1" : `(1-${g("binomial_cdf", a0!, a1!, "0", "0")})`;
       }
+      // With no bounds, one for each number of successes.
+      if (args.length === 2) return g("seq", g("binomial_cdf", a0!, a1!, "k"), "k", "0", a0!);
       return args.length === 3 ? g("binomial_cdf", a0!, a1!, a2!) : g("binomial_cdf", a0!, a1!, a2!, a3!);
     case "invBinom":
       return g("binomial_icdf", a1!, a2!, a0!);

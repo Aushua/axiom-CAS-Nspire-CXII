@@ -41,6 +41,13 @@ describe("an entry as it's typed", () => {
     ["Define g(n)=Prgm:Local i:5→i:EndPrgm", NAME],
     ["Define g(n)=Func:Local s:5→i:Return s:EndFunc", NAME],
     ["Define g(n)=Func:Local xi:3→xi:Return xi:EndFunc", null],
+    ["Define g(n)=Func:Local sin:Return 1:EndFunc", NAME],
+    ["Define g(n)=Prgm:Local s,abs:EndPrgm", NAME],
+    ["Define g(sin)=1", NAME],
+    ["5→sin", NAME],
+    ["Mean:=5", NAME],
+    ["5→d", null],
+    ["Define g(n)=Func:Local d:n→d:Return d:EndFunc", null],
     // Taken as it's defined; the handheld refuses the call.
     ["Define g(n)=Func:Local s:0→s:For i,1,n:s+1→s:EndFor:Return s:EndFunc", null],
     ["x|", null],
