@@ -10,7 +10,7 @@
 import { mapAst, num, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import { canonical, orderSum } from "./canonical";
-import { integralByForm } from "./integral-forms";
+import { integralByForm, productOfWaves } from "./integral-forms";
 import { spreadOut } from "./mixed";
 import { content, factorsOf, isSum, over, powers, sum, terms, times, whole, type Term } from "./roots";
 
@@ -351,9 +351,11 @@ function logFirst(out: Ast): Ast {
 
 /** Giac's antiderivative out of f, by v, written so. */
 export function integralWritten(f: Ast, v: string, out: Ast): Ast {
-  const table = reciprocal(canonical(f), v);
+  // 3·sec(x) is 3/cos(x).
+  const over1 = (x: Ast): Ast => (x.k === "call" && x.args.length === 1 && (x.f === "sec" || x.f === "csc") ? bin("/", num("1"), call(x.f === "sec" ? "cos" : "sin", x.args[0]!)) : x);
+  const table = reciprocal(canonical(mapAst(f, over1)), v);
   if (table) return canonical(table);
-  const waved = wavePowers(canonical(f), v);
+  const waved = productOfWaves(canonical(f), v) ?? wavePowers(canonical(f), v);
   if (waved) return waved;
   const tidy = halfAngles(rootLogs(out, v), f);
   const formed = rootsApart(canonical(f), v) ?? integralByForm(canonical(f), v, tidy);

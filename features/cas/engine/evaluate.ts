@@ -358,12 +358,24 @@ async function tangentExpanded(a: Ast, run: (text: string) => Promise<EvalResult
   return over(sum(turned.length === 2 && turned[0]!.neg && !turned[1]!.neg ? [turned[1]!, turned[0]!] : turned), sum(down.map((t) => ({ ...t, neg: !t.neg }))));
 }
 
+/** x^2·|x| is |x^3|, √(x^6) with it. */
+const sizesTogether = (a: Ast): Ast =>
+  mapAst(a, (x) => {
+    if (x.k !== "bin" || x.op !== "*" || x.b.k !== "call" || x.b.f !== "abs") return x;
+    const u = x.b.args[0]!;
+    const [rest, p] = x.a.k === "bin" && x.a.op === "*" ? [x.a.a, x.a.b] : [null, x.a];
+    if (!(u.k === "sym" && p.k === "bin" && p.op === "^" && print(p.a) === print(u) && p.b.k === "num" && /^\d*[02468]$/.test(p.b.v))) return x;
+    const size: Ast = { ...x.b, args: [{ ...p, b: num(Number(p.b.v) + 1) }] };
+    return rest ? { ...x, a: rest, b: size } : size;
+  });
+
 /** sin(2·(x−π/6)) as −cos(2·x+π/6) (phase.ts), and tan⁻¹(2) as π/2−tan⁻¹(1/2) (arctan.ts). */
 function anglesWritten(r: EvalResult, settings: Settings): EvalResult {
   if (!r.ok) return r;
   const turn = phased(r.output, settings.angle);
   const constants = constantsWritten(logsTogether(settings.angle === "rad" ? arctansWritten(turn) : turn), r.input);
-  const written = /\bn\d/.test(print(constants)) ? familiesWritten(constants, settings.angle) : constants;
+  const families = /\bn\d/.test(print(constants)) ? familiesWritten(constants, settings.angle) : constants;
+  const written = /abs\(/.test(print(families)) ? sizesTogether(families) : families;
   if (written === r.output) return r;
   const output = redisplayed(written, settings.digits);
   return { ...r, output, outputText: print(output) };
@@ -1460,6 +1472,12 @@ async function evaluateCore(
       if (!/error|undef/i.test(n) && n.length < bareRaw.length && (await same(giac, bareRaw, n))) raw = n;
     }
     const top0 = core(withAns);
+    // Π((k+1)/k,k,1,∞) is the limit of the product to n, where Giac's own has ∞ in place of n.
+    if (hint === "plain" && top0.k === "call" && (top0.f === "Π" || top0.f === "prodSeq") && top0.args.length === 4 && top0.args[3]!.k === "sym" && top0.args[3]!.name === "∞" && /undef|infinity\)?!/.test(raw)) {
+      const [f, k, from] = top0.args.map((x) => toGiac(x, opts.settings));
+      const lim = (await giac(`limit(product(${f},${k},${from},Nmax_),Nmax_,inf)`)).trim();
+      if (!/error|bounded_function/i.test(lim)) raw = /^\(?[-+]?infinity\)?!$/.test(lim) ? "+infinity" : lim;
+    }
     // Σ(1/k,k,1,n) and d(k!,k) have an answer only in functions the handheld hasn't got (Giac's Psi and Zeta), and stay as typed.
     if (hint === "plain" && has(withAns, (x) => x.k === "call" && UNSUMMED.has(x.f)) && (/\b(Psi|Zeta|euler_gamma)\b|\b(sum|product)\(/.test(raw) || (top0.k === "call" && top0.f === "Π" && /\bi\b/.test(raw) && !tr.complex)))
       return { ok: true, input, output: withAns, outputText: print(withAns) };

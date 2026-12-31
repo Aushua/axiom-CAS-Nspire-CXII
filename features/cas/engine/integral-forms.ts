@@ -290,6 +290,27 @@ function functionFirst({ top, below, alone }: Parts, v: string, out: Ast): Ast |
   return alone ? sum(now) : outside(now);
 }
 
+/** sin(a·x)·cos(b·x) and its like, by the sum and the difference of the angles: −(cos(3·x)+3·cos(x))/6 for sin(2·x)·cos(x). */
+export function productOfWaves(f: Ast, v: string): Ast | null {
+  const { top, below, sign } = factorsOf(f);
+  const mine = (x: Ast) => has(x, (y) => y.k === "sym" && y.name === v);
+  const waves = top.filter(mine) as Extract<Ast, { k: "call" }>[];
+  if (waves.length !== 2 || below.some(mine) || !waves.every((x) => isCall(x, "sin", "cos"))) return null;
+  const at = waves.map((x) => line(x.args[0]!, v));
+  if (at.some((x) => !x || x.b.n || x.m.d !== 1n || x.m.n < 1n) || at[0]!.m.n === at[1]!.m.n) return null;
+  const k = numbered(over(times(top.filter((x) => !mine(x))), times(below)));
+  if (sign.neg) k.c = ratio(-k.c.n, k.c.d);
+  // The sine first; of two alike, the larger angle.
+  const swap = waves[0]!.f === waves[1]!.f ? at[0]!.m.n < at[1]!.m.n : waves[0]!.f === "cos";
+  const [p, q] = (swap ? [1, 0] : [0, 1]).map((i) => ({ f: waves[i]!.f, m: at[i]!.m.n })) as [{ f: string; m: bigint }, { f: string; m: bigint }];
+  const angle = (m: bigint): Ast => times([...(m === 1n || m === -1n ? [] : [num(String(m < 0n ? -m : m))]), { k: "sym", name: v }]);
+  const [plus, minus] = [p.m + q.m, p.m - q.m];
+  const mixed = p.f !== q.f;
+  // sin·cos: −cos((a+b)·x)/(2·(a+b))−cos((a−b)·x)/(2·(a−b)); cos·cos and sin·sin the same with sines.
+  const wave = (m: bigint, s: bigint) => term(mul(k.c, ratio(s, 2n * m)), [...k.top, call(mixed ? "cos" : "sin", angle(m))], k.below);
+  return outside([wave(plus, mixed || p.f === "sin" ? -1n : 1n), wave(minus, mixed ? -1n : 1n)]);
+}
+
 /** The antiderivative of f by v in the form f gives it, or null where Giac's goes on as it is. */
 export function integralByForm(f: Ast, v: string, out: Ast): Ast | null {
   const { top: up, below: down, sign } = factorsOf(f);

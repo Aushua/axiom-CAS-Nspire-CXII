@@ -12,7 +12,7 @@
 import { mapAst, num, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import { canonical } from "./canonical";
-import { decimal, factorsOf, isSum, letters, over, sum, terms, times, whole, type Term } from "./roots";
+import { content, decimal, factorsOf, isSum, letters, over, sum, terms, times, whole, type Term } from "./roots";
 
 const isLog = (a: Ast): a is Extract<Ast, { k: "call" }> => a.k === "call" && (a.f === "ln" || a.f === "log") && a.args.length >= 1;
 const gcd = (m: bigint, n: bigint): bigint => (n ? gcd(n, m % n) : m < 0n ? -m : m);
@@ -74,6 +74,8 @@ function together(a: Ast, inside = false): Ast {
   const ts = terms(a);
   if (ts.length > 60) return a;
   const logs = ts.map(logOf);
+  const same = ofOne(ts, logs);
+  if (same) return isSum(same) ? together(same, inside) : same;
   const out: (Term | null)[] = [...ts];
   let changed = false;
   for (const key of new Set(logs.flatMap((l) => l?.key ?? []))) {
@@ -151,6 +153,42 @@ function together(a: Ast, inside = false): Ast {
 }
 
 const numberOrRoot = (x: Ast): boolean => whole(x.k === "call" && x.f === "√" ? x.args[0]! : x) !== null;
+/** ln(3·x)−ln(2·x) as ln(3/2) and ln(3·x)+ln(x) as 2·ln(x)+ln(3): logarithms that differ by a number inside. */
+function ofOne(ts: Term[], logs: (Log | null)[]): Ast | null {
+  const parts = logs.map((l) => {
+    if (!l || l.free || isAbs(l.of) || decimal(l.of)) return null;
+    const c = content(l.of);
+    return c.v ? { u: times([...c.shared, c.v]), p: c.p, q: c.q } : null;
+  });
+  for (let i = 0; i < ts.length; i++) {
+    const mine = parts.flatMap((x, k) => (x && parts[i] && logs[k]!.key === logs[i]!.key && print(x.u) === print(parts[i]!.u) ? [k] : []));
+    if (mine.length < 2 || mine[0] !== i) continue;
+    const d = mine.reduce((m, k) => (m * logs[k]!.d) / gcd(m, logs[k]!.d), 1n);
+    const ns = mine.map((k) => (logs[k]!.n * d) / logs[k]!.d);
+    let [p, q] = [1n, 1n];
+    for (const [j, k] of mine.entries()) {
+      const n = ns[j]!;
+      const [x, y] = [raised(parts[k]!.p, n < 0n ? -n : n), raised(parts[k]!.q, n < 0n ? -n : n)];
+      if (x === null || y === null) return null;
+      [p, q] = n > 0n ? [p * x, q * y] : [p * y, q * x];
+    }
+    if (p > MOST || q > MOST) return null;
+    const g = gcd(p, q);
+    [p, q] = [p / g, q / g];
+    const l = logs[i]!;
+    const n = ns.reduce((m, x) => m + x, 0n);
+    const now: Term[] = [
+      ...(n ? [written(l, n, d, parts[i]!.u)] : []),
+      ...(p === q ? [] : [p === 1n ? written(l, -1n, d, num(String(q))) : written(l, 1n, d, over(num(String(p)), num(String(q))))]),
+    ];
+    // log(100·x)−log(x) is 2.
+    if (q === 1n && l.log.f === "log" && !l.rest[0].length && !l.rest[1].length && d === 1n && /^10+$/.test(String(p)) && (!l.log.args[1] || print(l.log.args[1]) === "10")) now[now.length - 1] = { neg: false, t: num(String(String(p).length - 1)) };
+    const left = ts.flatMap((x, k) => (k === i ? now : mine.includes(k) ? [] : [x]));
+    return left.length ? sum(left) : num("0");
+  }
+  return null;
+}
+
 /** ln(3·√(x)) as ln(9·x)/2, ln(√(3)/2) as ln(3/4)/2, and ln(2·ℯ^x) as x+ln(2). */
 function alone(a: Ast): Ast {
   if (!(a.k === "call" && a.f === "ln")) return a;
@@ -197,6 +235,8 @@ export function logsTogether(a: Ast): Ast {
     const half = x.k === "neg" && x.a.k === "bin" && x.a.op === "/" && x.a.a.k === "call" && x.a.a.f === "ln" ? x.a.a : null;
     const turned = half?.args[0]?.k === "bin" && half.args[0].op === "/" && !letters(half) ? half.args[0] : null;
     if (half && turned && fraction(turned)) return over({ ...half, args: [over(turned.b, turned.a)] }, (x as { a: { b: Ast } }).a.b);
+    // (ln(3)+ln(5))/(2·ln(3)) is ln(15)/(2·ln(3)).
+    if (x.k === "bin" && x.op === "/" && isSum(x.a) && !letters(x) && terms(x.a).every(({ t }) => isLog(t))) return { ...x, a: together(x.a, true) };
     return x.k === "neg" && x.a.k === "neg" ? x.a.a : together(alone(x));
   });
   return print(out) === print(a) ? a : canonical(out);
