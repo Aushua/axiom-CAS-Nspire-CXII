@@ -238,6 +238,10 @@ describe.skipIf(!on)("On the engine, as the handheld answers", () => {
     ["round(π,13)", "Error: Domain error"],
     ["round(π,-1)", "Error: Domain error"],
     ["log(8,2,3)", "Error: Too many arguments"],
+    // Nothing is left of a number where the condition is false.
+    ["x|false", "undef"],
+    ["x=1|false", "false"],
+    ["{1,2}|false", "{1,2}"],
   ])("each value on its own: %s is %s", async (entry, want) => {
     expect(await answer(entry)).toBe(want);
   });

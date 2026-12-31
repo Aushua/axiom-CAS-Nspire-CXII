@@ -100,7 +100,11 @@ export async function relationMaths(a: Ast, run: Run): Promise<Ast | null> {
       return base === null || base <= 0 || base === 1 || over.op === "≠" ? null : both(over, g, base > 1 ? over.op : MIRROR[over.op]!);
     }
     if (x.op === "=") return both(x, f);
-    if (to === null) return null;
+    // (x>1)^n is ℯ^(n*(ln(x)>0)).
+    if (to === null) {
+      if (x.op === "≠" || (number(x.b) ?? 0) <= 0) return null;
+      return bin("^", { k: "sym", name: "ℯ" }, bin("*", n, await both(x, (s) => ({ k: "call", f: "ln", args: [s] }))));
+    }
     const whole = Number.isInteger(to);
     const odd = whole && Math.abs(to % 2) === 1;
     if (x.op === "≠") return odd && to > 0 ? both(x, f) : null;

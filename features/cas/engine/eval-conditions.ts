@@ -16,6 +16,7 @@ import { print } from "../math/print";
 import { chain, eachRelation, holdsCondition, isCondition, isName as isBare, isRelation, isTruth, MIRROR, number, plainJoins, simplified, terms, type Relation } from "./conditions";
 import { definedPair, parsedSource } from "./eval-source";
 import { format, unrounded } from "./format";
+import { keyOf, putInto, rewritten, written, type Written } from "./joined";
 import type { EvalResult } from "./evaluate";
 import { PartError } from "./eval-parts";
 import { decodeSource, sourceVar } from "./program";
@@ -355,7 +356,7 @@ async function isolated(r: Relation, run: Run): Promise<Ast | null> {
 }
 
 /** What a name is equal to in a term, x=2 or y=2·x, put in the term's other relations, each worked out again: x=2 and y=x+1 is x=2 and y=3. */
-async function putIn(term: Ast[], work: (x: Ast) => Promise<Ast | null>): Promise<Ast[] | null> {
+async function putIn(term: Ast[], between: Map<string, Written>, work: (x: Ast) => Promise<Ast | null>): Promise<Ast[] | null> {
   const out = [...term];
   for (let i = 0; i < out.length; i++) {
     const e = out[i]!;
@@ -365,7 +366,8 @@ async function putIn(term: Ast[], work: (x: Ast) => Promise<Ast | null>): Promis
       const r = out[j]!;
       // x=1 and x>0 are two tests of one name, which joining them is for.
       if (j === i || !isRelation(r) || isHeld(r) || !names(r).has(name) || (number(e.b) !== null && r.a.k === "sym" && number(r.b) !== null)) continue;
-      const now = await work(mapAst(r, (y) => (y.k === "sym" && y.name === name ? e.b : y)));
+      const w = between.get(keyOf(r));
+      const now = (w && putInto(w, name, e.b)) ?? (await work(mapAst(r, (y) => (y.k === "sym" && y.name === name ? e.b : y))));
       if (!now) return null;
       out[j] = now;
     }
@@ -378,14 +380,21 @@ const conjuncts = (a: Ast): Ast[] => (a.k === "bin" && a.op === "and" ? [...conj
 const and = (list: Ast[]): Ast => list.reduce((a, b) => ({ k: "bin", op: "and", a, b }));
 
 /** A joined condition with each relation in it solved, and what a name is equal to put in the others. */
-async function settled(a: Ast, run: Run): Promise<Ast> {
-  const solved = async (x: Ast): Promise<Ast> => (isRelation(x) && !isHeld(x) ? ((await isolated(x, run)) ?? x) : x);
+async function settled(a: Ast, run: Run, between: Map<string, Written>): Promise<Ast> {
+  const solved = async (x: Ast): Promise<Ast> => {
+    if (!isRelation(x) || isHeld(x)) return x;
+    const w = written(x);
+    if (!w) return (await isolated(x, run)) ?? x;
+    const to = w.alone ?? w.shown;
+    between.set(keyOf(to), w);
+    return to;
+  };
   const each = (await eachRelation(a, solved)) ?? a;
   const list = terms(each);
   if (!list || !list.some((t) => t.some((e) => isRelation(e) && !isHeld(e) && e.op === "=" && e.a.k === "sym" && t.some((r) => r !== e && !isHeld(r) && names(r).has((e.a as { name: string }).name))))) return each;
   const out: Ast[] = [];
   for (const t of list) {
-    const now = await putIn(t, async (x) => {
+    const now = await putIn(t, between, async (x) => {
       const r = await run(print(x));
       return r.ok && (isTruth(r.output) || isRelation(r.output)) ? solved(r.output) : null;
     });
@@ -395,11 +404,38 @@ async function settled(a: Ast, run: Run): Promise<Ast> {
 }
 
 /**
+ * One relation with a limit after its |, 2·x=4|x>1: the handheld keeps both,
+ * 2·x=4 and x>1, unless the limit settles it: 2·x>4|x<1 is false, x^2>4|x>5
+ * is true, and so is 2·x=4|x>3 false, having no solution there. It looks for
+ * none in ℯ^(x)=2 or sin(x)=1/2, nor where another name is in it.
+ */
+async function limited(r: Relation, work: (x: Ast) => Promise<Ast | null>, given: Ast[], run: Run, direct: () => Promise<EvalResult>): Promise<Ast | null> {
+  const sure = await direct();
+  // |x|=2|x>0 is x=2.
+  if (sure.ok && (isTruth(sure.output) || (isRelation(sure.output) && sure.output.op === "=" && sure.output.a.k === "sym" && number(sure.output.b) !== null))) return sure.output;
+  const own = await work(r);
+  if (!own || !isRelation(own) || own.op === "≠") return own;
+  const [x, ...more] = names(own);
+  if (!x || more.length) return own;
+  // x+1>4 is x>3.
+  if (own.op !== "=" && own.a.k === "bin" && ["+", "-"].includes(own.a.op) && own.a.a.k === "sym" && number(own.a.b) !== null && number(own.b) !== null) return (await isolated(own, run)) ?? own;
+  let algebraic = true;
+  mapAst(own, (y) => {
+    if ((y.k === "call" && y.f !== "√") || (y.k === "bin" && y.op === "^" && number(y.b) === null)) algebraic = false;
+    return y;
+  });
+  if (!algebraic) return own;
+  const found = await run(print({ k: "bin", op: "|", a: { k: "call", f: "solve", args: [own, { k: "sym", name: x }] }, b: and(given) }));
+  return found.ok && isTruth(found.output) && found.output.name === "false" ? found.output : own;
+}
+
+/**
  * Relations joined by and, or, xor and not, each worked out on its own and
  * joined as the handheld does (conditions.ts), with what a | adds: x=1 and
  * y=2|x=1 is y=2, and x>1|x<5 is 1<x<5. null leaves the entry to the usual path.
+ * direct: the entry worked out without this.
  */
-export async function conditionEntry(a: Ast, run: Run): Promise<EvalResult | null> {
+export async function conditionEntry(a: Ast, run: Run, direct: () => Promise<EvalResult>): Promise<EvalResult | null> {
   const [lhs, given] = a.k === "bin" && a.op === "|" ? [a.a, conjuncts(a.b)] : [a, []];
   const alone = isRelation(lhs) && !chain(lhs);
   if (!isCondition(lhs) && !(lhs.k === "not" || (lhs.k === "bin" && JOINS.has(lhs.op)))) return null;
@@ -407,9 +443,9 @@ export async function conditionEntry(a: Ast, run: Run): Promise<EvalResult | nul
   // x>0 after the | joins the answer; x=1 is put in.
   const limits = given.filter(inequality);
   const values = given.filter((c) => !inequality(c));
-  // x+1=2|x>0, one relation, is worked out with its limit as any entry is.
+  // One relation without a limit is worked out as any entry is.
   const plain = (x: Ast) => isRelation(x) && (x.a.k === "sym" || x.b.k === "sym");
-  if (alone && (!limits.length || !plain(lhs))) return null;
+  if (alone && !limits.length) return null;
   const work = (conditions: Ast[]) => async (x: Ast): Promise<Ast | null> => {
     const name = x.k === "sym";
     if (isTruth(x)) return x;
@@ -419,11 +455,15 @@ export async function conditionEntry(a: Ast, run: Run): Promise<EvalResult | nul
     const r = await run(print(conditions.length ? { k: "bin", op: "|", a: x, b: and(conditions) } : x));
     return r.ok && (isTruth(r.output) || isCondition(r.output) || (name && r.output.k === "sym")) ? r.output : null;
   };
-  const own = await eachRelation(lhs, (x) => work(plain(x) ? values : given)(x));
+  // 2·x=y stays with one after the |, and is x=y/2 joined to one.
+  const one = alone && lhs.a.k !== "sym" && !(lhs.b.k === "sym" && number(lhs.a) !== null);
+  const own = one ? await limited(lhs, work(values), given, run, direct) : await eachRelation(lhs, (x) => work(plain(x) ? values : given)(x));
   const with_ = own && limits.length ? await eachRelation(and(limits), work(values)) : null;
   const all: Ast | null = limits.length ? own && with_ && { k: "bin", op: "and", a: own, b: with_ } : own;
-  const joined = all && (limits.length || !isRelation(lhs) || chain(lhs)) ? await settled(all, run) : all;
-  const output = joined && simplified(joined);
+  const between = new Map<string, Written>();
+  const joined = all && !one && (limits.length || !isRelation(lhs) || chain(lhs)) ? await settled(all, run, between) : all;
+  const simple = joined && simplified(joined);
+  const output = simple && rewritten(simple, between);
   return output && { ok: true, input: a, output, outputText: print(output) };
 }
 

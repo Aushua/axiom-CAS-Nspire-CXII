@@ -16,7 +16,7 @@
 import { isCommand, mapAst, num, parse, sym, type Ast, type BinOp } from "../math/ast";
 import { print } from "../math/print";
 import { pm } from "./plus-minus";
-import { chain, isCondition, isRelation } from "./conditions";
+import { chain, isCondition, isRelation, isTruth } from "./conditions";
 import { mayHold } from "./eval-conditions";
 import { ofMatrix } from "./eval-square";
 import { formatted, kindOfValue, valuesIn, WRITTEN } from "./eval-catalog";
@@ -323,15 +323,23 @@ export async function namedConditions(a: Ast, run: Run): Promise<Ast> {
     if (x.k !== "bin") return x;
     if (x.op !== "|") return { ...x, a: await go(x.a), b: await go(x.b) };
     const kept: Ast[] = [];
+    let never = false;
     for (const c of conditions(x.b)) {
       const r = c.k === "sym" ? await run(print(c)) : null;
       if (!r) kept.push(c);
       else if (r.ok && relation(r.output)) kept.push(r.output);
       else if (r.ok && r.output.k === "bin" && r.output.op === "or") kept.push(c);
+      else if (r.ok && isTruth(r.output) && r.output.name === "false") never = true;
       // x|true is x, and 5, or a name with nothing in it, is no condition.
       else if (!(r.ok && r.output.k === "sym" && r.output.name === "true")) throw new PartError("Error: Invalid constraint");
     }
     const inner = await go(x.a);
+    if (never) {
+      // Nothing is x where nothing holds: undef, false of a condition; a list and text have no x to lack.
+      const r = await run(print(inner));
+      if (!r.ok) throw new PartError(r.error);
+      return isTruth(r.output) || isCondition(r.output) ? { k: "sym", name: "false" } : isBox(r.output) || r.output.k === "str" ? r.output : { k: "sym", name: "undef" };
+    }
     return kept.length ? { ...x, a: inner, b: kept.reduce((p, q) => ({ k: "bin", op: "and", a: p, b: q })) } : inner;
   };
   return go(a);

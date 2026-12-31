@@ -36,6 +36,44 @@ describe.skipIf(!on)("On the engine, as the handheld answers", () => {
     return out;
   };
 
+  // Relations between names joined, and one with a limit after its |.
+  it.each([
+    ["x+y>3 and x<9", "3-y<x<9"],
+    ["x>a and x>b", "x-a>0 and x-b>0"],
+    ["2*x>y and z=1", "(2*x-y)/2>0 and z=1"],
+    ["2*x>y and y=1", "2*x-1>0 and y=1"],
+    ["2*x>y and y=2", "x>1 and y=2"],
+    ["x=1 and y>x", "x=1 and y>1"],
+    ["x=1 and 2*x>y", "x=1 and y-2<0"],
+    ["x=a and x≠a", "false"],
+    ["√(x+1)=2 and x>0", "√(x+1)=2 and x>0"],
+    ["2*x=4|x>1", "2*x=4 and x>1"],
+    ["2*x=4|x>3", "false"],
+    ["2*x=4|x≠2", "false"],
+    ["2*x≥4|x>2", "x>2"],
+    ["2*x=y|y>1", "2*x=y and y>1"],
+    ["x+1>4|x<9", "3<x<9"],
+    ["x^2=4|x>0 and x<1", "false"],
+    ["√(x)=2|x>3", "x>3 and √(x)=2"],
+    ["abs(x)=2|x>0", "x=2"],
+    ["solve(x=1 nor x=2,x)", "x≠1 and x≠2"],
+    ["solve(x>1 nor x=0,x)", "x≠0 and x≤1"],
+    ["(x>1)^n", "ℯ^(n*(ln(x)>0))"],
+    ["(x+1>3)^n", "ℯ^(n*(ln(x+1)>ln(3)))"],
+  ])("%s is %s", async (lines, want) => expect(await answer(lines)).toBe(want));
+
+  // Undefined for its value, whatever it cancels to.
+  it.each([
+    ["x/x|x=0", "undef"],
+    ["x/x|x=2", "1"],
+    ["{x/x,1}|x=0", "{undef,1}"],
+    ["x^0|x=0", "undef"],
+    ["x-x|x=∞", "undef"],
+    ["0*x|x=∞", "undef"],
+    ["1/(1/x)|x=0", "0"],
+    ["when(x=0,1,x/x)|x=0", "1"],
+  ])("%s is %s", async (lines, want) => expect(await answer(lines)).toBe(want));
+
   it.each([
     ["x=1 and y=2→w", "x=1 and y=2"],
     ["x=1 and y=2→w ; x+y|w", "3"],

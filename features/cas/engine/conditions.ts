@@ -139,9 +139,9 @@ function turned(a: Bin): Bin {
 }
 
 /** The handheld's order of names: r to z, then every other (x=2 and a=3). */
-const inOrder = (p: string, q: string) => (/^[r-z]$/.test(p) === /^[r-z]$/.test(q) ? (p < q ? -1 : p > q ? 1 : 0) : /^[r-z]$/.test(p) ? -1 : 1);
+export const inOrder = (p: string, q: string) => (/^[r-z]$/.test(p) === /^[r-z]$/.test(q) ? (p < q ? -1 : p > q ? 1 : 0) : /^[r-z]$/.test(p) ? -1 : 1);
 /** The name a relation goes by in that order: the first of its left side, or of 0<x<2. */
-function nameOf(a: Ast): string {
+export function nameOf(a: Ast): string {
   const found: string[] = [];
   const of = isRelation(a) ? (number(a.a) !== null ? a.b : isRelation(a.a) ? a.a.b : a.a) : a;
   mapAst(of, (x) => {

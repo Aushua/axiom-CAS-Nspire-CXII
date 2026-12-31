@@ -7,6 +7,8 @@
  *   and none at all beside a limit.
  * - A when( or piecewise( with = or ≠ in it: when(x=1,2,3)+1 keeps its
  *   pieces, where Giac would take x=1 as false and answer 4.
+ * - A value that leaves part of an entry without one: x/x|x=0 is undef, where
+ *   Giac has cancelled it to 1 by then.
  */
 import { mapAst, sym, type Ast } from "../math/ast";
 import { print } from "../math/print";
@@ -150,4 +152,45 @@ async function pieces(input: Ast, list: [Ast, Ast | null][], cond: Ast[], run: R
   }
   const output: Ast = args.length ? { k: "call", f: "piecewise", args } : sym("undef");
   return { ok: true, input, output, outputText: print(output) };
+}
+
+/** The engine answers one at a time. */
+async function inTurn(list: Ast[], f: (x: Ast) => Promise<Ast>): Promise<Ast[]> {
+  const out: Ast[] = [];
+  for (const x of list) out.push(await f(x));
+  return out;
+}
+
+const CALCULATES = new Set(["+", "-", "*", "/", "^"]);
+
+/** An entry with undef for each part its values after a | leave without one, x/x|x=0, x^0|x=0 and x-x|x=∞; as it is where they leave none. */
+export async function unvalued(a: Ast, run: Run): Promise<Ast> {
+  if (a.k !== "bin" || a.op !== "|") return a;
+  const values = conjuncts(a.b).filter((c) => isRelation(c) && c.op === "=" && c.a.k === "sym");
+  if (!values.length) return a;
+  const at = async (x: Ast) => {
+    const r = values.some((c) => mentions(x, print((c as Extract<Ast, { k: "bin" }>).a))) ? await run(print(given(x, values))) : null;
+    return r?.ok ? r.outputText : "";
+  };
+  const isZero = (x: string) => /^-?0\.?$/.test(x);
+  const isEndless = (x: string) => /^-?∞$|^undef$/.test(x);
+  const go = async (x: Ast): Promise<Ast> => {
+    if (x.k === "neg") return { ...x, a: await go(x.a) };
+    if (x.k === "list") return { ...x, items: await inTurn(x.items, go) };
+    // when(x=0,1,x/x) never comes to the last: only functions of one number.
+    if (x.k === "call" && x.args.length === 1) return { ...x, args: [await go(x.args[0]!)] };
+    // 1/(1/x) is x before x has its value.
+    if (x.k !== "bin" || !CALCULATES.has(x.op) || (x.op === "/" && x.b.k === "bin" && x.b.op === "/")) return x;
+    const same = print(x.a) === print(x.b);
+    const none =
+      (x.op === "/" && isZero(await at(x.b))) ||
+      ((x.op === "/" || x.op === "-") && same && isEndless(await at(x.a))) ||
+      (x.op === "^" && print(x.b) === "0" && /^-?(0\.?|∞)$|^undef$/.test(await at(x.a))) ||
+      (x.op === "*" && ((print(x.a) === "0" && isEndless(await at(x.b))) || (print(x.b) === "0" && isEndless(await at(x.a)))));
+    if (none) return sym("undef");
+    const [p, q] = [await go(x.a), await go(x.b)];
+    return p === x.a && q === x.b ? x : { ...x, a: p, b: q };
+  };
+  const body = await go(a.a);
+  return print(body) === print(a.a) ? a : { ...a, a: body };
 }

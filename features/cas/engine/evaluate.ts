@@ -13,7 +13,7 @@ import { rootIn, rootsIn } from "../graphs/analyze";
 import { angleBaseConversion } from "./eval-convert";
 import { DistributionError, distributions, hasDistribution } from "./eval-distribution";
 import { inEveryAngle, inRadians, limitOffReal, limitSides } from "./eval-limit";
-import { alternatives, isTruth, plainJoins, simplified } from "./conditions";
+import { alternatives, isCondition, isRelation, isTruth, number, plainJoins, simplified } from "./conditions";
 import { addsAngles, arctansWritten } from "./arctan";
 import { derivativeEntry, exactly } from "./eval-derivative";
 import { integralWritten } from "./eval-integral";
@@ -31,7 +31,7 @@ import { argumentRefusal, wholeCounts } from "./eval-arguments";
 import { refuseTruth } from "./truth";
 import { conversionArg, kindOf, rungeKutta, toBase, varInfo } from "./eval-catalog";
 import { bitwise, complexSolves, conditionEntry, conditionStored, withConditions } from "./eval-conditions";
-import { chainedValues, openPieces } from "./eval-given";
+import { chainedValues, openPieces, unvalued } from "./eval-given";
 import { callsComplex, definedPair, parsedSource, sourceNote, steadily } from "./eval-source";
 import { decodeSource, readDefinition, sourceVar } from "./program";
 import { eigenvalues, eigenvectors } from "./eigen";
@@ -1090,6 +1090,14 @@ async function eachEquation(
   const given = withAns.k === "bin" && withAns.op === "|" ? withAns : null;
   const call = given ? given.a : withAns;
   if (call.k !== "call" || (call.f !== "solve" && call.f !== "cSolve") || call.args.length < 2) return null;
+  // solve(x=1 nor x=2,x) is x≠1 and x≠2 as it stands, where Giac has the ranges between.
+  const [joined, of] = call.args as [Ast, Ast];
+  if (!given && of.k === "sym" && isCondition(joined) && !isRelation(joined)) {
+    const run = (t: string) => nested(t, giac, { settings: opts.settings, approx: opts.approx });
+    const r = await conditionEntry(joined, run, () => run(print(joined)));
+    const solved = (x: Ast): boolean => (isRelation(x) ? x.a.k === "sym" && x.a.name === of.name && number(x.b) !== null : x.k === "bin" && solved(x.a) && solved(x.b));
+    if (r?.ok && has(r.output, (x) => x.k === "bin" && x.op === "≠") && solved(r.output)) return { ...r, input };
+  }
   const each = alternatives(call.args[0]!);
   if (!each) return null;
   // A decimal in one of them makes the whole answer decimal.
@@ -1114,7 +1122,8 @@ async function evaluateParsed(
   opts: { settings: Settings; ans?: Ast; approx?: boolean; values?: boolean },
 ): Promise<EvalResult> {
   const run = (t: string) => evaluate(t, giac, { settings: opts.settings, approx: opts.approx });
-  const given = (await conditionEntry(withAns, run)) ?? (await openPieces(withAns, run)) ?? (SOLVERS.has(top0Name(withAns) ?? "") ? null : await chainedValues(withAns, new Set(variablesIn(withAns)), run));
+  withAns = await unvalued(withAns, run);
+  const given = (await conditionEntry(withAns, run, () => evaluateCore(input, withAns, giac, opts))) ?? (await openPieces(withAns, run)) ?? (SOLVERS.has(top0Name(withAns) ?? "") ? null : await chainedValues(withAns, new Set(variablesIn(withAns)), run));
   if (given) return given.ok ? { ...given, input } : given;
   const either = await eachEquation(input, withAns, giac, opts);
   if (either) return either;
