@@ -274,6 +274,20 @@ describe("pages", () => {
       await expect(screen.getByRole("status")).toHaveText(`${graph} isn't drawn: true and false have no value`);
     });
 
+  test("labels a relation with its equation laid out, without its name", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Graph Entry\/Edit$/).tap();
+    await screen.getByRole("menuitem", /Relation$/).tap();
+
+    for (const k of ["x", "/", "4", "+", "y", "=", "1", "Enter"]) await calculator.press(k);
+
+    await screen.getByRole("status").filter({ hasText: "Plotted rel1: x/4+y=1" }).waitFor();
+    // A fraction's line has no / in it.
+    await expect.poll(() => browser.evaluate(() => document.querySelector('[data-gobj="label:rel1"]')?.textContent ?? "")).toMatch(/^x4\s*\+\s*y\s*=\s*1$/);
+  });
+
   test("draws a sequence defined from another one", async ({ app, screen, browser }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

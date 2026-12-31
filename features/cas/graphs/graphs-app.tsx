@@ -1186,8 +1186,8 @@ export function GraphsApp({
                 className={cn("absolute w-max cursor-pointer whitespace-nowrap", labelLit({ kind: "rel", n: r.n }), passThrough)}
                 style={{ left: at.left, top: at.top, color: relColour(page, r.n), fontSize: fs }}
               >
+                {/* The relation alone, not its name, as on the handheld (checked on a real CX II CAS). */}
                 <span className="inline-flex items-center">
-                  <b className="mr-[0.25em] font-casmath">rel{r.n}:</b>
                   <MathView row={labelRow(r.row, page.gsettings?.digits)} />
                 </span>
               </div>

@@ -1708,7 +1708,6 @@ export function CasApp() {
         // rel1: x²+y²=4 becomes rel1_(x,y) = left − right, which the graph
         // evaluates over a grid: its zero line is the curve, its sign the shading.
         const { n, text } = effect.relation;
-        const row = p.edit.row;
         const reopen = () => setGraphs((g) => ({ ...g, editing: n, entryKind: "rel" }));
         let ast: Ast;
         try {
@@ -1725,6 +1724,8 @@ export function CasApp() {
           return;
         }
         const op = ast.op as RelationOp;
+        // The label shows it laid out afresh, as a function's does (x^2/16 as a fraction).
+        const row = astToRow(ast);
         let def: string;
         try {
           def = `${relName(p.id, n)}(x,y):=(${translate(ast.a, asCurve).giac})-(${translate(ast.b, asCurve).giac})`;
