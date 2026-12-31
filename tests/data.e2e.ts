@@ -221,6 +221,8 @@ describe("a regression's stat. variables", () => {
 
   test("Show Linear (a+bx) makes them, straight onto the next page; hiding it leaves them", async ({ app, screen }) => {
     const calculator = await openPlots(app, screen, [{}], 1);
+    // The menu's regressions are greyed until the lists are in the engine.
+    await screen.getByRole("img", /life/i).waitFor();
     const regression = async (item: RegExp) => {
       await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
       for (const name of [/Analyze$/, /Regression$/, item]) await screen.getByRole("menuitem", name).tap();
