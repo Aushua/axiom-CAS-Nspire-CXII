@@ -94,6 +94,8 @@ const PLACES: Record<string, [kinds: string, error: string][]> = {
   6: [["iSLMxeBCQ", KIND]],
   J: [["nz-qiSMxeBC", ARGUMENT]],
   V: [["-qnziSB", DOMAIN]],
+  // How far a sequence goes.
+  0: [["-qiSxeBCQ", DOMAIN], ["M", LIST]],
   "#": [["iSLMxeBCQ", "Error: Argument must be a number"]],
 };
 
@@ -129,6 +131,8 @@ vx|pp: ∫
 wxPP: nInt
 .xp|p: limit
 Txhh|h: seq
+.0|n: seqn
+.l0|n: seqn
 .x.|v: taylor
 .x|.: dominantTerm
 Fx|pp: fMin fMax

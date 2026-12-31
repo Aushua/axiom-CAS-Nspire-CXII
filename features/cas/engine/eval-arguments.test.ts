@@ -37,6 +37,8 @@ describe("what a function takes", () => {
     ["2*dim(65)+1", SIZED],
     ["{dim(65)}", SIZED],
     ["dim(solve(x^2=4,x))", SIZED],
+    // The engine would never stop looking for its last term.
+    ["seqn(n^2,x>1)", "Error: Domain error"],
     ["dim()", FEW],
     ["dim(l,l)", MANY],
     ['mid("2+3")', FEW],
