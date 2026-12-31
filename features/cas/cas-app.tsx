@@ -153,6 +153,7 @@ import { effectivePlot, logicalPage, NO_INFO, ONE_VAR, type DataInfo } from "./d
 import type { GraphWindow } from "./graphs/model";
 import { PythonCanvas, PythonEditor, PythonShell, type DrawOp } from "./python/python-app";
 import { python, type PyStatus } from "./python/runner";
+import { answerPython, type VarRequest } from "./python/variables";
 import type { StatResult } from "./engine/stats";
 import { kindsOf } from "./engine/eval-catalog";
 import { lockedNames } from "./engine/eval-program";
@@ -2534,6 +2535,35 @@ export function CasApp() {
     [],
   );
 
+  /** store_value, recall_value and the rest, for the running program: in its own problem's variables only. */
+  const pythonVariable = useCallback(async (ask: VarRequest): Promise<string> => {
+    const e = engine.current;
+    const { pages, active } = latestDoc.current;
+    const shell = pages.find((p) => p.id === pyShell.current);
+    if (!e || !shell || problemOf(shell) !== problemOf(pages[active])) return JSON.stringify({ error: "Error reading variable", kind: "TypeError" });
+    // Every digit a float has here, whatever the document shows.
+    const settings: Settings = { ...current.current.settings, digits: 12, fix: undefined, exp: "normal", base: "dec" };
+    const done = begin();
+    try {
+      return await answerPython(ask, {
+        evaluate: (line, approx) => e.entry((giac) => evaluate(line, giac, { settings, approx })),
+        store: async (line) => {
+          const r = await e.entry((giac) => evaluate(line, giac, { settings: { ...settings, mode: "auto" }, typed: true }));
+          if (r.ok) {
+            for (const d of definitionsOf(r)) e.remember(d);
+            setDefined(definedNames(e.saved));
+          }
+          return r;
+        },
+        kind: async (name) => (definedNames(e.saved).has(name.toLowerCase()) ? (await kindsOf([name.toLowerCase()], (cmd) => e.giac(cmd))).get(name.toLowerCase()) : undefined),
+      });
+    } catch {
+      return JSON.stringify({ error: "Error reading variable", kind: "TypeError" });
+    } finally {
+      done();
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // The Python worker's output lands in the Shell it was started from.
   useEffect(
     () =>
@@ -2545,12 +2575,13 @@ export function CasApp() {
         else if (ev.type === "textAt") setPy((s) => ({ ...s, canvas: [...(s.canvas ?? []), { op: "textAt", row: ev.row, text: ev.text, align: ev.align }] }));
         else if (ev.type === "clearText") setPy((s) => ({ ...s, canvas: s.canvas ? [{ op: "clear", args: [] }] : s.canvas }));
         else if (ev.type === "input") setPy((s) => ({ ...s, prompt: ev.prompt }));
+        else if (ev.type === "variable") void pythonVariable(ev.ask).then((answer) => python().answer(answer));
         else if (ev.type === "done") {
           setPy((s) => ({ ...s, prompt: null }));
           if (ev.error && id !== null) shellPrint(id, { kind: "err", text: ev.error });
         }
       }),
-    [shellPrint],
+    [shellPrint, pythonVariable],
   );
 
   /** The keypad typing into the Python editor: the textarea is edited in place, then its text saved. */
