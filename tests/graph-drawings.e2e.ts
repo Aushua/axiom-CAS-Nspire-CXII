@@ -453,7 +453,8 @@ describe("drawings on a graph", () => {
     const calculator = screen.getByRole("application", "CAS calculator");
     const keypad = screen.getByRole("group", "Keypad");
     for (const k of ["x", "Enter"]) await calculator.press(k);
-    await screen.getByRole("img", /^Graph of f1/).waitFor();
+    // The curve's label shows only once the curve is drawn, and can be clicked.
+    await screen.getByText(/^f1\(x\)=/).waitFor();
     // On y = x, a third as high in this window as in clickGraph's.
     await browser.evaluate(clickGraph, [5, 15, 2]);
     await screen.getByRole("menuitem", /Delete$/).tap();
