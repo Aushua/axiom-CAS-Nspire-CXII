@@ -51,7 +51,7 @@ import { joinRelations, oriented, relationEntry } from "./eval-relation";
 import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
 import { inBase, setNumberStyle } from "./number-style";
 import { beaten, divisors, exact, familyPlaces, goesTo, NoExtremum, peeledExtremum, periodicExtremum, places, uses, waves, type Family } from "./eval-extremum";
-import { familiesWithin, waveSolutions } from "./eval-families";
+import { familiesWithin, familiesWritten, waveSolutions } from "./eval-families";
 import { steadyRoots } from "./eval-noise";
 import { answerCells, cellsChecked, cellsWorked, defines, elementWise, has, hasParts, namedConditions, PartError, signsOfZero, textCalls, worksCells } from "./eval-parts";
 import { asSignOfZero, eitherSign, badSign, hasPlusMinus, settled, signsSettled } from "./plus-minus";
@@ -361,7 +361,8 @@ async function tangentExpanded(a: Ast, run: (text: string) => Promise<EvalResult
 function anglesWritten(r: EvalResult, settings: Settings): EvalResult {
   if (!r.ok) return r;
   const turn = phased(r.output, settings.angle);
-  const written = constantsWritten(logsTogether(settings.angle === "rad" ? arctansWritten(turn) : turn), r.input);
+  const constants = constantsWritten(logsTogether(settings.angle === "rad" ? arctansWritten(turn) : turn), r.input);
+  const written = /\bn\d/.test(print(constants)) ? familiesWritten(constants, settings.angle) : constants;
   if (written === r.output) return r;
   const output = redisplayed(written, settings.digits);
   return { ...r, output, outputText: print(output) };
@@ -1715,6 +1716,8 @@ async function rectangular(cmd: string, giac: Giac, raw: string, poly?: { p: str
     const [p, q] = keyed as [(typeof keyed)[number], (typeof keyed)[number]];
     const dRe = p.reN - q.reN;
     const dIm = p.imN - q.imN;
+    // Conjugates of real coefficients: +i first, whatever the sign in front of x².
+    if (lead.im === 0 && Math.abs(dRe) <= 1e-9 * Math.abs(dIm)) return listed(dIm > 0 ? [p, q] : [q, p]);
     const wRe = lead.re * dRe - lead.im * dIm;
     const wIm = lead.re * dIm + lead.im * dRe;
     const tol = 1e-9 * (Math.abs(wRe) + Math.abs(wIm));

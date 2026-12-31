@@ -49,6 +49,31 @@ describe.skipIf(!on)("On the engine", () => {
     expect(await answer(entry)).toBe(want);
   });
 
+  it.each([
+    ["solve(cos(x)=1/3,x)", "x=2*n*π-cos⁻¹(1/3) or x=2*n*π+cos⁻¹(1/3)"],
+    ["solve(cos(2*x)=1/3,x)", "x=(4*n*π-2*cos⁻¹(1/3))/4 or x=(4*n*π+2*cos⁻¹(1/3))/4"],
+    ["solve(sin(2*x)=1/3,x)", "x=(2*n*π+sin⁻¹(1/3))/2 or x=(2*n*π-sin⁻¹(1/3)+π)/2"],
+    ["solve(tan(2*x)=2,x)", "x=(2*n*π-2*tan⁻¹(1/2)+π)/4"],
+    ["solve(cos(x)=cos(2),x)", "x=2*n*π-2 or x=2*n*π+2"],
+    ["solve(cos(x)=0.3,x)", "x=6.28319*n-1.2661 or x=6.28319*n+1.2661"],
+    ["solve(cos(x+1)=0.3,x)", "x=6.28319*n-2.2661 or x=6.28319*n+0.266104"],
+    ["solve(cos(x/2)=0.3,x)", "x=12.5664*n-2.53221 or x=12.5664*n+2.53221"],
+    ["solve(sin(2*x)=0.8,x)", "x=3.14159*(n+0.147584) or x=3.14159*(n+0.352416)"],
+    ["solve(cos(x)=0.5,x)", "x=6.28319*(n-0.166667) or x=6.28319*(n+0.166667)"],
+    ["solve(sin(π*x)=1/2,x)", "x=(12*n+1)/6 or x=(12*n+5)/6"],
+    ["solve(cos(π*x)=0,x)", "x=(2*n-1)/2"],
+    ["solve(cos(π*x)=-1,x)", "x=2*n-1"],
+    ["solve(sin(π*x/12)=1/2,x)", "x=2*(12*n+1) or x=2*(12*n+5)"],
+    ["solve(sin(π*(x-1)/6)=1/2,x)", "x=6*(2*n-1) or x=2*(6*n+1)"],
+    ["solve(cos(x/2)=1/2,x)", "x=2*(6*n-1)*π/3 or x=2*(6*n+1)*π/3"],
+    ["solve(cos(π*x)=0.3,x)", "x=2.*(n-0.201507) or x=2.*(n+0.201507)"],
+    ["solve(sin(π*x/6)=0.3,x)", "x=12.*(n+0.048493) or x=12.*(n+0.451507)"],
+    ["solve(3*sin(π*x/6)+2=3.5,x)", "x=12.*n+1. or x=12.*n+5."],
+    ["solve(sin(x)=1/3,x)", "x=2*n*π+sin⁻¹(1/3) or x=2*n*π-sin⁻¹(1/3)+π"],
+  ])("%s is %s, the minus first and the period in front", async (entry, want) => {
+    expect(await answer(entry)).toBe(want);
+  });
+
   it("reads a function of the student's own", async () => {
     await answer("Define k(t)=2.5*sin(0.5*t)+4");
     expect(await answer("solve(k(t)=5,t)")).toBe("t=12.5664*n+0.823034 or t=12.5664*n+5.46015");
@@ -66,8 +91,21 @@ describe.skipIf(!on)("On the engine", () => {
     const deg: Settings = { ...DEFAULT_SETTINGS, angle: "deg" };
     for (const c of setupCommands(deg)) await giac(c);
     try {
-      expect(await answer("solve(sin(x)=-1,x)", deg)).toBe("x=360*n-90");
-      expect(await answer("solve(sin(x)=-1,x)|x>0", deg)).toBe("x=360*n-90 and n≥1");
+      expect(await answer("solve(sin(x)=-1,x)", deg)).toBe("x=90*(4*n-1)");
+      expect(await answer("solve(sin(x)=-1,x)|x>0", deg)).toBe("x=90*(4*n-1) and n≥1");
+      for (const [entry, want] of [
+        ["solve(sin(x)=1/2,x)", "x=30*(12*n+1) or x=30*(12*n+5)"],
+        ["solve(cos(x)=1/2,x)", "x=60*(6*n-1) or x=60*(6*n+1)"],
+        ["solve(tan(x)=1,x)", "x=45*(4*n+1)"],
+        ["solve(cos(x)=-1,x)", "x=180*(2*n-1)"],
+        ["solve(cos(x)=0,x)", "x=90*(2*n-1)"],
+        ["solve(tan(2*x)=1,x)", "x=45*(4*n+1)/2"],
+        ["solve(sin(30*x)=1/2,x)", "x=12*n+1 or x=12*n+5"],
+        ["solve(cos(x-20)=1/2,x)", "x=40*(9*n-1) or x=40*(9*n+2)"],
+        ["solve(sin(x)=0.5,x)", "x=360.*(n+0.083333) or x=360.*(n+0.416667)"],
+        ["zeros(cos(x)-1/2,x)", "{60*(6*n-1),60*(6*n+1)}"],
+      ])
+        expect(await answer(entry!, deg), entry).toBe(want);
     } finally {
       for (const c of setupCommands(DEFAULT_SETTINGS)) await giac(c);
     }
