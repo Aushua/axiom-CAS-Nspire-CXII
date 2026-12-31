@@ -170,6 +170,10 @@ describe("addDefinition", () => {
   it("keeps one of each of a page's own working on its sequences", () => {
     expect(add(["g1SqR_(M_):=1", "a:=2", "g1SqRe_(M_):=1", "g2SqR_(M_):=1", "g1SqR_(M_):=3"])).toEqual(["a:=2", "g1SqRe_(M_):=1", "g2SqR_(M_):=1", "g1SqR_(M_):=3"]);
   });
+  it("keeps only the latest statistics results, unless something stored since could have read the ones before", () => {
+    expect(add(['stat_results_:="a"', "q:=5", 'stat_results_:="b"'])).toEqual(["q:=5", 'stat_results_:="b"']);
+    expect(add(['stat_results_:="a"', "k:=stat_46_r", 'stat_results_:="b"'])).toEqual(['stat_results_:="a"', "k:=stat_46_r", 'stat_results_:="b"']);
+  });
 });
 
 describe("definitionsFor", () => {

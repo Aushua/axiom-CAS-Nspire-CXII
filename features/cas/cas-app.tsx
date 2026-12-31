@@ -176,6 +176,7 @@ import { PictureFrame } from "./screen/page-picture";
 import { geometryRegion } from "./tns/geometry-write";
 import { pageShape } from "./tns/picture";
 import { imageKey, PAGE_SIDE, placeImage, shrinkImage } from "./data/image";
+import { plotStats, type PlotStats } from "./data/stat-vars";
 import { HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
 import { useBackup } from "./screen/backup-settings";
@@ -2171,6 +2172,49 @@ export function CasApp() {
   );
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void followLists(), [defined]);
+
+  /**
+   * The stat. variables of the regressions on Data & Statistics pages
+   * (data/stat-vars.ts): a plot's command runs each time the plot comes on
+   * screen, and again when its data change while it's there. A document that
+   * opens with no statistics yet has its plots' from the start, as the last
+   * would have left them. `ran` is what each plot on screen was last worked
+   * out from; null until the engine has the problem's variables.
+   */
+  const ran = useRef<Map<number, string> | null>(null);
+  const plots = useMemo(() => JSON.stringify(plotStats(doc)), [doc]);
+  useEffect(() => {
+    if (!engineReady) return void (ran.current = null);
+    const { shown, all } = JSON.parse(plots) as { shown: PlotStats[]; all: PlotStats[] };
+    const opening = !ran.current;
+    const last = (ran.current ??= new Map<number, string>());
+    for (const id of [...last.keys()]) if (!shown.some((p) => p.id === id)) last.delete(id);
+    const e = engine.current;
+    if (!e || !(shown.length || (opening && all.length))) return;
+    const run = async ({ command }: PlotStats): Promise<boolean> => {
+      const r = await evaluate(command, e.giac, { settings: current.current.settings }).catch(() => null);
+      if (!r?.ok) return false;
+      // The same results as the engine holds already aren't a change.
+      const defs = definitionsOf(r).filter((d) => d !== e.saved.at(-1));
+      for (const d of defs) e.remember(d);
+      if (defs.length) setDefined(definedNames(e.saved));
+      return true;
+    };
+    // Keys wait for it, so an entry typed on the page after the plot has its stat.r; after any sheet still being worked out.
+    const done = begin();
+    void queueLists(async () => {
+      // Another problem's variables have come in since.
+      if (ran.current !== last) return;
+      if (opening && !shown.length && !e.saved.some((d) => d.startsWith("stat_results_:="))) for (const p of [...all].reverse()) if (await run(p)) return;
+      for (const p of shown) {
+        const data = await e.giac(`[${p.lists.map((n) => `evalf(${RENAME_IN[n] ?? n})`).join(",")}]`).catch(() => "");
+        const was = `${p.command}:${data}`;
+        if (last.get(p.id) === was) continue;
+        last.set(p.id, was);
+        await run(p);
+      }
+    }).finally(done);
+  }, [plots, defined, engineReady, begin, queueLists]);
 
   /**
    * Items of the problem's lists set to values, written back where the lists

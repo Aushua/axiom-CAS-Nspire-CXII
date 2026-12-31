@@ -274,6 +274,9 @@ export class CasEngine {
 /** name:=a value with no names in it (a number, a list of numbers): nothing it says depends on anything else. */
 const LITERAL_DEF = /^([A-Za-z]\w*)\s*:=\s*[\d\s.,[\]+\-*/^()]*$/;
 
+/** The latest statistics results (engine/eval-stats.ts). */
+const STATS_DEF = /^stat_results_:=/;
+
 /**
  * A definition added to the list to replay, dropping an earlier one it makes
  * pointless: a Lists column stores its list again on every cell typed, which
@@ -281,11 +284,17 @@ const LITERAL_DEF = /^([A-Za-z]\w*)\s*:=\s*[\d\s.,[\]+\-*/^()]*$/;
  * literal value replaces, and only past other literal values, so nothing
  * replayed in between could have read the dropped one. A Graphs page's own
  * working on its sequences (g1SqR_, graphs/sequence.ts) is replaced too, as
- * each comes again whenever one of them is entered.
+ * each comes again whenever one of them is entered. So are the statistics
+ * results (stat.r …, engine/eval-stats.ts), which a plot's regression stores
+ * again each time it's shown, unless something since could have read them.
  */
 export function addDefinition(defs: string[], cmd: string): string[] {
   const own = /^g\d+Sq\w*_\(/.exec(cmd)?.[0];
   if (own) return [...defs.filter((d) => !d.startsWith(own)), cmd];
+  if (STATS_DEF.test(cmd)) {
+    const j = defs.findLastIndex((d) => /\bstat_/.test(d));
+    return j >= 0 && STATS_DEF.test(defs[j]!) ? [...defs.slice(0, j), ...defs.slice(j + 1), cmd] : [...defs, cmd];
+  }
   const name = LITERAL_DEF.exec(cmd.trim())?.[1];
   if (!name) return [...defs, cmd];
   for (let j = defs.length - 1; j >= 0; j--) {

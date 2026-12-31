@@ -3,6 +3,9 @@ import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
 import type { App, Screen } from "e2e";
 import { readFileSync } from "node:fs";
+import { DEFAULT_SETTINGS } from "../features/cas/engine/evaluate";
+import { shareFragment } from "../features/cas/files/share";
+import { newPage, type DataStatsPage, type ListsPage, type Page } from "../features/cas/state/document";
 import { decodeTns } from "../features/cas/tns/decode";
 import { installAssistant, openCalculator, type Tools } from "./helpers";
 
@@ -189,5 +192,65 @@ describe("data & statistics", () => {
     await calculator.press("Control+z");
 
     await expect(screen.getByRole("button", "Add x variable")).toHaveCount(1);
+  });
+});
+
+/** Birth and death rates on a sheet, then a page for each plot of life against birth, then a Calculator page, opened from a link on page `active`. */
+async function openPlots(app: App, screen: Screen, plots: Partial<DataStatsPage>[], active: number) {
+  const column = (name: string, numbers: number[]) => ({ name, cells: numbers.map(String), values: numbers.map(String) });
+  const sheet = { ...(newPage("lists") as ListsPage), cols: [column("birth", [30, 38, 38, 43, 34, 42, 31, 32, 26, 34]), column("life", [66, 54, 43, 42, 49, 45, 64, 61, 61, 66])] };
+  const pages: Page[] = [sheet, ...plots.map((p) => ({ ...(newPage("datastats") as DataStatsPage), plot: "scatter" as const, x: "birth", y: "life", ...p })), newPage("calculator")];
+  await app.open(`/${shareFragment({ doc: { title: "rates", pages, active }, settings: DEFAULT_SETTINGS, definitions: ["birth:=[30,38,38,43,34,42,31,32,26,34]", "life:=[66,54,43,42,49,45,64,61,61,66]"] })}`);
+  await screen.getByRole("status").filter({ hasText: new RegExp(`^Page 1.${active + 1},`) }).waitFor();
+  const calculator = screen.getByRole("application", "CAS calculator");
+  await screen.getByRole("group", "Keypad").getByRole("button", "2").waitFor();
+  return calculator;
+}
+
+// When the handheld makes a plot's stat. variables, and which plot's they are (each checked on a real CX II CAS).
+describe("a regression's stat. variables", () => {
+  test("a document with a regression on its plot has stat.r and stat.RegEqn on its Calculator page from the start", async ({ app, screen }) => {
+    const calculator = await openPlots(app, screen, [{ regression: "LinRegBx" }], 2);
+
+    await expectList(screen, calculator, "stat.r", /^stat\.r\. Result: -0\.806903/);
+    await expectList(screen, calculator, "stat.regeqn(30)", /Result: 62\.0341/);
+
+    await expect(screen.getByRole("status")).toContainText("62.0341");
+  });
+
+  test("Show Linear (a+bx) makes them, straight onto the next page; hiding it leaves them", async ({ app, screen }) => {
+    const calculator = await openPlots(app, screen, [{}], 1);
+    const regression = async (item: RegExp) => {
+      await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+      for (const name of [/Analyze$/, /Regression$/, item]) await screen.getByRole("menuitem", name).tap();
+    };
+    await regression(/Show Linear \(a\+bx\)$/);
+    await calculator.press("Control+ArrowRight");
+    await expectList(screen, calculator, "stat.b", /Result: -1\.44461/);
+    await calculator.press("Control+ArrowLeft");
+
+    await regression(/^2 Hide Linear \(a\+bx\)$/);
+    await calculator.press("Control+ArrowRight");
+    await expectList(screen, calculator, "stat.r+0", /Result: -0\.806903/);
+
+    await expect(screen.getByRole("status")).toHaveText("stat.r+0. Result: -0.806903");
+  });
+
+  test("a command has stat. until a plot is looked at again, and a plot's follow its data", async ({ app, screen }) => {
+    const calculator = await openPlots(app, screen, [{ regression: "LinRegBx" }], 2);
+    await expectList(screen, calculator, "LinRegMx life,birth", /Linear Regression \(mx\+b\)/);
+    await expectList(screen, calculator, "stat.m", /Result: -0\.450704/);
+    await calculator.press("Control+ArrowLeft");
+    await calculator.press("Control+ArrowRight");
+    await expectList(screen, calculator, "stat.b", /Result: -1\.44461/);
+
+    // The last birth rate, 34, becomes 60; back past the plot.
+    for (const k of ["Control+ArrowLeft", "Control+ArrowLeft"]) await calculator.press(k);
+    await screen.getByRole("status").filter({ hasText: "Page 1.1" }).waitFor();
+    for (let i = 0; i < 9; i++) await calculator.press("ArrowDown");
+    for (const k of ["6", "0", "Enter", "Control+ArrowRight", "Control+ArrowRight"]) await calculator.press(k);
+    await expectList(screen, calculator, "stat.b+0", /Result: -0\.117293/);
+
+    await expect(screen.getByRole("status")).toHaveText("stat.b+0. Result: -0.117293");
   });
 });
