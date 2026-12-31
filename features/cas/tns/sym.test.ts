@@ -14,7 +14,7 @@ import { newPage, type CasDocument } from "../state/document";
 import { decodeTns } from "./decode";
 import { exportTns, pendingVar } from "./export";
 import { statements, type SymEntry } from "./import";
-import { definedVars, fromSymChars, listDigits, listVars, sameValue, storedValueKey, storesToValue, symName, symType, tiValue, toSymChars, typedLines, withStoredValues } from "./sym";
+import { definedVars, fromSymChars, listDigits, listVars, sameValue, storedValueKey, storesToValue, symName, symType, tiName, tiValue, toSymChars, typedLines, withStoredValues } from "./sym";
 
 const src = (text: string) => `src_${/Define\s+(?:Lib\w+\s+)?(\w+)/.exec(text)![1]}_:="${encodeSource(text)}"`;
 
@@ -332,9 +332,15 @@ describe("a dotted group's variables (stat., tvm. and a data set's run1.)", () =
   });
 
   it("reads TI's names, and knows two results are the same however their decimals are written", () => {
-    expect([symName("stat1.Σx²"), symName("stat.\uF003")]).toEqual(["stat1.Σx²", "stat.x̄"]);
+    expect(["stat1.Σx²", "stat.\uF003", "stat.\uF004", "stat.\uF044diff", "stat.\uF021"].map(symName)).toEqual(["stat1.Σx²", "stat.x̄", "stat.ȳ", "stat.p̂diff", "stat.f"]);
     expect(sameValue('[["n",8.]["b",−0.5]]', '[["n",8.0]["b",-0.5]]')).toBe(true);
     expect(sameValue('[["n",8.]]', '[["n",9.]]')).toBe(false);
+  });
+
+  it("keeps the ² of stat.r² a letter of its name both ways", () => {
+    expect(tiName("stat.p̂")).toBe("stat.\uF044");
+    expect(definedVars([`t:="x̄"`]).get("t")).toEqual({ t: 5, value: '"\uF003"' });
+    expect([tiName("stat.r²"), symName(tiName("stat.Σx²"))]).toEqual(["stat.r²", "stat.Σx²"]);
   });
 
   it("writes a statistics command's results as the variables they are, and not one the command cleared", () => {

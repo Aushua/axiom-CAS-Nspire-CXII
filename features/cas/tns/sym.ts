@@ -52,8 +52,11 @@ export function sameValue(a: string, b: string): boolean {
   return plain(a) === plain(b);
 }
 
-/** A variable's name from the file: TI's x̄ in stat.x̄ as Axiom's, and the ² of stat.r² left a letter, not a power. */
-export const symName = (name: string) => fromTiChars(name).replace(/\^2/g, "²");
+/** A variable's name from the file: TI's x̄ in stat.x̄ as Axiom's, the F of an F test a plain f, and the ² of stat.r² left a letter, not a power. */
+export const symName = (name: string) => fromTiChars(name.replace(/\uF021/g, "f")).replace(/\^2/g, "²");
+
+/** And back. */
+export const tiName = (name: string) => toTiChars(name).replace(/\^2/g, "²");
 
 /** Library access from an entry's flags. */
 export function symAccess(f: string | undefined): "" | "LibPub" | "LibPriv" {
@@ -91,8 +94,8 @@ export function tiValue(giac: string): string | null {
     return null;
   }
 }
-/** Axiom's own text of an expression, as the handheld writes it. */
-const tiText = (text: string) => outsideQuotes(text, (t) => toSymChars(t.replace(/(?<![\p{L}\p{N}_.])limit\(/gu, "lim(").replace(/(?<![\p{L}\p{N}_.])i(?![\p{L}\p{N}_(])/gu, "𝑖")));
+/** Axiom's own text of an expression, as the handheld writes it: its letters inside a string too (a result's label "x̄"). */
+const tiText = (text: string) => toSymChars(outsideQuotes(text, (t) => t.replace(/(?<![\p{L}\p{N}_.])limit\(/gu, "lim(").replace(/(?<![\p{L}\p{N}_.])i(?![\p{L}\p{N}_(])/gu, "𝑖")));
 
 /** One <sym> entry, before escaping. */
 /** c: a graphed curve's colour, 0xRRGGBB (0 for anything else). */
@@ -124,8 +127,7 @@ function statisticsApart(d: string): string[] {
   const names = statNames(d);
   if (!names) return [d];
   const digits = (t: string) => t.replace(/\d+\.\d*(?:e[-+]?\d+)?/gi, (n) => decimalText(Number(Number(n).toPrecision(14))).toLowerCase());
-  // stat.stat, which reads the results by their labels, is a function only the handheld can write.
-  return [`purge(${names.gone.map(giacName).join(",")})`, ...statDefinitions(d).filter((v) => !v.startsWith(`${giacName(`${names.group}.stat`)}(`)).map((v) => outsideQuotes(v, digits))];
+  return [`purge(${names.gone.map(giacName).join(",")})`, ...statDefinitions(d).map((v) => outsideQuotes(v, digits))];
 }
 
 /**
@@ -158,6 +160,8 @@ export function definedVars(defs: string[]): Map<string, SymVar> {
     if (!m) continue;
     const name = userName(m[1]!);
     if (name.endsWith("_") || blocks.has(name)) continue;
+    // stat.stat, or a copy of it, reads the results by their labels: a function only the handheld can write.
+    if (/_46_stat(\(x\):=undef|:=\w+_46_stat)$/.test(d)) continue;
     const body = m[3]!.trim();
     if (m[2] !== undefined) {
       // A compiled Func block ({return(…);}) is written from its source below.

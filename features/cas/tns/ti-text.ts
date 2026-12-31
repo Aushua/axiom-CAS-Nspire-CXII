@@ -35,6 +35,8 @@ const GLYPHS: [axiom: string, ti: string][] = [
   ["⁻¹", ""],
   // In statistics results' names: stat.x̄, stat.sₙ₋₁x.
   ["x̄", ""],
+  ["ȳ", "\uF004"],
+  ["p̂", "\uF044"],
   ["ₙ", ""],
 ];
 /** The n of an arbitrary integer (solve's n1) and the c of an arbitrary constant (deSolve's c1). */
@@ -113,11 +115,11 @@ export const toTiChars = (s: string) => outsideQuotes(glyphsToTi(s), symbolsToTi
 
 /**
  * TI's characters in Axiom's, every minus sign left as it is: the glyphs, the
- * derivative, n1 and c1's letters, and a no-break space (in statistics names)
- * as a space. Anywhere in the text: TI's private characters are never anything else.
+ * derivative, n1 and c1's letters, the F of an F test, and a no-break space (in
+ * statistics names) as a space. Anywhere in the text: TI's private characters are never anything else.
  */
 export const fromTiChars = (s: string) =>
-  [...GLYPHS.map(([ax, ti]) => [ti, ax] as const), [DERIV, "d"] as const, [CONSTS.n, "n"] as const, [CONSTS.c, "c"] as const, [" ", " "] as const].reduce(
+  [...GLYPHS.map(([ax, ti]) => [ti, ax] as const), [DERIV, "d"] as const, [CONSTS.n, "n"] as const, [CONSTS.c, "c"] as const, [" ", " "] as const, ["\uF021", "F"] as const].reduce(
     (t, [ti, ax]) => t.split(ti).join(ax),
     s,
   );

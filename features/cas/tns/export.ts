@@ -28,7 +28,7 @@ import { buildTns } from "./encode";
 import { fromBase64 } from "./decode";
 import { pageShape, pictureXml, tiBmp, unpng } from "./picture";
 import { readDefinition, splitArgs, type Definition } from "../engine/program";
-import { accessFlags, blockText, definedVars, fromSymChars, sameValue, symType, toSymChars, typedLines, type SymVar } from "./sym";
+import { accessFlags, blockText, definedVars, fromSymChars, sameValue, symType, tiName, toSymChars, typedLines, type SymVar } from "./sym";
 import { tiLine, tiText, tiTree } from "./program-text";
 import { notesCardFields } from "../notes/tns";
 import { graphsCard, graphsSym, graphsUnwritten, otherSystems, sequenceSym, tiExpression, type UnwrittenKind } from "./geographer-write";
@@ -435,7 +435,7 @@ function programCard(p: Extract<Page, { kind: "program" }>): string {
 
 /** One <sym> entry; a block's carriage returns written &#13; so the XML keeps them. */
 const symEntry = (name: string, v: SymVar) =>
-  `<e t="${v.t}" f="${v.f ?? 0}" c="${v.c ?? 0}"><n>${esc(toSymChars(name))}</n>${v.params === undefined ? "" : `<p>${esc(v.params)}</p>`}<v>${esc(v.value).replace(/\r/g, "&#13;")}</v>${v.x === undefined ? "" : `<x>${esc(v.x)}</x>`}</e>`;
+  `<e t="${v.t}" f="${v.f ?? 0}" c="${v.c ?? 0}"><n>${esc(tiName(name))}</n>${v.params === undefined ? "" : `<p>${esc(v.params)}</p>`}<v>${esc(v.value).replace(/\r/g, "&#13;")}</v>${v.x === undefined ? "" : `<x>${esc(v.x)}</x>`}</e>`;
 
 /**
  * The file's own <sym> entries kept to go back (CasDocument.tnsProblems), without those now written
