@@ -7,6 +7,7 @@
  */
 import { mapAst, num, type Ast } from "../math/ast";
 import { print } from "../math/print";
+import { orderProduct } from "./canonical";
 import { numericValue } from "./format";
 import { hyperbolic } from "./products";
 import { decimal, factorsOf, isSum, letters, over, sum, terms, times, whole, type Term } from "./roots";
@@ -200,10 +201,28 @@ function conjugateLog(a: Ast): Ast {
   const out = over(times(top.map((x, i): Ast => (i === at ? { k: "call", f: "ln", args: [made] } : x))), times([...(half === 1n ? [] : [num(String(half))]), ...below.filter((x) => whole(x) === null)]));
   return sign.neg ? out : { k: "neg", a: out };
 }
-/** Whether a typed sum has more than one term that isn't 0: cos(5π/12)^2+sin(2π) is −(√(3)−2)/4, one value. */
-const added = (input: Ast): boolean => isSum(input) && terms(input).filter(({ t }) => !(Math.abs(numericValue(t)) < 1e-12)).length > 1;
+/** Whether an entry is a power of a sum, or a sum with more than one term that isn't 0: cos(5π/12)^2+sin(2π) is −(√(3)−2)/4, one value. */
+const added = (input: Ast): boolean => (input.k === "bin" && input.op === "^" && whole(input.b) !== null && isSum(input.a)) || isSum(input) && terms(input).filter(({ t }) => !(Math.abs(numericValue(t)) < 1e-12)).length > 1;
 
 const rootOfSum = (t: Ast): boolean => holds(t, (x) => (x.k === "call" && x.f === "√" && isSum(x.args[0]!)) || (x.k === "bin" && x.op === "^" && isSum(x.a)));
+
+/** −6·√(47)/7·π·4 as −24·π·√(47)/7, and 2·π/((√(2)+10)/3) as 6·π/(√(2)+10): one fraction, one number in front. */
+function oneFraction(a: Ast): Ast {
+  const inside = (x: Ast): boolean => x.k === "bin" && (x.op === "/" || (x.op === "*" && (inside(x.a) || inside(x.b)))) || (x.k === "neg" && inside(x.a));
+  if (a.k !== "bin" || (a.op !== "*" && a.op !== "/") || !plain(a)) return a;
+  const { top, below, sign } = factorsOf(a);
+  const numbers = top.filter((x) => whole(x) !== null).length;
+  // factor(420) is 2^2·3·5·7, a product of numbers alone.
+  if (!top.some((x) => holds(x, (y) => y.k === "sym" || y.k === "call"))) return a;
+  if (!(a.op === "*" ? inside(a) : inside(a.b)) && numbers < 2) return a;
+  const product = (xs: Ast[]) => xs.reduce((m, x) => m * (whole(x) ?? 1n), 1n);
+  const [n, d] = [product(top), product(below)];
+  const g = gcd(n, d);
+  const rest = (xs: Ast[], k: bigint) => [...(k === 1n && xs.some((x) => whole(x) === null) ? [] : [num(String(k))]), ...xs.filter((x) => whole(x) === null)];
+  const under = rest(below, d / g);
+  const out = over(orderProduct(times(rest(top, n / g))), orderProduct(times(under)));
+  return sign.neg ? { k: "neg", a: out } : out;
+}
 
 /** Every sum of constants in an answer as the handheld writes it. */
 export function constantsWritten(output: Ast, input: Ast | undefined): Ast {
@@ -229,6 +248,18 @@ export function constantsWritten(output: Ast, input: Ast | undefined): Ast {
     }
     return constantSum(a, root);
   };
-  const out = go(holds(output, (x) => x.k === "call" && x.f === "ln") ? mapAst(output, conjugateLog) : output);
+  // A logarithm that was typed stays as it was: −ln(√(2)−1)/2.
+  const log = (x: Ast) => x.k === "call" && x.f === "ln";
+  let joined = false;
+  const one = mapAst(output, (x) => {
+    const y = oneFraction(x);
+    if (y !== x) joined = true;
+    return y;
+  });
+  if (joined) output = one;
+  const free = holds(output, log) && !(asked && holds(asked, log));
+  const first = go(free ? mapAst(output, conjugateLog) : output);
+  // Again on one that came out of a bracket: (√(2)−ln(√(2)−1))/2.
+  const out = free ? go(mapAst(first, conjugateLog)) : first;
   return print(out) === print(output) ? output : out;
 }

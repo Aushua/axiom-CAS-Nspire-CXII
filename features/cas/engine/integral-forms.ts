@@ -305,3 +305,43 @@ export function integralByForm(f: Ast, v: string, out: Ast): Ast | null {
     rootOfLine(p, v) ?? lnOfLine(p, v) ?? lnOfSquare(p, out) ?? polynomialWaves(p, v, out) ?? besidePower(p, v, out) ?? lnPowers(p, v, out) ?? squaredTangent(p, v) ?? functionFirst(p, v, out)
   );
 }
+
+/** A second or later derivative with a sine or a cosine in two terms has them together: 4·x·cos(x)+(2−x²)·sin(x). */
+export function wavesTogether(out: Ast, v: string): Ast {
+  if (!isSum(out) || !/(sin|cos)\(/.test(print(out))) return out;
+  const ts = spreadOut(out);
+  const groups = ts && ts.length > 2 ? wavesOf(ts, v) : null;
+  if (!groups) return out;
+  const made = groups.map(({ f, ts: xs }): Term => (xs.length === 1 ? { neg: xs[0]!.neg, t: canonical(times([xs[0]!.t, f])) } : { neg: false, t: times([orderSum(sum(xs.map(({ neg, t }) => ({ neg, t: canonical(t) }))), false), f]) }));
+  return sum(made[0]!.neg && !made[1]!.neg ? [made[1]!, made[0]!] : made);
+}
+
+/** x·√(x+1)'s derivative has the root before the fraction, √(x+1)+x/(2·√(x+1)); √(x)·(x+3)'s is one fraction, 3·(x+1)/(2·√(x)). */
+export function rootsOfProduct(out: Ast, v: string): Ast {
+  if (!isSum(out)) return out;
+  const ts = terms(out);
+  if (ts.length !== 2 || ts.some((x) => x.neg)) return out;
+  const rootOf = (xs: Ast[]) => xs.find((x) => isCall(x, "√"));
+  const [p, q] = ts.map((x) => factorsOf(x.t)) as [ReturnType<typeof factorsOf>, ReturnType<typeof factorsOf>];
+  const [r, s] = [rootOf(p.below) ?? rootOf(p.top), rootOf(q.top) ?? rootOf(q.below)];
+  const X = (x: Ast) => x.k === "sym" && x.name === v;
+  if (r && s && rootOf(p.below) && rootOf(q.top) && print(r) === print(s) && isSum((r as Extract<Ast, { k: "call" }>).args[0]!)) return sum([ts[1]!, ts[0]!]);
+  // Over the root of the variable itself, with nothing else under it.
+  const under = rootOf(p.below) ? p : rootOf(q.below) ? q : null;
+  const other = under === p ? ts[1]! : ts[0]!;
+  const root = under && (rootOf(under.below) as Extract<Ast, { k: "call" }>);
+  if (!under || !root || !X(root.args[0]!) || under.below.some((x) => x !== root && whole(x) === null)) return out;
+  const lifted = mapAst(times([other.t, root]), (x) => {
+    if (x.k !== "bin" || x.op !== "*") return x;
+    const fs = factorsOf(x);
+    const half = fs.top.filter((y) => (isCall(y, "√") && X(y.args[0]!)) || (y.k === "bin" && y.op === "^" && X(y.a) && y.b.k === "bin" && y.b.op === "/" && whole(y.b.b) === 2n));
+    if (half.length !== 2) return x;
+    const n = half.reduce((m, y) => m + (y.k === "call" ? 1n : (whole(((y as Extract<Ast, { k: "bin" }>).b as Extract<Ast, { k: "bin" }>).a) ?? 0n)), 0n);
+    return over(times([...fs.top.filter((y) => !half.includes(y)), ...raised({ k: "sym", name: v }, Number(n / 2n))]), times(fs.below));
+  });
+  if (has(lifted, (x) => isCall(x, "√"))) return out;
+  const d = under.below.reduce((m, x) => m * (whole(x) ?? 1n), 1n);
+  const above = spreadOut(sum([{ neg: false, t: times([num(String(d)), lifted]) }, { neg: false, t: times(under.top) }]));
+  if (!above || above.some(({ t }) => factorsOf(t).below.length || factorsOf(t).top.some((x) => whole(x) === null && !X(x) && !(x.k === "bin" && x.op === "^" && X(x.a))))) return out;
+  return canonical(over(orderSum(sum(above), false), times(under.below)));
+}

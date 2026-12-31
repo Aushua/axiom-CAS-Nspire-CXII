@@ -44,9 +44,14 @@ describe("logarithms put together", () => {
     ["ln(3*√(x))", "ln(9*x)/2"],
     ["ln(2*ℯ^x)", "x+ln(2)"],
     ["ln(ℯ^2*x)", "ln(x)+2"],
+    ["ln(√(2)/2)", "-ln(2)/2"],
+    ["ln(√(3)/2)", "ln(3/4)/2"],
+    ["-ln(√(3)/2)", "ln(4/3)/2"],
+    ["ln(2*√(3))", "ln(12)/2"],
+    ["ln(√(2)/2)-(x-π/4)-(x-π/4)^2", "-ln(2)/2-(x-π/4)-(x-π/4)^2"],
   ])("%s is %s", (typed, want) => expect(written(typed)).toBe(want));
 
-  it.each(["2*ln(x)+ln(3)", "ln(x)+ln(3)/2", "ln(5)-ln(x)", "-ln(x)-ln(3)", "ln(x)-ln(y)", "ln(x+1)+ln(x)", "a*ln(x)+ln(3)", "ln(2)*x+2*ln(3)", "log(x)+log(ℯ)", "ln(5)/2+ln(3)", "x+2*log(3)", "ln(x^(1/3))"])(
+  it.each(["2*ln(x)+ln(3)", "ln(x)+ln(3)/2", "ln(5)-ln(x)", "-ln(x)-ln(3)", "ln(x)-ln(y)", "ln(x+1)+ln(x)", "a*ln(x)+ln(3)", "ln(2)*x+2*ln(3)", "log(x)+log(ℯ)", "ln(5)/2+ln(3)", "x+2*log(3)", "ln(x^(1/3))", "ln(2*√(√(2)+1))", "ln(π*√(2))"])(
     "%s stays",
     (typed) => expect(written(typed)).toBe(typed),
   );

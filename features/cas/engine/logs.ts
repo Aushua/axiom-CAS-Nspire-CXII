@@ -150,26 +150,54 @@ function together(a: Ast, inside = false): Ast {
   return left.length ? sum(left) : num("0");
 }
 
-/** ln(3·√(x)) as ln(9·x)/2, and ln(2·ℯ^x) as x+ln(2). */
+const numberOrRoot = (x: Ast): boolean => whole(x.k === "call" && x.f === "√" ? x.args[0]! : x) !== null;
+/** ln(3·√(x)) as ln(9·x)/2, ln(√(3)/2) as ln(3/4)/2, and ln(2·ℯ^x) as x+ln(2). */
 function alone(a: Ast): Ast {
-  if (!(a.k === "call" && a.f === "ln" && letters(a))) return a;
+  if (!(a.k === "call" && a.f === "ln")) return a;
   const { top, below, sign } = factorsOf(a.args[0]!);
   if (sign.neg) return a;
   const isE = (x: Ast) => x.k === "sym" && x.name === "ℯ";
   const powers = top.flatMap((x): Ast[] => (isE(x) ? [num("1")] : x.k === "bin" && x.op === "^" && isE(x.a) ? [x.b] : []));
   if (powers.length) {
     const rest = over(times(top.filter((x) => !isE(x) && !(x.k === "bin" && x.op === "^" && isE(x.a)))), times(below));
-    return sum([...powers, ...(print(rest) === "1" ? [] : [alone({ ...a, args: [rest] })])].map((t) => ({ neg: false, t })));
+    const part = fraction(rest);
+    if (!letters(a) && !part && !factorsOf(rest).top.concat(factorsOf(rest).below).every(numberOrRoot)) return a;
+    // ln(ℯ^2/4) is 2−2·ln(2).
+    const last: Term[] = part?.p === 1n ? (part.q === 1n ? [] : [{ neg: true, t: { ...a, args: [num(String(part.q))] } }]) : [{ neg: false, t: alone({ ...a, args: [rest] }) }];
+    return sum([...powers.map((t) => ({ neg: false, t })), ...last]);
   }
   const isRoot = (x: Ast): x is Extract<Ast, { k: "call" }> => x.k === "call" && x.f === "√";
-  if (!top.some((x) => isRoot(x) && letters(x)) || ![...top, ...below].every((x) => isRoot(x) || whole(x) !== null)) return a;
+  if (![...top, ...below].some(isRoot) || (letters(a) && !top.some((x) => isRoot(x) && letters(x))) || ![...top, ...below].every((x) => isRoot(x) || whole(x) !== null)) return a;
   const square = (xs: Ast[]) => times(xs.map((x) => (isRoot(x) ? x.args[0]! : num(String(whole(x)! ** 2n)))));
+  if (!letters(a)) {
+    if (![...top, ...below].every(numberOrRoot)) return a;
+    const [p, q] = [square(top), square(below)].map((x) => factorsOf(x).top.reduce((m, y) => m * (whole(y) ?? 1n), 1n)) as [bigint, bigint];
+    const g = gcd(p, q);
+    const log = (n: bigint, d: bigint): Ast => ({ ...a, args: [over(num(String(n / g)), num(String(d / g)))] });
+    // ln(√(2)/2) is −ln(2)/2.
+    return p === g ? { k: "neg", a: over(log(q, p), num("2")) } : over(log(p, q), num("2"));
+  }
   return over({ ...a, args: [canonical(over(square(top), square(below)))] }, num("2"));
 }
 
 /** An answer with its sums' logarithms put together. */
 export function logsTogether(a: Ast): Ast {
   if (!/(ln|log)\(/.test(print(a))) return a;
-  const out = mapAst(a, (x) => together(alone(x)));
+  // A number's alone leaves the rest as it is: −ln(2)/2−(x−π/4)−(x−π/4)^2.
+  const numbers = mapAst(a, (x) => {
+    if (x.k === "call" && !letters(x)) return alone(x);
+    return x.k === "bin" && (x.op === "+" || x.op === "-") && x.b.k === "neg" ? { ...x, op: x.op === "+" ? "-" : "+", b: x.b.a } : x;
+  });
+  if (letters(a) && print(numbers) !== print(a)) {
+    const more = mapAst(numbers, (x) => together(alone(x)));
+    return print(more) === print(numbers) ? numbers : canonical(more);
+  }
+  const out = mapAst(a, (x) => {
+    // −ln(√(3)/2) is ln(4/3)/2.
+    const half = x.k === "neg" && x.a.k === "bin" && x.a.op === "/" && x.a.a.k === "call" && x.a.a.f === "ln" ? x.a.a : null;
+    const turned = half?.args[0]?.k === "bin" && half.args[0].op === "/" && !letters(half) ? half.args[0] : null;
+    if (half && turned && fraction(turned)) return over({ ...half, args: [over(turned.b, turned.a)] }, (x as { a: { b: Ast } }).a.b);
+    return x.k === "neg" && x.a.k === "neg" ? x.a.a : together(alone(x));
+  });
   return print(out) === print(a) ? a : canonical(out);
 }

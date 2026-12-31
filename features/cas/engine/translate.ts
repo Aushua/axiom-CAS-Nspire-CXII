@@ -1209,6 +1209,29 @@ export const powerOfE = (x: Ast): Ast =>
     ? { ...x, a: { ...x, b: x.b.b }, b: x.b.a }
     : x;
 
+/** (ℯ^x+1)/ℯ^x as 1+ℯ^(−x), as the handheld takes it before a derivative: d((ℯ^x+1)/ℯ^x,x) is −ℯ^(−x). */
+const overPowerOfE = (a: Ast): Ast => {
+  const isPower = (x: Ast): boolean => x.k === "bin" && x.op === "^" && x.a.k === "sym" && x.a.name === "ℯ";
+  return mapAst(a, (x) => {
+    if (x.k !== "bin" || x.op !== "/" || !isPower(x.b)) return x;
+    const by = x.b as Extract<Ast, { k: "bin" }>;
+    const each = (y: Ast): Ast | null => {
+      if (y.k === "bin" && (y.op === "+" || y.op === "-")) {
+        const [l, r] = [each(y.a), each(y.b)];
+        return l && r && { ...y, a: l, b: r };
+      }
+      if (y.k === "bin" && isPower(y)) return { ...y, b: { k: "bin", op: "-", a: y.b, b: by.b } };
+      if (y.k === "bin" && y.op === "*") {
+        const [l, r] = [isPower(y.a) ? each(y.a) : null, isPower(y.b) ? each(y.b) : null];
+        return l ? { ...y, a: l } : r ? { ...y, b: r } : { k: "bin", op: "*", a: y, b: { ...by, b: { k: "neg", a: by.b } } };
+      }
+      return { k: "bin", op: "*", a: y, b: { ...by, b: { k: "neg", a: by.b } } };
+    };
+    const has = (y: Ast): boolean => isPower(y) || (y.k === "bin" && ["+", "-", "*"].includes(y.op) && (has(y.a) || has(y.b)));
+    return x.a.k === "bin" && (x.a.op === "+" || x.a.op === "-") && has(x.a) ? (each(x.a) ?? x) : x;
+  });
+};
+
 function callToGiac(f: string, args: Ast[], s: Ctx): string {
   if (f === "±" && args.length === 1) return `(${giacName(signName())}*(${toGiac(args[0]!, s)}))`;
   if (f === "√" && args.length === 1) {
@@ -1403,7 +1426,7 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         const D = g("diff", asSinCos, ...A.slice(1));
         return g("normal", cosine && !sine ? g("trigcos", D) : sine && !cosine ? g("trigsin", D) : D);
       }
-      return g("regroup", g("diff", ...A));
+      return g("regroup", g("diff", args[0] ? toGiac(overPowerOfE(args[0]), s) : (a0 ?? ""), ...A.slice(1)));
     case "∫":
     case "integral":
       if (args.length >= 4) return g("integrate", between(args[0]!, args[1]!, constantValue(args[2]!), constantValue(args[3]!), s), ...A.slice(1));

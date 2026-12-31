@@ -19,6 +19,7 @@ import { constantsWritten } from "./constants";
 import { logsTogether } from "./logs";
 import { derivativeEntry, exactly } from "./eval-derivative";
 import { decimalLogs, integralWritten } from "./eval-integral";
+import { rootsOfProduct, wavesTogether } from "./integral-forms";
 import { spreadOut } from "./mixed";
 import { isolated, names, solutionsWithin, rootOrder } from "./eval-isolate";
 import { phased } from "./phase";
@@ -1445,7 +1446,9 @@ async function evaluateCore(
         ? await giac(`normal(re(${bareRaw}))+normal(im(${bareRaw}))*i`)
         : await giac(`normal(regroup(${logs}))`);
       const bare = (t: string) => t.replace(/=[^=]*\d\.\d*[^=]*$/, "").length;
-      if (!/error|undef/i.test(n) && bare(n) <= bare(raw) && (await same(giac, raw, n))) raw = n;
+      // A power of a sum with a root in it is always multiplied out: (√(5)−1)^2 is 6−2·√(5).
+      const opened = rootPower(withAns) && !/\)\^\d/.test(n);
+      if (!/error|undef/i.test(n) && (opened || bare(n) <= bare(raw)) && (await same(giac, raw, n))) raw = n;
     }
     // A principal root of a negative number in Rectangular: Giac leaves x^(1/3)|x=−8 as
     // (1/2+√3/2·i)·8^(1/3); simplify gives 1+√3·i, as the handheld shows it (then a+b·i, part by part).
@@ -1615,6 +1618,8 @@ async function evaluateCore(
     if (top.k === "call" && top.f === "tExpand" && top.args.length === 1 && !approx && withAns === top) output = (await tangentExpanded(top.args[0]!, (t) => nested(t, giac, opts))) ?? output;
     if (top.k === "call" && (top.f === "∫" || top.f === "integral") && top.args.length === 2 && top.args[1]!.k === "sym" && !approx && !tr.complex && opts.settings.angle === "rad" && !/∫/.test(print(output)))
       output = /\d\./.test(print(output)) ? redisplayed(decimalLogs(top.args[0]!, top.args[1]!.name, output), opts.settings.digits) : integralWritten(top.args[0]!, top.args[1]!.name, output);
+    if (top.k === "call" && (top.f === "d" || top.f === "derivative") && withAns === top && top.args[1]?.k === "sym" && !approx)
+      output = top.args.length === 2 ? rootsOfProduct(output, top.args[1].name) : wavesTogether(output, top.args[1].name);
     if (top.k === "call" && (top.f === "tangentLine" || top.f === "normalLine") && withAns === top && !approx) {
       const at = top.args[1];
       const v = at?.k === "bin" && at.op === "=" ? at.a : at;
@@ -2631,6 +2636,9 @@ async function storedVariables(a: Ast, giac: Giac): Promise<Ast | string> {
 }
 
 /** Giac text with no variables and no decimals: a number made of integers, roots, π, ℯ and i. */
+/** (√(5)−1)^2, a typed whole power of a sum of numbers and roots; not of π or ℯ. */
+const rootPower = (a: Ast): boolean => a.k === "bin" && a.op === "^" && a.b.k === "num" && /^\d{1,2}$/.test(a.b.v) && a.a.k === "bin" && (a.a.op === "+" || a.a.op === "-") && has(a.a, (x) => x.k === "call" && x.f === "√") && !has(a.a, (x) => x.k === "sym" || (x.k === "call" && x.f !== "√"));
+
 function isExactConstant(raw: string): boolean {
   const t = raw.replace(/=[^=]*\d\.\d*[^=]*$/, "");
   if (/\d\.|[[{"=<>]/.test(t)) return false;
