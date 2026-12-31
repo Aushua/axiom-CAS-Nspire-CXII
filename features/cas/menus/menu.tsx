@@ -18,6 +18,8 @@ const rowsIn = (el: HTMLElement) => el.querySelector<HTMLElement>(":scope > [dat
 /** Menu motion: lists open in 200ms from their top-left corner, close in 140ms. */
 const EASE = [0.16, 1, 0.3, 1] as const;
 const OPEN = { initial: { opacity: 0, scale: 0.96 }, animate: { opacity: 1, scale: 1 }, transition: { duration: 0.2, ease: EASE } };
+/** The whole menu, there at once. Without it, a menu opened just as the last one finishes fading takes over its element and stays invisible. */
+const SHOWN = { opacity: 1, pointerEvents: "auto" as const, transition: { duration: 0 } };
 // Clicks go through a closing menu to the page under it (it's still fading for a moment).
 const CLOSE = { opacity: 0, pointerEvents: "none" as const, transition: { duration: 0.14, ease: [0.25, 0.46, 0.45, 0.94] as const } };
 
@@ -193,7 +195,7 @@ export function MenuOverlay({
   if (state.cols) return <PanelGrid menu={menu} cols={state.cols} sel={state.path[0] ?? 0} onPick={onPick} onHover={onHover} />;
   const deepest = state.path.length - 1;
   return (
-    <motion.div ref={box} exit={CLOSE} className="absolute inset-0 font-casui text-[3.9cqw]">
+    <motion.div ref={box} initial={false} animate={SHOWN} exit={CLOSE} className="absolute inset-0 font-casui text-[3.9cqw]">
       <GlyphSprite />
       {state.path.map((sel, depth) => {
         const items = listAt(menu, state.path, depth);
@@ -280,7 +282,7 @@ function PanelGrid({
 }) {
   const blanks = (cols - (menu.length % cols)) % cols;
   return (
-    <motion.div exit={CLOSE} className="absolute inset-0 font-casui text-[3.9cqw]">
+    <motion.div initial={false} animate={SHOWN} exit={CLOSE} className="absolute inset-0 font-casui text-[3.9cqw]">
       <motion.div {...OPEN} className="absolute left-[3cqw] top-[40%] origin-top-left">
         <div aria-hidden className="absolute inset-0 translate-x-[0.4cqw] translate-y-[0.4cqw] bg-casRule" />
         <div
