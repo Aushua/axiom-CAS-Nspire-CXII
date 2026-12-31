@@ -55,6 +55,8 @@ describe.skipIf(!on)("On the engine", () => {
     [[func("Local g:Disp 1:Define g(t)=t^2:Return g(x)"), "f(3)"], "1 / 9"],
     [[func("Local a:{1,2}→a:5→a[1]:Return a"), "f(3)"], "{5,2}"],
     [[func("x+1→x:Return x"), "f(3)"], "4"],
+    [[func('Local y:x→y:Return format(y,"f2")'), "f(1.234)"], '"1.23"'],
+    [[func("Local y:x→y:Return exp▶list(solve(t^2=y,t),t)"), "sum(f(9)+1)"], "2"],
     [[func("Disp x"), "f(3)"], "Error: The function gave no value"],
     [[func("Return"), "f(3)"], "Error: The function gave no value"],
     [[func("DelVar a:Return x")], "Error: Invalid in a Func...EndFunc block"],

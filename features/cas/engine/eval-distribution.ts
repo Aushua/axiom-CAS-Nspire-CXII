@@ -16,6 +16,8 @@
  *   deviation of 0 or less, or bounds the wrong way round is a domain error.
  */
 import { mapAst, type Ast } from "../math/ast";
+import { print } from "../math/print";
+import { tCdf, tInv } from "./distributions";
 import { numericValue } from "./format";
 
 export class DistributionError extends Error {
@@ -29,6 +31,12 @@ const NONE: Ast = { k: "num", v: "0." };
 const number = (n: number): Ast => (n < 0 ? { k: "neg", a: { k: "num", v: String(-n) } } : { k: "num", v: String(n) });
 const demand = (ok: boolean) => {
   if (!ok) throw new DistributionError();
+};
+
+const decimal = (n: number): Ast => {
+  const v = Math.abs(n).toString();
+  const a: Ast = { k: "num", v: /[.e]/.test(v) ? v.replace("e", "E") : `${v}.` };
+  return n < 0 ? { k: "neg", a } : a;
 };
 
 /** The counted ones: how many parameters come first, the least value, and the greatest from the parameters (checked too). */
@@ -107,8 +115,16 @@ export function distributions(a: Ast, value: (a: Ast) => number = numericValue):
       if (x.args.length < 2 || x.args.length > 4 || Number.isNaN(from) || Number.isNaN(to)) return x;
       const between = normalBetween(from, to);
       demand(between >= 0);
-      const v = between.toString();
-      return { k: "num", v: /[.e]/.test(v) ? v.replace("e", "E") : `${v}.` };
+      return decimal(between);
+    }
+    if (x.f === "invt" && at(1, NaN) > 0 && (at(0, NaN) === 0 || at(0, NaN) === 1)) return at(0, NaN) ? { k: "sym", name: "∞" } : { k: "neg", a: { k: "sym", name: "∞" } };
+    // Giac's t has only whole degrees of freedom.
+    const df = at(x.f === "tCdf" ? 2 : 1, NaN);
+    if ((x.f === "tCdf" || x.f === "invt") && df > 0 && !Number.isInteger(df)) {
+      const end = (i: number) => (["∞", "-∞"].includes(print(x.args[i]!)) ? (x.args[i]!.k === "neg" ? 0 : 1) : tCdf(at(i, NaN), df));
+      const p = x.f === "invt" ? at(0, NaN) : end(1) - end(0);
+      demand(!(p < 0));
+      if (!Number.isNaN(p) && (x.f === "tCdf" || (p > 0 && p < 1))) return decimal(x.f === "invt" ? tInv(p, df) : p);
     }
     if (x.f === "tCdf" || x.f === "χ²Cdf" || x.f === "FCdf") demand(!(at(0, NaN) > at(1, NaN)));
     if (x.f === "χ²Pdf" && at(0, NaN) < 0 && at(1, NaN) > 0) return NONE;
@@ -120,7 +136,7 @@ export function distributions(a: Ast, value: (a: Ast) => number = numericValue):
 export function hasDistribution(a: Ast): boolean {
   let found = false;
   mapAst(a, (x) => {
-    if (x.k === "call" && /^(binom|poiss|geom|norm|t|χ²|F)[PC]df$/.test(x.f)) found = true;
+    if (x.k === "call" && /^(binom|poiss|geom|norm|t|χ²|F)[PC]df$|^invt$/.test(x.f)) found = true;
     return x;
   });
   return found;

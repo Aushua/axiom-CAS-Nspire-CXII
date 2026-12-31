@@ -253,11 +253,18 @@ const FORMS = new Set(
 const alone = (a: Ast): boolean =>
   answers(a) || a.k === "not" || (a.k === "bin" && (["and", "or", "xor", "<", ">", "≤", "≥", "≠"].includes(a.op) || (a.op === "|" && alone(a.a)))) || (a.k === "call" && FORMS.has(a.f));
 
+/** A relation in a list without the limits after its |: {2·x=4|x>1,3} is {2·x=4,3}, where on its own it's 2·x=4 and x>1. */
+function unlimited(x: Ast): Ast {
+  if (x.k !== "bin" || x.op !== "|" || !isRelation(x.a) || chain(x.a)) return x;
+  const values = conditions(x.b).filter((c) => !isRelation(c) || c.op === "=");
+  return values.length ? { ...x, b: values.reduce((p, q) => ({ k: "bin", op: "and", a: p, b: q })) } : x.a;
+}
+
 /** Its values as answers of their own; ones that are all lists as long as each other are the rows of a matrix, {zeros(x^2−1,x)} is [[−1,1]]. */
 async function eachAlone(a: Extract<Ast, { k: "list" | "mat" }>, cond: Ast | null, run: Run): Promise<Ast> {
   const all: Ast[] = [];
   for (const x of a.k === "list" ? a.items : a.rows.flat()) {
-    const r = await run(print(cond ? { k: "bin", op: "|", a: x, b: cond } : x));
+    const r = await run(print(unlimited(cond ? { k: "bin", op: "|", a: x, b: cond } : x)));
     if (!r.ok) throw new PartError(r.error);
     all.push(r.output);
   }

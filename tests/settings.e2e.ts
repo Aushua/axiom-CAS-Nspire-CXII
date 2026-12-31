@@ -164,6 +164,23 @@ describe("settings", () => {
     await expect(screen.getByRole("status")).toHaveText("solve(f(50)=0,a). Result: a=-9/1250");
   });
 
+  test("writes normCdf(0,1) as a fraction after Calculation Mode is Exact", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "Auto").tap();
+    await screen.getByRole("listbox", "Calculation Mode").getByRole("option", "Exact").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    await calculator.pressSequentially("normcdf(0,1)");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("normCdf(0,1). Result: 17067236995603/50000000000000");
+  });
+
   // A typed number shows in the document's mode, as the handheld shows it; the cell keeps what was typed (checked on a real CX II CAS).
   test("shows 1/2 typed in a Lists cell as 0.5 after Calculation Mode is Approximate", async ({ app, screen }) => {
     await app.open("/");

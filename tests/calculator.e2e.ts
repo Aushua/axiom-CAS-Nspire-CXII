@@ -211,6 +211,16 @@ describe("calculator", () => {
     await expect(screen.getByRole("alertdialog", "Error")).toContainText("Store it in a variable first");
   });
 
+  test("refuses dim(65), a number where dim takes text, a list or a matrix", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    await calculator.pressSequentially("dim(65)");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("alertdialog", "Error")).toContainText("Expected text, a list or a matrix");
+  });
+
   test("lists domain( in the Catalog", async ({ app, screen }) => {
     await openCalculator(app, screen);
 

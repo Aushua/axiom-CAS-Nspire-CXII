@@ -242,6 +242,7 @@ describe.skipIf(!on)("On the engine, as the handheld answers", () => {
     ["x|false", "undef"],
     ["x=1|false", "false"],
     ["{1,2}|false", "{1,2}"],
+    ["{2*x=4|x>1,3}", "{2*x=4,3}"],
   ])("each value on its own: %s is %s", async (entry, want) => {
     expect(await answer(entry)).toBe(want);
   });

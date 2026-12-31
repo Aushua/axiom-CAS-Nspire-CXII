@@ -175,6 +175,8 @@ export async function matrixCalls(a: Ast, held: Held, run: Run, settings: Settin
       if (Number(y.v) !== 1) throw new PartError(DIMENSION);
       return x;
     }
+    // A row of a larger one is a matrix of one row, so m*m[1] has the wrong sizes.
+    if (c.f === "index" && x?.k === "mat" && y?.k === "num" && c.args.length === 2 && x.rows[Number(y.v) - 1]) return { k: "mat", rows: [x.rows[Number(y.v) - 1]!] };
     if (c.f in COLUMNS && x) {
       if ((c.f === "max" || c.f === "min") && y) return c;
       const m = await value(x, false, bound);

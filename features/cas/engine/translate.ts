@@ -12,6 +12,7 @@ import { EngineError } from "./format";
 import { signName } from "./plus-minus";
 import { sourceVar } from "./program";
 import { isUnitName, unitToGiac } from "./units";
+import { lnGamma } from "./distributions";
 
 /**
  * Calculator input (AST) → a Giac command string.
@@ -1346,6 +1347,18 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       if (e && hasDecimal(e)) return g("expand", g("expand", a0!));
       return g("expand", a0!);
     }
+    case "polyEval":
+      // Multiplied out, or over one denominator, where there's a name in it.
+      return args.some((x) => mainVar(x)) ? g(args.some(hasDecimal) ? "expand" : "normal", g("polyEval", ...A)) : g("polyEval", ...A);
+    case "propFrac": {
+      // A complex number is its own, and a matrix is done element by element.
+      const e = args[0];
+      let complex = false;
+      if (e) mapAst(e, (x) => (x.k === "sym" && x.name === "i" && (complex = true), x));
+      if (args.length === 1 && e && complex && !mainVar(e)) return g("normal", a0!);
+      if (args.length === 1 && e?.k === "mat") return `[${e.rows.map((r) => `[${r.map((x) => g("propfrac", t(x))).join(",")}]`).join(",")}]`;
+      return g("propfrac", ...A);
+    }
     case "polyRoots":
     case "cPolyRoots": {
       const v = a1 ?? "x";
@@ -1397,6 +1410,8 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       return g("regroup", g("integrate", ...args.map((x) => toGiac(x, { ...s, rootPowers: true, within: args[1]?.k === "sym" ? args[1].name : undefined }))));
     case "limit":
     case "lim":
+      // From the right for any number over 0, 2 too.
+      if (args[3] && Number.isFinite(constantValue(args[3]))) A[3] = String(Math.sign(constantValue(args[3])));
       return args.length >= 3 ? g("limit", between(args[0]!, args[1]!, constantValue(args[2]!), constantValue(args[2]!), s), ...A.slice(1)) : g("limit", ...A);
     case "Σ":
     case "sumSeq":
@@ -1539,6 +1554,11 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
       if (infiniteBound(args.slice(1))) return `"Error: Domain error"`;
       return args.length === 2 ? g("geometric_cdf", a0!, a1!) : g("geometric_cdf", a0!, a1!, a2!);
     case "tPdf":
+      // Giac's takes only whole degrees of freedom.
+      if (args[1] && constantValue(args[1]) > 0 && !Number.isInteger(constantValue(args[1]))) {
+        const v = constantValue(args[1]);
+        return `(${(Math.exp(lnGamma((v + 1) / 2) - lnGamma(v / 2)) / Math.sqrt(Math.PI * v)).toPrecision(15)}*(1+(${a0})^2/${v})^(${-(v + 1) / 2}))`;
+      }
       return g("studentd", a1!, a0!);
     case "tCdf":
       return g("student_cdf", a2!, infinite(a0!), infinite(a1!));

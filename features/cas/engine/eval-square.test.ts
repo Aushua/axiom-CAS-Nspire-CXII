@@ -71,6 +71,7 @@ describe.skipIf(!on)("matrices on the engine", () => {
     ["sum({1,2,3},2,5)", "Error: Domain error"],
     ["[3,8][1]", "[3,8]"],
     ["[[1,2][3,4]]→m ; m*m[1]", "Error: Dimension error"],
+    ["[[1,2][3,4]]*[[1,2][3,4]][1]", "Error: Dimension error"],
   ])("%s goes down the columns: %s", async (lines, want) => {
     expect(await answer(lines)).toBe(want);
   });

@@ -259,8 +259,6 @@ function fractionOf(text: string): [bigint, bigint] | null {
   return p ? [n / p, m / p] : [0n, 1n];
 }
 
-const hasUnitNames = (a: Ast) => has(a, (x) => x.k === "sym" && isUnitName(x.name));
-
 /** The commands Exact mode leaves an answer of theirs as it was asked rather than approximate it. */
 const LEFT_ASKED = /(?:∫|(?<!n)solve|zeros|polyroots)\(/i;
 
@@ -268,15 +266,20 @@ const LEFT_ASKED = /(?:∫|(?<!n)solve|zeros|polyroots)\(/i;
  * Exact mode's answer with no decimal in it: one worked out with decimals
  * (normCdf, eigVl, nSolve, a loan, approx(√(2))) is written as the fraction
  * its 14 digits make, normCdf(0,1) as 17067236995603/50000000000000, as on
- * the handheld. A measurement keeps its decimals there, 5_ft being 1.524·_m.
+ * the handheld. A measurement keeps its decimals there, 5_ft being 1.524·_m, until it's
+ * converted: 5_ft▶_m is 381/250·_m.
  */
 function inFractions(r: EvalResult, text: string): EvalResult {
-  if (!r.ok || r.output.k === "str" || (LEFT_ASKED.test(text) && !/approx\(|▶Decimal/i.test(text)) || hasUnitNames(r.output)) return r;
+  if (!r.ok || r.output.k === "str" || (LEFT_ASKED.test(text) && !/approx\(|▶Decimal/i.test(text)) ) return r;
+  const units = has(r.output, (x) => x.k === "sym" && isUnitName(x.name));
+  if (units && !/▶_/.test(text)) return r;
   let some = false;
   let alone = true;
   const swap = mapAst(r.output, (x) => {
-    if (x.k === "sym") alone = false;
-    const f = x.k === "num" && /[.eEᴇ]/.test(x.v) ? fractionOf((x.full ?? x.v).replace("ᴇ", "E")) : null;
+    if (x.k === "sym" && !isUnitName(x.name)) alone = false;
+    const v = x.k === "num" && /[.eEᴇ]/.test(x.v) ? (x.full ?? x.v).replace("ᴇ", "E") : "";
+    // 1_kg▶_lb has more to it than 14 digits.
+    const f = v && !(units && Number(v) !== Number(Number(v).toPrecision(12))) ? fractionOf(v) : null;
     if (!f) return x;
     some = true;
     return f[1] === 1n ? num(String(f[0])) : { k: "bin", op: "/", a: num(String(f[0])), b: num(String(f[1])) };

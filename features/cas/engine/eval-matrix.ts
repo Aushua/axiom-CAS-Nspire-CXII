@@ -7,7 +7,7 @@
 import { sym, type Ast } from "../math/ast";
 import { print } from "../math/print";
 import type { EvalResult, Giac, Settings } from "./evaluate";
-import { format, unrounded } from "./format";
+import { format, numericValue, unrounded } from "./format";
 import { splitArgs } from "./program";
 import { translate } from "./translate";
 
@@ -73,7 +73,9 @@ export async function vectorConversion(input: Ast, giac: Giac, opts: Opts, evalu
       ];
     } else return { ok: false, input, error: "Error: Dimension error" };
     let output: Ast;
-    const polar = async (x: Ast, y: Ast) => angle(await value(`√(${t(x)}^2+${t(y)}^2)`), await value(`angle(${t(x)}+${t(y)}*i)`));
+    // With a name in it, as R▶Pθ writes it: [a,2] turns π/2−tan⁻¹(a/2).
+    const turn = (x: Ast, y: Ast) => value([x, y].every((v) => Number.isFinite(numericValue(v))) ? `angle(${t(x)}+${t(y)}*i)` : `R▶Pθ(${print(x)},${print(y)})`);
+    const polar = async (x: Ast, y: Ast) => angle(await value(`√(${t(x)}^2+${t(y)}^2)`), await turn(x, y));
     if (input.op === "▶Rect") output = { k: "mat", rows: [xyz] };
     else if (input.op === "▶Polar") {
       if (xyz.length !== 2) return { ok: false, input, error: "Error: Dimension error" };
@@ -85,7 +87,7 @@ export async function vectorConversion(input: Ast, giac: Giac, opts: Opts, evalu
       if (xyz.length !== 3) return { ok: false, input, error: "Error: Dimension error" };
       const [x, y, z] = xyz as [Ast, Ast, Ast];
       const rho = await value(`√(${t(x)}^2+${t(y)}^2+${t(z)}^2)`);
-      output = { k: "mat", rows: [[angle(angle(rho, await value(`angle(${t(x)}+${t(y)}*i)`)), await value(`cos⁻¹(${t(z)}/${t(rho)})`))]] };
+      output = { k: "mat", rows: [[angle(angle(rho, await turn(x, y)), await value(`cos⁻¹(${t(z)}/${t(rho)})`))]] };
     }
     return { ok: true, input, output, outputText: print(output) };
   } catch (e) {

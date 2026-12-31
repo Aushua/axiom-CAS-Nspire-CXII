@@ -49,6 +49,19 @@ describe.skipIf(!on)("On the engine", () => {
     ["cPolyRoots(3*x^3-6*x^2+x+9,x)", "{-0.953057,1.47653-0.983681*i,1.47653+0.983681*i}"],
   ])("%s is %s", async (entry, want) => expect(await answer(entry)).toBe(want));
 
+  it.each([
+    ["[a,2]▶Polar", "[√(a^2+4)∠π/2-tan⁻¹(a/2)]"],
+    ["[a,b]▶Polar", "[√(a^2+b^2)∠sign(b)*π/2-tan⁻¹(a/b)]"],
+    ["[3,4]▶Polar", "[5∠π/2-tan⁻¹(3/4)]"],
+    ["polyEval({1,2,3},x+1)", "x^2+4*x+6"],
+    ["polyEval({1,2,3},1/x)", "(3*x^2+2*x+1)/x^2"],
+    ["propFrac(7/2+3*i)", "7/2+3*i"],
+    ["propFrac([[7/2,1][2,3]])", "[[3+1/2,1][2,3]]"],
+    ["limit(1/x,x,0,2)", "∞"],
+    ["limit(1/x,x,0,-3)", "-∞"],
+    ["tPdf(0,2.5)", "0.361809"],
+  ])("%s is %s", async (entry, want) => expect(await answer(entry)).toBe(want));
+
   it("cPolyRoots lists a root twice where it is one twice", async () => expect(await answer("cPolyRoots((x-0.5)^2*(x+1),x)")).toBe("{-1.,0.5,0.5}"));
 
   // Constants in order, and sinh and cosh of a logarithm.
@@ -140,6 +153,8 @@ describe.skipIf(!on)("On the engine", () => {
     ["nSolve(x^2=2,x)", "14142135623731/10000000000000"],
     ["mean({1.5,2.5})", "2"],
     ["5_ft", "1.524*_m"],
+    ["5_ft▶_m", "381/250*_m"],
+    ["1_kg▶_lb", "2.20462*_lb"],
     ["string(approx(√(2)))", "\"1.41421\""],
   ])("%s is %s in Exact", async (entry, want) => expect(await under(entry, { mode: "exact" })).toBe(want));
 
