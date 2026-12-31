@@ -452,6 +452,8 @@ export type DataStatsPage = {
   functions?: string[];
   /** Plot Value: expressions (mean(a) …) drawn as vertical lines. */
   values?: string[];
+  /** The variable each of those is, and the movable line (data/plotted.ts): f1, v1, m1 … */
+  names?: { functions?: string[]; values?: string[]; movable?: string };
   /** Shade Under Function: which plotted function (its index in functions) and the bounds, as typed; Shade P value adds the other tail (also) and names the area (label). */
   shade?: { fn: number; from: string; to: string; also?: { from: string; to: string }; label?: string };
   normalPdf?: boolean;

@@ -147,7 +147,8 @@ import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, squared, u
 import { COLOUR_OPTIONS, COLOURS_ASIDE, numberColour } from "./graphs/colours";
 import { geometryContextMenu, onGraphsPage, geometryMenu, type GeoUnder, type RecentItem } from "./geometry/geometry-menu";
 import { freeNames } from "./geometry/numeric";
-import { ASKS, coordsFrom, geoAngleOf, graphAngleOf, letterNewPoints, planeFigures, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, offPlane, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool, type GeoCond, type Hang } from "./geometry/model";
+import { ASKS, coordsFrom, geoAngleOf, graphAngleOf, letterNewPoints, planeFigures, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, offPlane, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool, type GeoCond } from "./geometry/model";
+import { decimalText, namePlotted, plotted, replot, withoutName } from "./data/plotted";
 import { effectivePlot, logicalPage, NO_INFO, ONE_VAR, type DataInfo } from "./data/plot";
 import type { GraphWindow } from "./graphs/model";
 import { PythonCanvas, PythonEditor, PythonShell, type DrawOp } from "./python/python-app";
@@ -974,6 +975,86 @@ export function CasApp() {
     }, 250);
     return () => clearTimeout(t);
   }, [storedGeo, activeProblem, engineReady]);
+
+  /**
+   * What the problem's Data & Statistics pages plot by hand is variables of the problem: f1(x), v1 and
+   * m1 (data/plotted.ts). A new one is named, then sent; each is sent again when
+   * what it stands for changes, and one the student has stored something else in is plotted as that.
+   */
+  const sentPlotted = useRef(new Map<string, { text: string; def: string }>());
+  useEffect(() => {
+    if (!engineReady) sentPlotted.current.clear();
+    const mine = doc.pages.filter((pg): pg is DataStatsPage => pg.kind === "datastats" && problemOf(pg) === activeProblem && Boolean(pg.names || pg.functions || pg.values || pg.movable));
+    if (!engineReady || !mine.length) return;
+    let gone = false;
+    const t = setTimeout(async () => {
+      const e = engine.current;
+      if (!e) return;
+      const held = new Set(mine.flatMap((pg) => plotted(pg).map((v) => v.name)));
+      const unnamed = mine.find((pg) => namePlotted(pg, () => false) !== pg);
+      if (unnamed) {
+        // One page at a time: the next takes its names once this one has its own.
+        const fns = takenFns;
+        const have = definedNames(e.saved);
+        updatePage(unnamed.id, (q) => (q.kind === "datastats" ? namePlotted(q, (n) => have.has(n) || held.has(n) || (n.startsWith("f") && fns.has(Number(n.slice(1))))) : q));
+        return;
+      }
+      let stored = false;
+      for (const pg of mine)
+        for (const v of plotted(pg)) {
+          const key = `${activeProblem}:${v.name}`;
+          const def = () => definitionsFor(e.saved, v.name).join("\n");
+          const was = sentPlotted.current.get(key);
+          const now = def();
+          if (was && was.def !== now && v.kind !== "movable" && was.text === v.text) {
+            // Stored by hand since: what it now says is plotted (deleted, the plot stays as it is).
+            const own = definedFunctions(e.saved).get(v.name);
+            const value = v.fn ? (own?.params.join() === "x" ? (own.source ?? own.body) : undefined) : now && Number((await e.giac(`evalf(${giacName(v.name)},15)`)).trim());
+            if (gone) return;
+            const text = typeof value === "number" ? (Number.isFinite(value) ? String(value) : undefined) : value || undefined;
+            sentPlotted.current.set(key, { text: text ?? v.text, def: now });
+            if (text !== undefined && text !== v.text) updatePage(pg.id, (q) => (q.kind === "datastats" ? { ...replot(q, v.name, text), xml: undefined } : q));
+            continue;
+          }
+          let entry: string;
+          if (v.fn) {
+            if (was ? was.text === v.text : now) {
+              if (!was) sentPlotted.current.set(key, { text: v.text, def: now });
+              continue;
+            }
+            entry = `Define ${v.name}(x)=${v.text}`;
+          } else {
+            const at = v.kind === "movable" ? Number(v.text) : Number((await e.giac(`evalf(${translate(parse(v.text), current.current.settings).giac},15)`).catch(() => "")).trim() || NaN);
+            if (gone) return;
+            const value = `${giacName(v.name)}:=${decimalText(at)}`;
+            // The value it has already: as it came in with the document, or was last sent.
+            const same = Number(now.split(":=")[1]?.trim() || NaN);
+            // Deleted by hand: it stays so while what's plotted is the same.
+            if (!now && was?.text === v.text) continue;
+            if (!Number.isFinite(at) || Math.abs(same - at) <= 1e-12 * Math.abs(at)) {
+              sentPlotted.current.set(key, { text: v.text, def: now });
+              continue;
+            }
+            void e.giac(value);
+            e.remember(value);
+            stored = true;
+            sentPlotted.current.set(key, { text: v.text, def: def() });
+            continue;
+          }
+          const r = await evaluate(entry, e.giac, { settings: current.current.settings }).catch(() => null);
+          if (gone) return;
+          if (r?.ok) for (const d of definitionsOf(r)) e.remember(d);
+          stored = true;
+          sentPlotted.current.set(key, { text: v.text, def: def() });
+        }
+      if (stored) setDefined(definedNames(e.saved));
+      // At once, but for a line being dragged.
+    }, press.current.held ? 250 : 0);
+    return () => {
+      gone = true;
+      clearTimeout(t);
+    };
+  }, [doc.pages, defined, activeProblem, engineReady]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
    * The problem's variables a Geometry page's Calculate results and
@@ -4885,7 +4966,8 @@ export function CasApp() {
           setData((p) => {
             const list = what === "functions" || what === "values" ? p[what] : undefined;
             const left = nth !== undefined && list ? list.filter((_, j) => j !== Number(nth)) : undefined;
-            const q = { ...p, [what]: left?.length ? left : undefined, lastAdded: undefined };
+            const names = left && (what === "functions" || what === "values") ? withoutName(p.names, what, Number(nth)) : p.names;
+            const q = { ...p, [what]: left?.length ? left : undefined, names, lastAdded: undefined };
             return q.regression || q.movable || q.functions?.length ? q : { ...q, residualSquares: undefined, residualPlot: undefined };
           });
         } else if (id === "dsRemoveAnalysis")

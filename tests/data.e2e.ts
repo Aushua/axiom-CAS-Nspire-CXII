@@ -193,6 +193,31 @@ describe("data & statistics", () => {
 
     await expect(screen.getByRole("button", "Add x variable")).toHaveCount(1);
   });
+
+  test("Plot Function, Plot Value and the movable line are f1(x), v1 and m1(x) on the Calculator, v1 following its list", async ({ app, screen }) => {
+    const calculator = await dataPage(app, screen, ["xs:={1,2,3,4}", "ys:={2,4,5,9}"]);
+    const analyze = async (item: RegExp, text?: string) => {
+      await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+      await screen.getByRole("menuitem", /Analyze$/).tap();
+      await screen.getByRole("menuitem", item).tap();
+      for (const k of text ?? "") await calculator.press(k);
+      if (text) await calculator.press("Enter");
+    };
+    await addVariable(screen, "X", "xs");
+    await addVariable(screen, "Y", "ys");
+    await analyze(/Add Movable Line$/);
+    await analyze(/Plot Function$/, "2x");
+    await analyze(/Plot Value$/, "mean(xs)");
+    await calculator.press("Control+ArrowLeft");
+    await screen.getByRole("status").filter({ hasText: "Page 1.1" }).waitFor();
+
+    await screen.getByRole("group", "Keypad").getByRole("button", /^var/).tap();
+    await expect(screen.getByRole("menuitem")).toHaveText([/f1$/, /m1$/, /v1$/, /xs$/, /ys$/]);
+    await calculator.press("Escape");
+    await expectList(screen, calculator, "{f1(3),v1}", /Result: \{6,\s*2\.5\}/);
+    await expectList(screen, calculator, "xs:={1,2,3,10}", /Result: \{1,\s*2,\s*3,\s*10\}/);
+    await expectList(screen, calculator, "v1", /v1\. Result: 4\.$/);
+  });
 });
 
 /** Birth and death rates on a sheet, then a page for each plot of life against birth, then a Calculator page (`beside`: sharing the last plot's page), opened from a link on page `active`. */
