@@ -73,7 +73,7 @@ const OF: Record<string, (a: Z) => Z> = {
 const COLUMNS: Record<string, number> = { sum: 1, product: 1, mean: 1, median: 1, max: 1, min: 1, cumulativeSum: 1, stDevSamp: 2, stDevPop: 2, varSamp: 2, varPop: 2 };
 
 /** The commands Giac takes a matrix of the wrong shape for, or gives a list back for one of one row. */
-const SHAPED = new Set(["trace", "diag", "subMat", "ref", "rref", "list▶mat"]);
+const SHAPED = new Set(["rowDim", "colDim", "trace", "diag", "subMat", "ref", "rref", "list▶mat"]);
 
 /** Whether an entry has one of these in it, so its names are looked up. */
 export const ofMatrix = (x: Ast): boolean => (x.k === "call" && (x.f in OF || x.f in COLUMNS || x.f === "log" || x.f === "root" || SHAPED.has(x.f) || (x.f === "index" && x.args.length === 2))) || (x.k === "bin" && x.op === "^" && x.b.k !== "num");
@@ -210,10 +210,13 @@ async function shaped(c: Extract<Ast, { k: "call" }>, m: Ast, run: Run): Promise
   if (c.f === "list▶mat") return m.k === "list" && m.items.length && width >= m.items.length ? { k: "mat", rows: [Array.from({ length: width }, (_, i) => (m.items[i] ? unrounded(m.items[i]!) : num("0")))] } : c;
   if (m.k !== "mat") return c;
   const [rows, columns] = [m.rows.length, m.rows[0]!.length];
+  if (c.f === "rowDim" || c.f === "colDim") return num(String(c.f === "rowDim" ? rows : columns));
   if ((c.f === "trace" || (c.f === "diag" && rows > 1)) && rows !== columns) throw new PartError(SQUARE);
   if (c.f === "subMat") {
     const [top, left, bottom, right] = [1, 1, rows, columns].map((n, i) => (c.args[i + 1] ? numericValue(unrounded(c.args[i + 1]!)) : n)) as [number, number, number, number];
-    if (top > bottom || left > right || bottom > rows || right > columns) throw new PartError(DOMAIN);
+    if (Math.max(top, bottom) > rows || Math.max(left, right) > columns) throw new PartError(DOMAIN);
+    // The last row given first is the same rows.
+    if (top > bottom || left > right) return { k: "mat", rows: m.rows.slice(Math.min(top, bottom) - 1, Math.max(top, bottom)).map((r) => r.slice(Math.min(left, right) - 1, Math.max(left, right)).map(unrounded)) };
   }
   if ((c.f === "ref" || c.f === "rref") && rows === 1) {
     const lead = m.rows[0]!.findIndex((x) => numericValue(x) !== 0);

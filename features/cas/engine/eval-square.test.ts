@@ -93,6 +93,9 @@ describe.skipIf(!on)("matrices on the engine", () => {
     ["diag([[1,2][3,4]])", "[1,4]"],
     ["diag([[1,2,3][4,5,6]])", "Error: Needs a square matrix"],
     ["subMat([[1,2][3,4]],1,1,3,3)", "Error: Domain error"],
+    ["subMat([[1,2][3,4]],2,1,1,2)", "[[1,2][3,4]]"],
+    ["rowDim([1,2,3])", "1"],
+    ["[1,2,3]→m ; colDim(m)", "3"],
     ["list▶mat({1,2,3},2)", "[[1,2][3,0]]"],
   ])("%s is %s", async (lines, want) => {
     expect(await answer(lines)).toBe(want);
