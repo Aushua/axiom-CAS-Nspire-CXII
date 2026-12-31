@@ -16,6 +16,7 @@ import { inEveryAngle, inRadians, limitOffReal, limitSides } from "./eval-limit"
 import { alternatives, isCondition, isRelation, isTruth, number, plainJoins, simplified } from "./conditions";
 import { addsAngles, arctansWritten } from "./arctan";
 import { constantsWritten } from "./constants";
+import { logsTogether } from "./logs";
 import { derivativeEntry, exactly } from "./eval-derivative";
 import { integralWritten } from "./eval-integral";
 import { spreadOut } from "./mixed";
@@ -344,7 +345,7 @@ function expandedTrig(a: Ast): Ast {
 function anglesWritten(r: EvalResult, settings: Settings): EvalResult {
   if (!r.ok) return r;
   const turn = phased(r.output, settings.angle);
-  const written = constantsWritten(settings.angle === "rad" ? arctansWritten(turn) : turn, r.input);
+  const written = constantsWritten(logsTogether(settings.angle === "rad" ? arctansWritten(turn) : turn), r.input);
   if (written === r.output) return r;
   const output = redisplayed(written, settings.digits);
   return { ...r, output, outputText: print(output) };
