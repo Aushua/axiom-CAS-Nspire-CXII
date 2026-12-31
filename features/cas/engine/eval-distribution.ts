@@ -117,6 +117,7 @@ export function distributions(a: Ast, value: (a: Ast) => number = numericValue):
       demand(between >= 0);
       return decimal(between);
     }
+    if (x.f === "invt" || x.f === "invBinom") demand(!(at(0, NaN) < 0 || at(0, NaN) > 1) && !(x.f === "invt" && at(1, NaN) <= 0));
     if (x.f === "invt" && at(1, NaN) > 0 && (at(0, NaN) === 0 || at(0, NaN) === 1)) return at(0, NaN) ? { k: "sym", name: "∞" } : { k: "neg", a: { k: "sym", name: "∞" } };
     // Giac's t has only whole degrees of freedom.
     const df = at(x.f === "tCdf" ? 2 : 1, NaN);
@@ -136,7 +137,7 @@ export function distributions(a: Ast, value: (a: Ast) => number = numericValue):
 export function hasDistribution(a: Ast): boolean {
   let found = false;
   mapAst(a, (x) => {
-    if (x.k === "call" && /^(binom|poiss|geom|norm|t|χ²|F)[PC]df$|^invt$/.test(x.f)) found = true;
+    if (x.k === "call" && /^(binom|poiss|geom|norm|t|χ²|F)[PC]df$|^inv(t|Binom)$/.test(x.f)) found = true;
     return x;
   });
   return found;

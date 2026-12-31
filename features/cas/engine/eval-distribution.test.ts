@@ -50,6 +50,9 @@ describe("distributions", () => {
     ["tCdf(-∞,∞,2.5)", "1."],
     ["tCdf(1,-1,2.5)", DOMAIN],
     ["invt(0,3)", "-∞"],
+    ["invt(2.5,3)", DOMAIN],
+    ["invt(0.5,-1)", DOMAIN],
+    ["invBinom(-1,5,0.5)", DOMAIN],
     ["invt(1,2.5)", "∞"],
   ])("%s", (line, expected) => expect(put(line)).toBe(expected));
 
