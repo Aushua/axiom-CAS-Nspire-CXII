@@ -557,6 +557,21 @@ export function hangAt(o: Extract<GeoObj, { kind: "measure" | "coords" }>, shape
   return sides.reduce((best, h) => (Math.hypot(h.dx, h.dy) < Math.hypot(best.dx, best.dy) - EPS ? h : best));
 }
 
+/** How far from its line, circle or shape the middle of a label's box can be dragged, in cm (checked on a real CX II CAS). */
+const LEASH = 2.03;
+
+/**
+ * How the label of a line, circle or shape hangs once it's dragged to have its box's top-left corner at `at`: from the place
+ * nearest its box's middle, and no farther than the handheld lets it go. box: the box's size, in cm.
+ */
+export function dragHang(id: string, shapes: Map<string, Shape>, at: Pt, box: { w: number; h: number }, cm: Pt): Hang | undefined {
+  const half = { x: box.w / 2, y: -box.h / 2 };
+  const mid = hangAt({ id: "", kind: "coords", of: id }, shapes, { x: at.x + half.x * cm.x, y: at.y + half.y * cm.y }, cm);
+  if (!mid) return undefined;
+  const k = Math.min(1, LEASH / (Math.hypot(mid.dx, mid.dy) || 1));
+  return { t: mid.t, dx: mid.dx * k - half.x, dy: mid.dy * k - half.y };
+}
+
 /**
  * How a new measurement's words hang, chosen with the pointer at `at`: half a centimetre to the right of it, and below. An angle's
  * place themselves, at the middle of its arc, or beside its vertex when that has a name (checked on a real CX II CAS).

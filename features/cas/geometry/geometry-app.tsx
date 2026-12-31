@@ -16,7 +16,7 @@ import { SliderView } from "../graphs/sliders";
 import type { GeoMode, GeometryPage, GraphsPage, PlaneFrame } from "../state/document";
 import type { GeoUnder } from "./geometry-menu";
 import { labelSpot, nameSpot, type Box } from "./labels";
-import { analyticFrame, ARC, click, geoAngleOf, graphAngleOf, hangBase, inFrame, inOwnUnits, windowUnits, letterNewPoints, moved, newHang, nextId, offPlane, planeFigures, prompt, redefinable, redefinePoint, remove, resolve, settled, TOOL_NAMES, type AnalyticFrame, type GeoObj, type GeoTool, type Pt, type Shape } from "./model";
+import { analyticFrame, ARC, click, dragHang, geoAngleOf, graphAngleOf, hangAt, hangBase, inFrame, inOwnUnits, windowUnits, letterNewPoints, moved, newHang, nextId, offPlane, planeFigures, prompt, redefinable, redefinePoint, remove, resolve, settled, TOOL_NAMES, type AnalyticFrame, type GeoObj, type GeoTool, type Hang, type Pt, type Shape } from "./model";
 import { evalNumber, freeNames, type AngleUnit } from "./numeric";
 
 /** A new page's plane: 32 cm across, 1 cm to 10 of the handheld's 320 pixels (a 5 cm circle is 100 pixels across; checked on a real CX II CAS). */
@@ -174,8 +174,8 @@ export const SELECTION_ACTION = /^geo(HideSel|Delete|LabelEdit|RedefineSel|Trace
 
 const toggled = (list: string[] | undefined, id: string) => (list?.includes(id) ? list.filter((t) => t !== id) : [...(list ?? []), id]);
 
-/** One of SELECTION_ACTION's items done to the page (unchanged when nothing is selected). */
-export function selectionAction(p: GeometryPage, id: string): GeometryPage {
+/** One of SELECTION_ACTION's items done to the page (unchanged when nothing is selected). hang: where Label puts a new one, by the pointer. */
+export function selectionAction(p: GeometryPage, id: string, hang?: Hang): GeometryPage {
   const ids = p.multi?.length ? p.multi : p.sel ? [p.sel] : [];
   if (id === "geoDelete") return ids.length ? { ...p, objects: remove(p.objects, ids), multi: undefined, sel: null } : p;
   // Hide: the selection only (Hide/Show is the dialog for all of them).
@@ -196,7 +196,7 @@ export function selectionAction(p: GeometryPage, id: string): GeometryPage {
   if (!sel) return p;
   switch (id) {
     case "geoLabelEdit":
-      return { ...p, tool: null, mode: { kind: "label", id: sel, text: p.objects.find((o) => o.id === sel)?.label ?? "" } };
+      return { ...p, tool: null, mode: { kind: "label", id: sel, text: p.objects.find((o) => o.id === sel)?.label ?? "", hang } };
     case "geoRedefineSel":
       return { ...p, tool: null, mode: { kind: "redefine", id: sel }, sel: null };
     case "geoTraceSel":
@@ -212,10 +212,19 @@ export function selectionAction(p: GeometryPage, id: string): GeometryPage {
 /** The label typed in place given to its object (an empty one takes the label away). */
 export function labelled(p: GeometryPage): GeometryPage {
   if (p.mode?.kind !== "label") return p;
-  const { id, text } = p.mode;
+  const { id, text, hang } = p.mode;
   const label = text.trim();
-  return { ...p, mode: null, objects: p.objects.map((o) => (o.id === id ? { ...o, label: label || undefined } : o)) };
+  if (!label) return unlabelled({ ...p, mode: null }, id);
+  // A new one stays where it was asked for; one typed again, where it was.
+  return { ...p, mode: null, objects: p.objects.map((o) => (o.id === id ? { ...o, label, ...(hang && !o.label ? { hang } : {}) } : o)) };
 }
+
+/** An object with its label taken away, and where that was with it. */
+export const unlabelled = (p: GeometryPage, id: string | null | undefined): GeometryPage => ({
+  ...p,
+  // A measurement's or coordinates' own words keep their place.
+  objects: p.objects.map((o) => (o.id === id ? { ...o, label: undefined, labelAt: undefined, ...(o.kind === "measure" || o.kind === "coords" ? {} : { hang: undefined }) } : o)),
+});
 
 /** What the guide at the top left says in each mode, as the handheld's tool tips do. */
 function modePrompt(m: GeoMode): string {
@@ -627,12 +636,17 @@ export function GeometryApp({
   };
   /** Where a line's, circle's or shape's label starts, on its baseline: hanging where it was put, or its usual place. */
   const labelStart = (id: string, s: Shape): Pt => {
-    const hang = byId.get(id)?.hang;
+    const o = byId.get(id);
+    const hang = o?.hang ?? (!o?.label && page.mode?.kind === "label" && page.mode.id === id ? page.mode.hang : undefined);
     const from = hang && hangBase({ id: "", kind: "coords", of: id }, hang.t, shapes);
     if (from) return { x: X(from.at.x) + hang.dx * cm, y: Y(from.at.y) - hang.dy * cm + fs * 1.6 };
     const q = labelSpot(s, aspect);
     return { x: X(q.x), y: Y(q.y) };
   };
+  /** A centimetre of the page on the screen, in the units of what's drawn. */
+  const perCm = { x: cm / k, y: cm / ky };
+  /** The size of a label's box, in cm, as the handheld has it. */
+  const labelBox = (label: string) => ({ w: (label.length * fs * 0.55) / cm, h: 2.21 });
   /** An object's label under the pointer (a point's name, or a line's or shape's label), roughly by the box its text takes. */
   const labelAt2 = (at: Pt): string | null => {
     for (const [id, s] of shapes) {
@@ -655,10 +669,11 @@ export function GeometryApp({
     if (hit && sh?.t === "pt" && Math.hypot(X(sh.p.x) - X(at.x), Y(sh.p.y) - Y(at.y)) <= 6) return { obj: hit };
     const label = labelAt2(at);
     if (label) return { label };
-    return hit ? { obj: hit } : { none: true };
+    // A new label of a line, circle or shape has its box's corner at the pointer (checked on a real CX II CAS).
+    return hit ? { obj: hit, hang: sh?.t === "line" || sh?.t === "circle" || sh?.t === "poly" ? hangAt({ id: "", kind: "coords", of: hit }, shapes, at, perCm) : undefined } : { none: true };
   };
 
-  const drag = useRef<{ point: string } | { value: string; from: Pt; at: Pt } | { pan: { x: number; y: number }; from: typeof view } | { box: true } | { stroke: [number, number][] } | null>(null);
+  const drag = useRef<{ point: string } | { value: string; from: Pt; at: Pt } | { label: string; from: Pt; at: Pt } | { pan: { x: number; y: number }; from: typeof view } | { box: true } | { stroke: [number, number][] } | null>(null);
   // MathDraw's stroke as it's drawn, and where Calculate's result will go.
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
   const [hover, setHover] = useState<Pt | null>(null);
@@ -906,6 +921,15 @@ export function GeometryApp({
               });
               return;
             }
+            const words = underAt(raw);
+            const worded = "label" in words && !page.pinAll && !page.pinned?.includes(words.label) ? shapes.get(words.label) : undefined;
+            if ("label" in words && worded && worded.t !== "pt") {
+              // A line's, circle's or shape's label moves by itself.
+              const start = labelStart(words.label, worded);
+              drag.current = { label: words.label, from: raw, at: { x: view.x + (start.x - size.w / 2) / k, y: view.y + (size.h / 2 - start.y + fs * 1.6) / ky } };
+              capture();
+              return;
+            }
             onChange((p) => ({ ...p, sel: hit, multi: undefined }));
             // The page's Pin holds everything still, the view included.
             if (page.pinAll) return;
@@ -959,6 +983,12 @@ export function GeometryApp({
               const here = words ? ownWords(words, raw) : raw;
               const to = { x: Number((d.at.x + here.x - d.from.x).toFixed(4)), y: Number((d.at.y + here.y - d.from.y).toFixed(4)) };
               onChange((p) => ({ ...p, objects: p.objects.map((o) => (o.id === d.value && (o.kind === "calc" || o.kind === "measure") ? { ...o, at: to } : o)) }));
+              return;
+            }
+            if ("label" in d) {
+              const label = byId.get(d.label)?.label;
+              const hang = label && dragHang(d.label, shapes, { x: d.at.x + raw.x - d.from.x, y: d.at.y + raw.y - d.from.y }, labelBox(label), perCm);
+              if (hang) onChange((p) => ({ ...p, objects: p.objects.map((o) => (o.id === d.label ? { ...o, hang } : o)) }));
               return;
             }
             const at = own(d.point, snap(raw));

@@ -337,6 +337,10 @@ export function movedPoint(a: GeoObj[], b: GeoObj[]): string | null {
   return moved;
 }
 
+/** Whether all that changed between two constructions is where words are: a measurement's, a result's or a label's. */
+const wordsMoved = (a: GeoObj[], b: GeoObj[]): boolean =>
+  a.length === b.length && a.every((o, i) => o === b[i] || JSON.stringify({ ...o, hang: 0, at: 0 }) === JSON.stringify({ ...b[i]!, hang: 0, at: 0 }));
+
 /**
  * Records the change from p to n on the stacks: typing: it comes from typing a
  * character, so a run of them undoes as one step.
@@ -366,7 +370,8 @@ export function recordStep(all: Map<number, UndoStacks>, p: Page, n: Page, typin
       if (!picking(n.tool)) stacks.drawing = null;
       return;
     }
-    const moving = movedPoint(p.objects, n.objects);
+    // One drag of a measurement or a label is one step too.
+    const moving = movedPoint(p.objects, n.objects) ?? (ctx.press && wordsMoved(p.objects, n.objects) ? `press:${ctx.press}` : null);
     stacks.future = [];
     // The same change seen twice (React runs updaters twice in development) is one step.
     if (stacks.past[stacks.past.length - 1]?.objects === p.objects) return;

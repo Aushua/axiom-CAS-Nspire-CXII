@@ -3,7 +3,7 @@
 import { emptyEdit, type EditState } from "../math/editor";
 import type { Row } from "../math/tree";
 import { STANDARD, type GraphWindow, type Mark, type Tool } from "../graphs/model";
-import { geoAngleOf, graphAngleOf, type GeoCond, type GeoObj, type GeoTool } from "../geometry/model";
+import { geoAngleOf, graphAngleOf, type GeoCond, type GeoObj, type GeoTool, type Hang } from "../geometry/model";
 import type { AngleUnit } from "../geometry/numeric";
 import type { Look3D, View3D } from "../graphs/view3d";
 import type { PageGroup } from "./layout";
@@ -557,7 +557,8 @@ export type GeoMode =
   | { kind: "trace" }
   | { kind: "mathdraw" }
   | { kind: "region" | "zoombox"; from?: GeoPt; to?: GeoPt }
-  | { kind: "label"; id: string; text: string };
+  /** hang: where a line's, circle's or shape's first label goes, by the pointer. */
+  | { kind: "label"; id: string; text: string; hang?: Hang };
 
 export type GeometryPage = {
   kind: "geometry";

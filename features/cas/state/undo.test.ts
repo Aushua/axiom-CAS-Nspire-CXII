@@ -78,6 +78,14 @@ describe("undo", () => {
     expect((back.pages[0] as GeometryPage).objects).toBe(steps[0]!.objects);
     expect((undoStep(back, false, all).pages[0] as GeometryPage).objects).toBe(steps[3]!.objects);
   });
+
+  it("one drag of a label is one step, and the next drag another", () => {
+    const all = new Map<number, UndoStacks>();
+    const labelled = (dx: number): GeometryPage => ({ ...geo(0), objects: [...geo(0).objects, { id: "c1", kind: "circle", centre: "A", through: "A", label: "k", hang: { t: 0, dx, dy: 0 } }] });
+    const steps = [labelled(0), labelled(1), labelled(2), labelled(3)];
+    for (let i = 1; i < steps.length; i++) recordStep(all, steps[i - 1]!, steps[i]!, false, { press: i < 3 ? 1 : 2 });
+    expect(all.get(7)!.past.map((s) => s.objects)).toEqual([steps[0]!.objects, steps[2]!.objects]);
+  });
 });
 
 /** A page worked on as the shell does: each change recorded (twice, as React's StrictMode runs an updater), undo and redo with what they ask of the engine. */

@@ -90,3 +90,57 @@ test("a point's name is under it to its right, and over a triangle's top corner"
   await expect.poll(() => beside([0, 6])).toEqual([{ name: "C", near: true, right: true, under: false }]);
   await expect.poll(() => beside([-3, 1])).toEqual([{ name: "A", near: true, right: true, under: true }]);
 });
+
+/** A press on the page at (x, y) cm from its middle: the right button for its ctrl menu, or the left dragged to (u, v). */
+function pressPage([x, y, u, v]: number[]) {
+  const box = document.querySelector('svg[aria-label^="Geometry:"]')!.getBoundingClientRect();
+  const cm = box.width / 32;
+  const at = (a: number, b: number) => ({ clientX: box.left + box.width / 2 + a * cm, clientY: box.top + box.height / 2 - b * cm, pointerId: 1, bubbles: true, cancelable: true });
+  Element.prototype.setPointerCapture = () => undefined;
+  const from = at(x!, y!);
+  const target = document.elementFromPoint(from.clientX, from.clientY)!;
+  if (u === undefined) {
+    target.dispatchEvent(new PointerEvent("pointermove", from));
+    target.dispatchEvent(new MouseEvent("contextmenu", { ...from, button: 2 }));
+    return;
+  }
+  const send = (type: string, p: object) => target.dispatchEvent(new PointerEvent(type, { ...from, ...p, buttons: 1 }));
+  send("pointerdown", from);
+  for (let i = 1; i <= 4; i++) send("pointermove", at(x! + ((u - x!) * i) / 4, y! + ((v! - y!) * i) / 4));
+  send("pointerup", at(u, v!));
+}
+
+/** Where a label's box starts and its middle is, in cm from the page's middle. */
+function labelPlace(words: string) {
+  const box = document.querySelector('svg[aria-label^="Geometry:"]')!.getBoundingClientRect();
+  const cm = box.width / 32;
+  const b = [...document.querySelectorAll('svg[aria-label^="Geometry:"] text[font-style="italic"]')].find((e) => e.textContent === words)!.getBoundingClientRect();
+  return { left: (b.left - box.left - box.width / 2) / cm, middle: (box.top + box.height / 2 - b.top - b.height / 2) / cm };
+}
+
+// Checked on a real CX II CAS: a new label's box has its corner at the pointer, and a label dragged stays within about 2 cm of its figure.
+test("Label puts a circle's name where the pointer was, and it moves by dragging", async ({ app, screen, browser }) => {
+  await openGeometry(app, screen);
+  const calculator = screen.getByRole("application", "CAS calculator");
+  await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+  await screen.getByRole("menuitem", /Shapes$/).tap();
+  await screen.getByRole("menuitem", /Circle$/).tap();
+  for (const at of [[0, 0], [5, 0]]) await browser.evaluate(clickPage, at);
+  await calculator.press("Escape");
+
+  await browser.evaluate(pressPage, [-3, -4]);
+  await screen.getByRole("menuitem", /Label$/).tap();
+  await calculator.press("k");
+  await calculator.press("Enter");
+  await screen.getByText("k", { exact: true }).waitFor();
+  const placed = await browser.evaluate(labelPlace, "k");
+  await browser.evaluate(pressPage, [placed.left + 0.2, placed.middle, placed.left + 1.2, placed.middle - 0.5]);
+  const dragged = await browser.evaluate(labelPlace, "k");
+  await browser.evaluate(pressPage, [dragged.left + 0.2, dragged.middle, dragged.left + 0.2, dragged.middle - 6]);
+  const leashed = await browser.evaluate(labelPlace, "k");
+
+  expect(Math.abs(placed.left + 3)).toBeLessThan(0.1);
+  expect(Math.abs(placed.middle + 5.1)).toBeLessThan(0.4);
+  expect([dragged.left - placed.left, dragged.middle - placed.middle].map((v) => Math.round(v * 10) / 10)).toEqual([1, -0.5]);
+  expect(Math.hypot(leashed.left + 0.3, leashed.middle)).toBeLessThan(7.6);
+});

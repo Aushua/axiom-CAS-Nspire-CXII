@@ -214,6 +214,23 @@ describe("drawings on a graph", () => {
     expect(y).toBeLessThan(0.1);
   });
 
+  test("Label puts a segment's name where the pointer was on the graph", async ({ app, screen, browser }) => {
+    await openDrawings(app, screen);
+
+    // A quarter of the way from (3, 0) to (0, 4).
+    await browser.evaluate(clickGraph, [2.25, 1, 2]);
+    await screen.getByRole("menuitem", /Label$/).tap();
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("k");
+    await calculator.press("Enter");
+
+    await screen.getByText("k", { exact: true }).waitFor();
+    const [x, y] = await browser.evaluate(wordsFrom, ["k", 2.25, 1]);
+    expect(Math.abs(x!)).toBeLessThan(0.006);
+    expect(y).toBeGreaterThan(0);
+    expect(y).toBeLessThan(0.05);
+  });
+
   test("Plane Geometry shows only what's drawn there, and a drawing and the view undo in turn", async ({ app, screen, browser }) => {
     await openDrawings(app, screen, bothSurfaces);
     const calculator = screen.getByRole("application", "CAS calculator");

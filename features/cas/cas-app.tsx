@@ -142,11 +142,11 @@ import { mathBoxAttributes, notesContextMenu, notesMenu, readMathBoxAttributes }
 import { DataStatsApp } from "./data/data-app";
 import { dataContextMenu, dataMenu, type DataUnder } from "./data/data-menu";
 import { dataKey, dataTakesEsc } from "./data/keys";
-import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, squared, VIEW as GEO_VIEW, withAnalyticWindow, withWindow, writtenOn, zoomed as zoomedGeo } from "./geometry/geometry-app";
+import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, squared, unlabelled, VIEW as GEO_VIEW, withAnalyticWindow, withWindow, writtenOn, zoomed as zoomedGeo } from "./geometry/geometry-app";
 import { COLOUR_OPTIONS, COLOURS_ASIDE, numberColour } from "./graphs/colours";
 import { geometryContextMenu, onGraphsPage, geometryMenu, type GeoUnder, type RecentItem } from "./geometry/geometry-menu";
 import { freeNames } from "./geometry/numeric";
-import { ASKS, coordsFrom, geoAngleOf, graphAngleOf, letterNewPoints, planeFigures, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, offPlane, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool, type GeoCond } from "./geometry/model";
+import { ASKS, coordsFrom, geoAngleOf, graphAngleOf, letterNewPoints, planeFigures, windowUnits, nextId as nextGeoId, nextLabel as nextGeoLabel, offPlane, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool, type GeoCond, type Hang } from "./geometry/model";
 import { effectivePlot, logicalPage, NO_INFO, ONE_VAR, type DataInfo } from "./data/plot";
 import type { GraphWindow } from "./graphs/model";
 import { PythonCanvas, PythonEditor, PythonShell, type DrawOp } from "./python/python-app";
@@ -1160,6 +1160,8 @@ export function CasApp() {
   const setGeo = useCallback((fn: (p: GeometryPage) => GeometryPage) => update("geometry", fn), [update]);
   // What the pointer is over on a Geometry page, and on a Data & Statistics page: the ctrl menu is for it, as on the handheld.
   const geoPointer = useRef<GeoUnder | undefined>(undefined);
+  // Where the ctrl menu's Label puts a new label: by the pointer, as it was when the menu opened.
+  const geoLabelPlace = useRef<Hang | undefined>(undefined);
   const dataPointer = useRef<DataUnder | undefined>(undefined);
   /** A Graphs page's construction (Geometry ▸ tools on the graph), changed as a Geometry page would be. */
   const setGraphGeo = useCallback(
@@ -4462,7 +4464,10 @@ export function CasApp() {
         else if (id === "geoLabel") geoDialog("label", geoShown(page));
         else if (id === "geoCondSel") geoConditions(page.geo.sel);
         else if (id === "geoHideSel" && heldByConditions([`geo:${page.geo.sel}`])) return;
-        else if (SELECTION_ACTION.test(id)) setGraphGeo((p) => selectionAction(p, id));
+        else if (SELECTION_ACTION.test(id)) {
+          const place = geoLabelPlace.current;
+          setGraphGeo((p) => selectionAction(p, id, place));
+        }
       } else if (action.id.startsWith("geo") && page?.kind === "geometry") {
         const id = action.id;
         const shapes = () => resolveGeo(page.objects);
@@ -4473,7 +4478,10 @@ export function CasApp() {
           const kind = id.slice(8) as "calculate" | "redefine" | "conditions" | "trace" | "mathdraw" | "region" | "zoombox";
           setGeo((p) => ({ ...p, tool: null, mode: p.mode?.kind === kind && kind === "mathdraw" ? null : { kind }, sel: null, multi: undefined }));
         } else if (id === "geoHideSel" && heldByConditions([...(page.multi ?? []), ...(page.sel ? [page.sel] : [])].map((x) => `geo:${x}`))) return;
-        else if (SELECTION_ACTION.test(id)) setGeo((p) => selectionAction(p, id));
+        else if (SELECTION_ACTION.test(id)) {
+          const place = geoLabelPlace.current;
+          setGeo((p) => selectionAction(p, id, place));
+        }
         else if (id === "geoCondSel") {
           geoConditions(...((page.multi?.length ?? 0) > 1 ? page.multi! : page.sel ? [page.sel] : []));
         } else if (id === "geoSlider") {
@@ -4501,7 +4509,7 @@ export function CasApp() {
         } else if (id.startsWith("geoTextCond:")) {
           const i = Number(id.slice(12));
           conditionsDialog(page.texts?.[i]?.cond, `geocond:text:${i}`);
-        } else if (id === "geoLabelDelete") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel ? { ...o, label: undefined, labelAt: undefined } : o)) }));
+        } else if (id === "geoLabelDelete") setGeo((p) => unlabelled(p, p.sel));
         else if (id === "geoAttach") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel && o.kind === "measure" ? { ...o, at: undefined } : o)) }));
         else if (id === "geoDetach") {
           const at = page.sel ? shapes().get(page.sel) : undefined;
@@ -5980,6 +5988,7 @@ export function CasApp() {
           // selection, so the menu's items act on it, unless it's one of several selected.
           const under = geoPointer.current;
           const id = under && "obj" in under ? under.obj : under && "label" in under ? under.label : null;
+          geoLabelPlace.current = under && "obj" in under ? under.hang : undefined;
           const p = id && !(page.multi && page.multi.length > 1 && page.multi.includes(id)) ? { ...page, sel: id, multi: undefined } : page;
           if (p !== page) setGeo((g) => ({ ...g, sel: id, multi: undefined }));
           showMenu(geometryContextMenu(p, recentUsed.current.geometry ?? [], [...defined].sort(), under));
@@ -6019,6 +6028,7 @@ export function CasApp() {
         const onGraph = page?.kind === "graphs" && page.view !== "3d" && page.geo ? page.geo : undefined;
         const underGeo = onGraph?.objects.length ? geoPointer.current : undefined;
         const drawn = (underGeo && "obj" in underGeo ? underGeo.obj : underGeo && "label" in underGeo ? underGeo.label : null) ?? onGraph?.sel;
+        geoLabelPlace.current = underGeo && "obj" in underGeo ? underGeo.hang : undefined;
         if (page?.kind === "graphs" && onGraph && drawn && onGraph.objects.some((o) => o.id === drawn)) {
           // A point, line or shape: its own menu, as on a Geometry page (with axes unless the view is Plane Geometry).
           const kind = onGraph.objects.find((o) => o.id === drawn)!.kind;
