@@ -178,7 +178,7 @@ describe("settings", () => {
     await calculator.pressSequentially("normcdf(0,1)");
     await calculator.press("Enter");
 
-    await expect(screen.getByRole("status")).toHaveText("normCdf(0,1). Result: 17067236995603/50000000000000");
+    await expect(screen.getByRole("status")).toHaveText("normcdf(0,1). Result: 17067236995603/50000000000000");
   });
 
   // A typed number shows in the document's mode, as the handheld shows it; the cell keeps what was typed (checked on a real CX II CAS).
