@@ -185,9 +185,9 @@ export function squareRoots(a: Ast): Ast {
   if (minusOne) return factorsOf(a.a).top.some(isRoot) ? squareRoots(over(num("1"), a.a)) : a;
   if (!(isRoot(a) || (a.k === "bin" && (a.op === "*" || a.op === "/")))) return a;
   const { top, below, sign } = factorsOf(a);
-  // Numbers' roots alone are the engine's business, but √(2)·√(2)·cos(x) isn't left as it is.
+  // One number's root is the engine's business unless it's under the bar, 5/√(2), but √(2)·√(2)·cos(x) isn't left as it is.
   const all = [...top, ...below].filter(isRoot);
-  if (!(all.some((x) => whole(x.args[0]!) === null) || all.length > 1) || decimal(a)) return a;
+  if (!(all.some((x) => whole(x.args[0]!) === null) || all.length > 1 || below.some(isRoot)) || decimal(a)) return a;
   // c/d outside the roots, and √(n) above the bar: √(p/q) = √(p·q)/q and 1/√(p/q) = √(p·q)/p.
   let [c, d, n] = [1n, 1n, 1n];
   const up: Ast[] = [];
@@ -260,7 +260,7 @@ export function squareRoots(a: Ast): Ast {
   const roots = up.map((v, i) => under(i === host ? m : 1n, v));
   if (host < 0 && m !== 1n) roots.push(root(num(m.toString())));
   const factors = [...rest, ...roots];
-  const high = times([...(c === 1n && factors.length ? [] : [num(c.toString())]), ...factors]);
+  const high = orderProduct(times([...(c === 1n && factors.length ? [] : [num(c.toString())]), ...factors]));
   const low = [...(d === 1n ? [] : [num(d.toString())]), ...beneath, ...down.map((v) => under(1n, v))];
   const made = over(high, times(low));
   const out: Ast = sign.neg ? { k: "neg", a: made } : made;

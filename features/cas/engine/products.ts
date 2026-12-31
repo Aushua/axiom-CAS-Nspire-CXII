@@ -299,12 +299,12 @@ function powerOf(at: Ast, e: Ast): { of: Ast; below: boolean } {
   return { of: print(k) === "0" ? num("1") : print(k) === "1" ? at : /^(1\/2|0?\.50*)$/.test(print(k)) ? { k: "call", f: "√", args: [at] } : { k: "bin", op: "^", a: at, b: k }, below };
 }
 
-/** A sum's ℯ^u and ℯ^(−u), each times the same, as the handheld writes them: 3·ℯ^x+3·ℯ^(−x) is 6·cosh(x), ℯ^x−ℯ^(−x) 2·sinh(x). */
-export function hyperbolic(a: Ast): Ast {
+/** A sum's ℯ^u and ℯ^(−u), each times the same, as the handheld writes them: 3·ℯ^x+3·ℯ^(−x) is 6·cosh(x), ℯ^x−ℯ^(−x) 2·sinh(x). numbers: ℯ^3−ℯ^(−3) too, as in a definite integral. */
+export function hyperbolic(a: Ast, numbers = false): Ast {
   if (!isSum(a)) return a;
   const each = terms(a).map(({ neg, t }) => {
     const { top, below, sign } = factorsOf(t);
-    const at = top.findIndex((x) => x.k === "bin" && x.op === "^" && isE(x.a) && letters(x.b));
+    const at = top.findIndex((x) => x.k === "bin" && x.op === "^" && isE(x.a) && (numbers || letters(x.b)));
     const u = at < 0 ? null : (top[at] as Extract<Ast, { k: "bin" }>).b;
     const e: Exponent = new Map();
     if (u) exponent(u, ratio(1n, 1n), e);
@@ -320,7 +320,8 @@ export function hyperbolic(a: Ast): Ast {
   const lead = terms(asExponent(each[i]!.e))[0]!.neg ? j : i;
   const [p, q] = [each[lead]!, each[lead === i ? j : i]!];
   const f: Ast = { k: "call", f: p.neg === q.neg ? "cosh" : "sinh", args: [asExponent(p.e)] };
-  const made: Term = { neg: p.neg, t: orderProduct(over(times([num("2"), ...p.rest, f]), times(p.below))) };
+  const half = p.below.findIndex((x) => x.k === "num" && x.v === "2");
+  const made: Term = { neg: p.neg, t: orderProduct(half < 0 ? over(times([num("2"), ...p.rest, f]), times(p.below)) : over(times([...p.rest, f]), times(p.below.filter((_, m) => m !== half)))) };
   const others = each.filter((x) => x !== p && x !== q).map(({ neg, t }): Term => ({ neg: neg, t }));
   return others.length ? sum([made, ...others]) : made.neg ? { k: "neg", a: made.t } : made.t;
 }

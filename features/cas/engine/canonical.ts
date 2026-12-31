@@ -34,12 +34,18 @@ export const placed = (a: Ast): Ast => minusOut(fractionSigns(orderSum(orderProd
  */
 function ePower(a: Ast): Ast {
   if (!(a.k === "bin" && a.op === "/")) return a;
+  // 1/(2·ℯ^4) is ℯ^(−4)/2.
+  if (a.b.k === "bin" && a.b.op === "*" && !isSum(a.a.k === "neg" ? a.a.a : a.a)) {
+    const [n, p] = [a.b.a, a.b.b];
+    const top = isNum(n) ? ePower({ ...a, b: p }) : a;
+    return top === a || (top.k === "bin" && top.op === "/") ? a : { k: "bin", op: "/", a: top, b: n };
+  }
   const b = a.b;
   const k: Ast | null =
     b.k === "sym" && b.name === "ℯ" ? num("1") : b.k === "bin" && b.op === "^" && b.a.k === "sym" && b.a.name === "ℯ" && !hasVars(b.b) && b.b.k !== "neg" ? b.b : null;
   if (!k) return a;
   const p: Ast = { k: "bin", op: "^", a: { k: "sym", name: "ℯ" }, b: { k: "neg", a: k } };
-  return isNum(a.a, "1") ? p : { k: "bin", op: "*", a: a.a, b: p };
+  return isNum(a.a, "1") ? p : isNum(a.a, "-1") ? { k: "neg", a: p } : { k: "bin", op: "*", a: a.a, b: p };
 }
 
 /**
@@ -218,15 +224,22 @@ function sumOrder(p: Ast, q: Ast): number {
   const written = (c: number) => (k === a.length - 1 || (c !== 0 && c !== 1) ? 2 : c);
   return written(a[k]!) - written(b[k]!) || a[k]! - b[k]!;
 }
-const holdsPi = (a: Ast): boolean => {
+const holdsName = (a: Ast, name = "π"): boolean => {
   let found = false;
-  mapAst(a, (x) => (x.k === "sym" && x.name === "π" && (found = true), x));
+  mapAst(a, (x) => (x.k === "sym" && x.name === name && (found = true), x));
   return found;
 };
-/** Constants: π·√(3), π^2·ln(π), (√(3)−1)·√(2) and √(2)·ln(2), but ln(2)·π·√(2) and ℯ^2·(π−10). */
-function constantRank(a: Ast, besidePi: boolean): number {
+/** ℯ, ℯ^2 or ℯ^(−1), but not ℯ^π. */
+const eToANumber = (a: Ast): boolean => (a.k === "sym" ? a.name === "ℯ" : a.k === "bin" && a.op === "^" && a.a.k === "sym" && a.a.name === "ℯ" && Number.isFinite(Number(print(a.b).replace(/[()]/g, ""))));
+/** Constants: π·√(3), π^2·ln(π), (√(3)−1)·√(2) and √(2)·ln(2), but ln(2)·π·√(2) and ℯ^2·(π−10). ℯ^2 leads, ℯ^2·√(10) and ℯ^2·cos(2), but for what has an ℯ in it, ln(ℯ^2+1)·ℯ, and √(2)·ℯ^2 (2 is less than ℯ). */
+function constantRank(a: Ast, besidePi: boolean, besideE: boolean): number {
   const at = a.k === "bin" && a.op === "^" ? a.a : a;
-  if (holdsPi(a)) return at.k === "sym" ? 1 : isSum(a) ? 1.2 : 1.5;
+  if (besideE) {
+    if (eToANumber(a)) return -1;
+    if (holdsName(at, "ℯ") && (isSum(at) || (at.k === "call" && at.f !== "√"))) return -2;
+    if (isNum(at.k === "call" && at.f === "√" ? at.args[0]! : at, "2")) return -2;
+  }
+  if (holdsName(a)) return at.k === "sym" ? 1 : isSum(a) ? 1.2 : 1.5;
   if (isSum(a)) return 2;
   if ((a.k === "call" && (a.f === "√" || a.f === "root")) || (a.k === "bin" && a.op === "^" && at.k === "num")) return 3;
   return besidePi ? 0 : 4;
@@ -246,9 +259,10 @@ export function orderProduct(a: Ast): Ast {
   };
   walk(a);
   if (factors.length < 2) return a;
-  const besidePi = factors.some((f) => !hasVars(f) && holdsPi(f));
+  const besidePi = factors.some((f) => !hasVars(f) && holdsName(f));
+  const besideE = factors.some(eToANumber);
   const sorted = factors
-    .map((f, i) => ({ f, i, c: factorGroup(f), v: mainVar(f) ?? "", kind: factorKind(f), rank: constantRank(f, besidePi) }))
+    .map((f, i) => ({ f, i, c: factorGroup(f), v: mainVar(f) ?? "", kind: factorKind(f), rank: constantRank(f, besidePi, besideE) }))
     .sort(
       (p, q) =>
         p.c - q.c ||
