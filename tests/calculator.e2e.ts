@@ -580,23 +580,29 @@ describe("calculator", () => {
     await expect(screen.getByRole("status")).toHaveText("2+2. Result: 4");
   });
 
-  test("var lists each stat. variable a regression left, and types the one picked", async ({ app, screen }) => {
+  test("keeps what the Finance Solver worked out in tvm.fv and the rest, listed by var and there when it's opened again", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
-    const status = screen.getByRole("status");
-    await calculator.pressSequentially("LinRegBx {1,2,3},{2,4,5}");
-    await calculator.press("Enter");
-    await status.filter({ hasText: "LinRegBx" }).waitFor();
+    const solver = screen.getByRole("dialog", "Finance Solver");
+
+    // Menu 8 1: N 10, I 5, PV −1000, Pmt 0, and Enter on FV.
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    for (const k of ["8", "1"]) await calculator.press(k);
+    for (const k of ["1", "0", "Tab", "5", "Tab", "-", "1", "0", "0", "0", "Tab", "0", "Tab", "Enter"]) await calculator.press(k);
+    await expect(solver).toContainText("1628.8946267774");
+    await calculator.press("Escape");
     await screen.getByRole("group", "Keypad").getByRole("button", /^var/).tap();
-    await screen.getByRole("menuitem", "stat.resid, list").waitFor();
-
-    // Up from the first goes round to the last: yreg, xreg, values, stat, results, resid, then the equation.
-    for (let i = 0; i < 7; i++) await calculator.press("ArrowUp");
-    await status.filter({ hasText: "stat.regeqn, function. 6 of 12" }).waitFor();
+    await expect(screen.getByRole("menuitem")).toHaveCount(8);
+    await screen.getByRole("menuitem", /tvm\.fv/).tap();
     await calculator.press("Enter");
-    await calculator.pressSequentially("2");
-    await calculator.press("Enter");
+    await expect(screen.getByRole("status")).toHaveText("tvm.fv. Result: 1628.89");
 
-    await expect(status).toHaveText("stat.regeqn(2). Result: 3.66667");
+    // Stored by hand, tvm.n is what the form opens with.
+    for (const k of [..."tvm.n:=20", "Enter"]) await calculator.press(k);
+    await expect(screen.getByRole("status")).toHaveText("tvm.n:=20. Result: 20");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    for (const k of ["8", "1"]) await calculator.press(k);
+    await expect(solver).toContainText("N: 20");
+    await expect(solver).toContainText("FV: 1628.89");
   });
 });

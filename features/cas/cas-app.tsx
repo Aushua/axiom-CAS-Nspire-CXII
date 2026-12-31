@@ -115,7 +115,7 @@ import {
   type CatalogState,
 } from "./catalog/catalog";
 import { PALETTE, paletteKeyPress, pickCell, TemplatePalette } from "./menus/palette";
-import { FinanceSolver, financeKeyPress, financePick, newFinance, PMT_AT, type FinanceState } from "./finance/finance-solver";
+import { FinanceSolver, financeKeyPress, financeFrom, financePick, PMT_AT, TVM_VARS, type FinanceState } from "./finance/finance-solver";
 import { openAside, openWizard, WizardDialog, wizardKeyPress, wizardPick, type WizardState } from "./menus/wizard";
 import { download, screenPng } from "./screen/capture";
 import { ADD_PAGE, browseContextMenu, browseMenu, colorFrom, DOC_MENU, docMenu, SETTINGS_MENU, type BrowseMenuState, type DocMenuState } from "./menus/doc-menus";
@@ -495,7 +495,6 @@ export function CasApp() {
   const [sliderPrompt, setSliderPrompt] = useState<SliderAsk | null>(null);
   /** Finance Solver while it's open; its values stay for the next opening. */
   const [finance, setFinance] = useState<FinanceState | null>(null);
-  const lastFinance = useRef<FinanceState>(newFinance());
   const engine = useRef<CasEngine | null>(null);
   /** The problem's variables, functions and programs as the var key and the context menus list them (names ending _ are the engine's own). */
   const userVars = useMemo(() => [...new Set([...defined, ...definedSources(engine.current?.saved ?? []).keys()])].filter((n) => !/_$/.test(n)).sort(byName), [defined]);
@@ -1047,6 +1046,43 @@ export function CasApp() {
       return { ...d, pendingSym };
     });
   }, []);
+
+  /** The Finance Solver, filled from the problem's tvm. variables (finance/finance-solver.tsx). */
+  const openFinance = async () => {
+    const e = engine.current;
+    if (!e) return;
+    const done = begin();
+    try {
+      const have = definedNames(e.saved);
+      const values = new Map<string, string>();
+      for (const name of TVM_VARS) {
+        if (!have.has(name)) continue;
+        const text = (await e.giac(giacName(name))).trim();
+        values.set(name, /^-?\d+$/.test(text) ? text : (await e.giac(`evalf(${giacName(name)},15)`)).trim());
+      }
+      const { state, bad } = financeFrom(values);
+      setFinance(state);
+      if (bad) setError(`Error: ${bad} holds something the Finance Solver can't use, so its fields are back to where they start`);
+    } finally {
+      done();
+    }
+  };
+  /** What the Finance Solver worked out, kept in its tvm. variables, all sent at once so whatever is entered next has them. */
+  const storeFinance = (define: string[]) => {
+    const e = engine.current;
+    if (!e) return;
+    for (const d of define) {
+      void e.giac(d);
+      e.remember(d);
+    }
+    setDefined(definedNames(e.saved));
+    // The variables are the document's, though no page has changed.
+    if (!current.current.isScratch) {
+      setDirty(true);
+      current.current.dirty = true;
+    }
+    void writeNow();
+  };
 
   /**
    * Undo and redo, per page: the entry line, and history lines removed with
@@ -2484,11 +2520,7 @@ export function CasApp() {
         if (key.k !== "text" && key.k !== "char") return;
         if (wizard) setWizard((w) => (w ? (wizardKeyPress(w, key).state ?? w) : w));
         else
-          setFinance((f) => {
-            const next = f ? (financeKeyPress(f, key).state ?? f) : f;
-            if (next) lastFinance.current = next;
-            return next;
-          });
+          setFinance((f) => (f ? (financeKeyPress(f, key).state ?? f) : f));
         return;
       }
       if (hold(() => latest.current.pageKey(key))) return;
@@ -5065,7 +5097,7 @@ export function CasApp() {
           }
         });
       } else if (action.id === "refreshLibs") void refreshLibraries();
-      else if (action.id === "financeSolver") setFinance({ ...lastFinance.current, focus: 0, fresh: true, list: null });
+      else if (action.id === "financeSolver") void openFinance();
       else if (action.id === "clearHistory") setCalc((p) => ({ ...p, history: [], sel: null }));
       else if (action.id === "calcShowWarning" && page?.kind === "calculator") setWarning(page.history[page.sel?.entry ?? -1]?.warning ?? null);
       else if (action.id === "calcDeleteEntry")
@@ -5987,8 +6019,8 @@ export function CasApp() {
       }
       if (finance) {
         const r = financeKeyPress(finance, key);
-        if (r.state) lastFinance.current = r.state;
         setFinance(r.state);
+        if (r.define) storeFinance(r.define);
         if (r.error) setError(r.error);
         return;
       }
@@ -6307,7 +6339,6 @@ export function CasApp() {
       else if (finance) {
         let f: FinanceState | null = finance;
         for (const k of keys) if (f) f = financeKeyPress(f, k).state;
-        if (f) lastFinance.current = f;
         setFinance(f);
       } else if (wizard) {
         let w: WizardState | null = wizard;
@@ -8282,6 +8313,7 @@ export function CasApp() {
                   {finance && (
                     <FinanceSolver
                       state={finance}
+                      digits={settings.digits}
                       onFocus={(i) => setFinance((f) => (f ? { ...f, focus: i, fresh: true, list: null } : f))}
                       onOpenList={() => setFinance((f) => (f ? (financeKeyPress({ ...f, focus: 7, list: null }, { k: "right" }).state ?? f) : f))}
                       onPick={(i) => setFinance((f) => (f ? financePick(f, i) : f))}
