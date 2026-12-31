@@ -115,6 +115,18 @@ async function polyOf(expr: string, x: string, giac: Giac): Promise<Poly | null>
   return p.length > 1 && p.every(Number.isFinite) ? p : null;
 }
 
+/** Whether a polynomial's leading coefficient was typed without a decimal point. */
+async function wholeLead(expr: string, letters: string[], giac: Giac): Promise<boolean> {
+  return /^-?\d+$/.test((await giac(`lcoeff(${expr},${letters[0]!})`)).trim());
+}
+/** A polynomial's coefficients where every one is a whole number, lowest power first, and the powers whose number was typed with a decimal point; null for any other. */
+async function wholeTerms(expr: string, x: string, giac: Giac): Promise<{ terms: Poly; decimal: Set<number> } | null> {
+  if ((await giac(`is_polynomial(${expr},${x})`)).trim() !== "true") return null;
+  const cs = items(await giac(`symb2poly(${expr},${x})`)).reverse();
+  const terms = cs.map(Number);
+  return terms.length > 1 && terms.every((c) => Number.isInteger(c) && Math.abs(c) < 1e9) ? { terms, decimal: new Set(cs.flatMap((c, i) => (/[.e]/.test(c) ? [i] : []))) } : null;
+}
+
 /** Two lists of factors, each with its powers written out, that are the same but for their order. */
 const alike = (a: number[], b: number[]): boolean => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]!) <= 1e-8 * Math.max(1, Math.abs(v)));
 
@@ -122,8 +134,9 @@ const alike = (a: number[], b: number[]): boolean => a.length === b.length && a.
  * What factors(expr) should give, as Giac writes it, [factor, power, …].
  * Null where Giac's own (`raw`) is right, or where this can't say. With a
  * letter named, factor(x⁴−1.,x), only a polynomial in that letter alone.
+ * approx: in Approximate mode every number is a decimal, a whole one too.
  */
-export async function decimalFactors(expr: string, raw: string, giac: Giac, named?: string): Promise<string | null> {
+export async function decimalFactors(expr: string, raw: string, giac: Giac, named?: string, approx = false): Promise<string | null> {
   const exact = (await giac(`factors(exact(${expr}))`)).trim();
   if (!/^(list)?\[/.test(exact) || /undef|rror/.test(exact)) return null;
   let pairs = items(exact);
@@ -137,6 +150,24 @@ export async function decimalFactors(expr: string, raw: string, giac: Giac, name
   const theirs = named ? [] : items(raw);
   const out: [string, number][] = [];
   let front = 1;
+  const wholes = letters.length === 1 && !approx ? await wholeTerms(expr, letters[0]!, giac) : null;
+  if (wholes) {
+    const { terms: cs, decimal } = wholes;
+    const [n, lead, last] = [cs.length - 1, cs[cs.length - 1]!, cs[0]!];
+    const common = cs.reduce((a, b) => gcd(a, Math.abs(b)), 0);
+    // 2.·x²−4·x+2: taken out, its decimal leaves the rest exact.
+    if (decimal.size === 1 && decimal.has(n) && common === Math.abs(lead) && lead !== 1) return `[${lead},1,${items(await giac(`factors(exact((${expr})/(${lead})))`)).join(",")}]`;
+    if (common === 1 && cs.filter(Boolean).length === 2 && last && Math.abs(lead) > 1) {
+      // 4·x²−9. from the roots of its two terms, (2·x−3.)·(2·x+3.); 5·x²−7. and 2·x+3. are left.
+      const [a, c] = [Math.round(Math.abs(lead) ** (1 / n)), Math.round(Math.abs(last) ** (1 / n))];
+      const apart = (n === 2 && lead * last < 0) || n === 3;
+      if (apart && lead > 0 && !decimal.has(n) && a ** n === lead && c ** n === Math.abs(last)) {
+        const [x, sign] = [letters[0]!, last < 0 ? "-" : "+"];
+        return n === 2 ? `[${a}*${x}-${c}.0,1,${a}*${x}+${c}.0,1]` : `[${a}*${x}${sign}${c}.0,1,${a * a}*${x}^2${last < 0 ? "+" : "-"}${a * c}*${x}+${c * c}.0,1]`;
+      }
+      if (n === 1 || !decimal.has(n)) return `[${expr},1]`;
+    }
+  }
   for (let k = 0; k < pairs.length; k += 2) {
     const [f, times] = [pairs[k]!, Number(pairs[k + 1])];
     if (!Number.isInteger(times)) return null;
@@ -166,7 +197,9 @@ export async function decimalFactors(expr: string, raw: string, giac: Giac, name
   }
   // A whole number typed as one stays one: 3·x²−6. is 3·(x−1.41421)·(x+1.41421).
   const numbers = theirs.flatMap((f, i) => (i % 2 === 0 && /^-?[\d.]+$/.test(f) ? [f] : []));
-  if (Math.abs(front - 1) > 1e-13) out.unshift([numbers.length && numbers.every((f) => !f.includes(".")) && Number.isInteger(front) ? String(front) : written(front), 1]);
+  // So is a leading one, 2·x²+3.5·x being 2·x·(x+1.75).
+  const typed = numbers.length > 0 && numbers.every((f) => !f.includes("."));
+  if (Math.abs(front - 1) > 1e-13) out.unshift([Number.isInteger(front) && (typed || (!approx && (await wholeLead(expr, letters, giac)))) ? String(front) : written(front), 1]);
   // Both lists at one point: the product has to be the entry, and the same factors are left to Giac.
   const point = letters.map((v, i) => `${v}=${[0.7312, 1.3817, 0.4139, 1.9071, 0.2713][i % 5]! + i}`).join(",");
   const values = items(await giac(`evalf(subst([${[expr, ...out.map(([f]) => f), ...theirs.filter((_, i) => i % 2 === 0)].join(",")}],[${point}]))`)).map(Number);
@@ -175,6 +208,6 @@ export async function decimalFactors(expr: string, raw: string, giac: Giac, name
   const mine = listed(values.slice(1, out.length + 1), out.map(([, t]) => t));
   const given = listed(values.slice(out.length + 1), theirs.filter((_, i) => i % 2).map(Number));
   const product = mine.reduce((a, b) => a * b, 1);
-  if (Math.abs(product - values[0]!) > 1e-8 * Math.max(1, Math.abs(product)) || (theirs.length <= 2 * out.length && alike(mine, given))) return null;
+  if (Math.abs(product - values[0]!) > 1e-8 * Math.max(1, Math.abs(product)) || (theirs.length <= 2 * out.length && alike(mine, given) && (numbers.length !== 1 || typed || /\./.test(out[0]![0])))) return null;
   return `[${out.map(([f, t]) => `${f},${t}`).join(",")}]`;
 }

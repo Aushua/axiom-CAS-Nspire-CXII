@@ -92,7 +92,7 @@ function constantSum(a: Ast, root: boolean): Ast {
   return ts.length === 2 && p.neg && !q.neg ? sum([q, p]) : sum(ts);
 }
 /** A sum's terms, each with the minus that's inside it brought to the front: −7·ℯ^(−6)/4. */
-const signedTerms = (a: Ast): Term[] =>
+export const signedTerms = (a: Ast): Term[] =>
   terms(a).map((x) => {
     const bare = unsigned(x.t);
     return bare === x.t ? x : { neg: !x.neg, t: bare };

@@ -23,6 +23,7 @@ import { spreadOut } from "./mixed";
 import { isolated, names, solutionsWithin, rootOrder } from "./eval-isolate";
 import { phased } from "./phase";
 import { decimalFactors } from "./eval-factors";
+import { factorsWritten, splitFurther } from "./factor-form";
 import { decided, NO_PIECE, piecesJoined, slopesOnly } from "./eval-piecewise";
 import { partOf, quotientKept, sharedAmong } from "./eval-quotient";
 import { isPolynomial, seriesWritten } from "./eval-series";
@@ -1506,10 +1507,15 @@ async function evaluateCore(
       const value = await giac(decided(raw.replace(/=[-+]?\d+\.\d*(e[-+]?\d+)?$/i, "")));
       if (!/error/i.test(value)) raw = value;
     }
+    // A cubic solved in a function's definition leaves Giac's factor() without square roots: x²−11 would stay.
+    if (top0Name(withAns) === "factor" && withAns.k === "call" && withAns.args.length === 2 && !/sqrt/.test(raw)) {
+      await giac("with_sqrt(1)");
+      raw = await giac(cmd);
+    }
     // Decimals: Giac loses roots and splits repeated ones, x⁴−1. and (x−1.)³ (eval-factors.ts).
     if (withAns.k === "call" && withAns.f === "factor" && (hint === "factors" ? withAns.args.length === 1 : withAns.args.length === 2 && withAns.args[1]!.k === "sym") && /\d\./.test(raw) && !/\bi\b/.test(raw)) {
       const [of, by] = withAns.args.map((x) => toGiac(mapAst(x, powerOfE), opts.settings));
-      const split = await decimalFactors(of!, raw, giac, by);
+      const split = await decimalFactors(of!, raw, giac, by, approx || opts.settings.mode === "approx");
       if (split) [raw, hint] = [split, "factors"];
     }
     // The handheld has no LambertW: it answers those numerically.
@@ -1581,6 +1587,12 @@ async function evaluateCore(
       if (value.ok) output = value.output;
     }
     if (hint === "series" && withAns.k === "call" && !approx && !tr.complex && opts.settings.angle === "rad") output = (await seriesWritten(withAns, output, raw, giac, opts.settings)) ?? output;
+    if (top.k === "call" && (top.f === "factor" || top.f === "cFactor") && withAns === top) {
+      const v = top.args[1]?.k === "sym" ? top.args[1].name : undefined;
+      const read = (t: string) => format(t.replace(/=[^=]*\d\.\d*[^=]*$/, ""), { hint: "plain", digits: opts.settings.digits });
+      if (v && top.f === "factor" && !approx && !tr.complex && !/ℯ|\d\./.test(print(output))) output = await splitFurther(output, v, giac, (x) => toGiac(x, opts.settings), read);
+      output = factorsWritten(output, v);
+    }
     if (top.k === "call" && top.f === "tExpand" && top.args.length === 1 && !approx) output = redisplayed(expandedTrig(output), opts.settings.digits);
     if (top.k === "call" && (top.f === "∫" || top.f === "integral") && top.args.length === 2 && top.args[1]!.k === "sym" && !approx && !tr.complex && opts.settings.angle === "rad" && !/\d\.|∫/.test(print(output)))
       output = integralWritten(top.args[0]!, top.args[1]!.name, output);
