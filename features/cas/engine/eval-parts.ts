@@ -18,6 +18,7 @@ import { print } from "../math/print";
 import { pm } from "./plus-minus";
 import { chain, isCondition, isRelation } from "./conditions";
 import { mayHold } from "./eval-conditions";
+import { ofMatrix } from "./eval-square";
 import { formatted, kindOfValue, valuesIn, WRITTEN } from "./eval-catalog";
 import type { EvalResult } from "./evaluate";
 import { unrounded } from "./format";
@@ -26,7 +27,7 @@ import { listy, RENAME_IN, type Ctx } from "./translate";
 type Run = (text: string) => Promise<EvalResult>;
 type Call = Extract<Ast, { k: "call" }>;
 /** Which names in the entry hold lists and matrices (containerVars). */
-type Held = Pick<Ctx, "lists" | "matrices" | "rows">;
+export type Held = Pick<Ctx, "lists" | "matrices" | "rows">;
 
 const SIZES = "Error: Sizes do not match";
 const KIND = "Error: Wrong kind of input";
@@ -355,7 +356,7 @@ const NO_LIST: Record<string, number> = { completeSquare: 0, isPrime: 0 };
 export const isBox = (a: Ast): a is Extract<Ast, { k: "list" | "mat" }> => a.k === "list" || a.k === "mat";
 
 /** Whether an argument may be a list or matrix, from how it's written and what its names hold. */
-const boxed = (a: Ast, held: Held): boolean =>
+export const boxed = (a: Ast, held: Held): boolean =>
   isBox(a) || (a.k === "sym" ? holds(a.name, held) : has(a, (x) => isBox(x) || (x.k === "sym" && holds(x.name, held)) || (x.k === "call" && listy(x, held as Ctx))));
 
 function holds(name: string, held: Held): boolean {
@@ -365,7 +366,7 @@ function holds(name: string, held: Held): boolean {
 
 /** Whether the entry has anything elementWise() or cellsChecked() would look at, so Giac is asked about its names only then. */
 export const hasParts = (a: Ast): boolean =>
-  has(a, (x) => (x.k === "call" && (threads(x.f) || x.f in NO_LIST)) || isBox(x) || (x.k === "bin" && (["<", ">", "≤", "≥"].includes(x.op) || x.op in DOTTED || (["*", "/", "^"].includes(x.op) && x.b.k !== "num"))));
+  has(a, (x) => ofMatrix(x) || ownCall(x) || (x.k === "call" && (threads(x.f) || x.f in NO_LIST)) || isBox(x) || (x.k === "bin" && (["<", ">", "≤", "≥"].includes(x.op) || x.op in DOTTED || (["*", "/", "^"].includes(x.op) && x.b.k !== "num"))));
 
 /** A function's own definition: its parameters, and the names in it, have their values later. */
 export const defines = (a: Ast) => a.k === "define" || (a.k === "bin" && ((a.op === ":=" && a.a.k === "call" && a.a.f !== "index") || (a.op === "→" && a.b.k === "call" && a.b.f !== "index")));

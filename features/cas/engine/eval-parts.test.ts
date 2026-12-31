@@ -126,8 +126,11 @@ describe.skipIf(!on)("On the engine, as the handheld answers", () => {
     expect(await answer("Define h6(s,x)=Func:Return expr(s):EndFunc", 'h6("x^2",3)')).toBe("9");
   });
 
-  it.each(["completeSquare({x^2+2x,x^2+4x+1},x)", "isPrime({3,4})", "log([10,100],10)", "ln([1,2])"])("refuses %s", async (entry) => {
+  it.each(["completeSquare({x^2+2x,x^2+4x+1},x)", "isPrime({3,4})"])("refuses %s", async (entry) => {
     expect(await answer(entry)).toBe("Error: Wrong kind of input");
+  });
+  it.each(["log([10,100],10)", "ln([1,2])"])("wants a square matrix for %s", async (entry) => {
+    expect(await answer(entry)).toBe("Error: Needs a square matrix");
   });
 
   it("works a list's logs out as each on its own, and says 3.5 isn't prime", async () => {

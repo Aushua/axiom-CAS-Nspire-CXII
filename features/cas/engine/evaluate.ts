@@ -34,7 +34,8 @@ import { chainedValues, openPieces } from "./eval-given";
 import { callsComplex, definedPair, parsedSource, sourceNote, steadily } from "./eval-source";
 import { decodeSource, readDefinition, sourceVar } from "./program";
 import { eigenvalues, eigenvectors } from "./eigen";
-import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, powerOfE, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError, userName } from "./translate";
+import { givenWhole, matrixCalls } from "./eval-square";
+import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, powerOfE, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError } from "./translate";
 import { inputWarning, warning, type Warning } from "./warnings";
 import { lockedNames, programEntry, shownCalls, type ProgramIO } from "./eval-program";
 import { factorCommand, vectorConversion } from "./eval-matrix";
@@ -859,7 +860,8 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   let typed = handheldForms(withAnswer(stats, opts.ans));
   if (hasParts(typed)) {
     const held = await containerVars(typed, giac);
-    typed = await elementWise(await cellsChecked(typed, held, inner), held, inner);
+    typed = await givenWhole(typed, held, async (name) => parsedSource(decodeSource(await giac(sourceVar(name)))));
+    typed = await elementWise(await matrixCalls(await cellsChecked(typed, held, inner), held, inner, opts.settings), held, inner);
     // log(8,{2,4}) is {3,3/2}, each as log(8,4) is on its own.
     if (typed.k === "list" && opts.settings.mode !== "approx") typed = { ...typed, items: typed.items.map((x) => numericLog(x) ?? x) };
   }

@@ -142,7 +142,8 @@ export function valuesIn(answer: Ast, of: Ast): Ast {
     const given = (x: Ast): Ast => (rest.length ? { k: "call", f: "piecewise", args: [x, rest.reduce((p, q) => bin("and", p, q))] } : x);
     rows.push(found.map((p) => given(p!.b)));
   }
-  return of.k === "list" && rows.length ? { k: "mat", rows } : { k: "list", items: rows.map((r) => r[0]!) };
+  // The answers' rows come last one first.
+  return of.k === "list" && rows.length ? { k: "mat", rows: rows.reverse() } : { k: "list", items: rows.map((r) => r[0]!) };
 }
 
 /** What's in the brackets after ▶logbase or ▶approxFraction, or null for another conversion or none. */

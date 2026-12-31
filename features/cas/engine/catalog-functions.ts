@@ -139,7 +139,9 @@ export function catalogToGiac(f: string, args: Ast[], s: Ctx, toGiac: (a: Ast, s
       if ([a1!, a2!].some((v) => v.k !== "sym" || v.name === "i")) throw new EngineError("Error: Expected a variable name");
       if (a0.k === "list" || a0.k === "mat") throw new EngineError(DATA);
       const [r, c] = [t(a3!), t(args[4]!)];
-      return `ifte(type(${r})==DOM_INT and type(${c})==DOM_INT and ${r}>0 and ${c}>0,seq(seq(${t(a0)},${t(a2!)},1,${c}),${t(a1!)},1,${r}),${DOMAIN})`;
+      // One name for both counts the columns.
+      const row = print(a1!) === print(a2!) ? "R_" : t(a1!);
+      return `ifte(type(${r})==DOM_INT and type(${c})==DOM_INT and ${r}>0 and ${c}>0,seq(seq(${t(a0)},${t(a2!)},1,${c}),${row},1,${r}),${DOMAIN})`;
     }
     case "dominantTerm": {
       if (n < 2 || n > 3 || a1!.k !== "sym") return null;
