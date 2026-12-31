@@ -311,6 +311,7 @@ const LIST: CatalogEntry[] = [
   E("format(", "format(value[, \"f3\"]): as text; f fixed, s scientific, e engineering, g thousands, each with its digits; r and a character for the point"),
   E("frequency(", "frequency(list, list of bin ends): how many are up to each end, and past the last"),
   E("getType(", "getType(variable): what it holds, as text"),
+  E("getVarInfo(", "getVarInfo(): the problem's variables, each with its type and 1 if it's locked"),
   E("ifFn(", "ifFn(condition on a list, value if true[, if false[, if neither]])"),
   E("int(", "int(value): the whole number at or below it"),
   E("integral(", "integral(expression, variable[, start, end])"),

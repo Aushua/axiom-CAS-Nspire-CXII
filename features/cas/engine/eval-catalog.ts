@@ -2,7 +2,7 @@
 /**
  * The Catalog's functions that are about how something is written or kept,
  * which Giac can't say, worked out before the entry goes to it (each checked
- * on a real CX II CAS): getType, format, exp▶list and ▶logbase; and rk23's
+ * on a real CX II CAS): getType, getVarInfo, format, exp▶list and ▶logbase; and rk23's
  * method, which the handheld's answers were matched to digit for digit.
  */
 import { bin, num, parse, sym, type Ast } from "../math/ast";
@@ -11,7 +11,7 @@ import { isRelation } from "./conditions";
 import { PartError } from "./eval-parts";
 import { numericValue, unrounded } from "./format";
 import { decodeSource, sourceVar } from "./program";
-import { giacName } from "./translate";
+import { giacName, userName } from "./translate";
 
 type Giac = (cmd: string) => Promise<string>;
 type Call = Extract<Ast, { k: "call" }>;
@@ -53,6 +53,18 @@ export async function kindsOf(names: string[], giac: Giac): Promise<Map<string, 
   const kinds = (await giac(`[${names.map(each).join(",")}]`)).replace(/^\s*(list)?\[|\]\s*$/g, "").split(",");
   names.forEach((n, i) => out.set(n, ["NUM", "LIST", "MAT", "FUNC", "STR", "EXPR", "PRGM"][Number(kinds[i])] ?? "EXPR"));
   return out;
+}
+
+/** getVarInfo(): a row for each of the problem's variables, functions and programs: its name, its type, the library it's from (none) and 1 if it's locked. */
+export async function varInfo(giac: Giac, locked: ReadonlySet<string>): Promise<Ast> {
+  const all = (await giac("VARS")).split(/[[\],\s]+/).filter(Boolean);
+  // The engine's own names end in _ or have a capital; a program is only its source's.
+  const own = all.map(userName).filter((n) => !/_$|[A-Z]/.test(n));
+  const programs = all.flatMap((n) => /^src_(.+)_$/.exec(n)?.[1] ?? []).map(userName);
+  const names = [...new Set([...own, ...programs])].sort();
+  if (!names.length) return text("NONE");
+  const kinds = await kindsOf(names, giac);
+  return { k: "mat", rows: names.map((n) => [sym(n), text(kinds.get(n)!), text(""), num(locked.has(n) ? "1" : "0")]) };
 }
 
 /** The kind of a value given to a function, as its answer reads. */

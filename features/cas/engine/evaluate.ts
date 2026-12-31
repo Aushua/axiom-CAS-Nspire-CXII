@@ -28,7 +28,7 @@ import { WHOLE } from "./catalog-functions";
 import { relationMaths } from "./eval-relmath";
 import { typedRefusal } from "./eval-typed";
 import { refuseTruth } from "./truth";
-import { conversionArg, kindOf, rungeKutta, toBase } from "./eval-catalog";
+import { conversionArg, kindOf, rungeKutta, toBase, varInfo } from "./eval-catalog";
 import { bitwise, complexSolves, conditionEntry, conditionStored, withConditions } from "./eval-conditions";
 import { chainedValues, openPieces } from "./eval-given";
 import { callsComplex, definedPair, parsedSource, sourceNote, steadily } from "./eval-source";
@@ -36,7 +36,7 @@ import { decodeSource, readDefinition, sourceVar } from "./program";
 import { eigenvalues, eigenvectors } from "./eigen";
 import { defineParts, HALF_TURN, handheldForms, heavy, lineAt, powerOfE, RENAME_IN, RENAME_OUT, SEQ_MISUSED, toGiac, translate, UnsupportedError, userName } from "./translate";
 import { inputWarning, warning, type Warning } from "./warnings";
-import { programEntry, shownCalls, type ProgramIO } from "./eval-program";
+import { lockedNames, programEntry, shownCalls, type ProgramIO } from "./eval-program";
 import { factorCommand, vectorConversion } from "./eval-matrix";
 import { copyVar, correlationMatrix, delGroups, statistics, statResults, statVariables } from "./eval-stats";
 import { regressionCall } from "./stat-members";
@@ -822,6 +822,11 @@ async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Pro
   if (input.k === "call" && input.f === "corrMat") return correlationMatrix(withAnswer(input, opts.ans) as typeof input, giac, opts.settings);
   const results = await statResults(input, giac, opts.settings);
   if (results) return results;
+  if (input.k === "call" && input.f === "getVarInfo") {
+    if (input.args.length) return { ok: false, input, error: "Error: Library not found" };
+    const output = await varInfo(giac, await lockedNames(giac));
+    return { ok: true, input, output, outputText: print(output) };
+  }
   if (opts.settings.complex === "polar") {
     // Work in rectangular form; a complex answer is then shown as ▶Polar would.
     const rect = { ...opts, settings: { ...opts.settings, complex: "rect" as const } };

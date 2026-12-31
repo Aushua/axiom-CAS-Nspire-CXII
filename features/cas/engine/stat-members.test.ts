@@ -164,6 +164,17 @@ describe.skipIf(!process.env.AXIOM_BENCH)("statistics variables on the engine", 
     await again([["mine.r", "5"], ["mine.b", "1.8"], ["mine.regeqn(10)", "18.2"]]);
   });
 
+  it("are rows of getVarInfo(), each with its type", async () => {
+    await run("ClearAZ");
+    await run("DelVar f1,h,k,stat1.,mine.,stat.,v_s");
+    await fresh();
+    await says([["OneVar {1,2,3}", null], ["zz:=5", "5"], ["Lock zz", "Done"], ["Define pr()=Prgm:Disp 1:EndPrgm", "Done"]]);
+    const info = await run("getVarInfo()");
+    for (const row of ['[pr,"PRGM","",0]', '[stat.n,"NUM","",0]', '[stat.results,"MAT","",0]', '[stat.stat,"FUNC","",0]', '[zz,"NUM","",1]']) expect(info).toContain(row);
+    expect(info.match(/\]\[/g)).toHaveLength(16);
+    await run("unLock zz");
+  });
+
   it("can't be locked", async () => {
     await says([[REG, null], ["Lock stat.r", "Error: A stat. or tvm. variable can't be locked"]]);
   });
