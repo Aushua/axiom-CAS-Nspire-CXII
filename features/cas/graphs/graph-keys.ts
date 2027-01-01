@@ -234,6 +234,20 @@ export function graphKey(
 
   if (p.tool) {
     const tool = p.tool;
+    // Bounded Area: up/down cycles the graph under the question, axes included (handheld).
+    if (tool.kind === "bounds" && tool.type === "bounded" && (key.k === "up" || key.k === "down") && (tool.stage === "graph" || tool.stage === "graph2")) {
+    const list = [...graphsOf(p), -1, -2].filter((n) => (tool.stage === "graph" ? n !== tool.other : n !== tool.fn));
+    const cur = tool.stage === "graph" ? tool.fn : tool.other ?? list[0]!;
+    const i = Math.max(0, list.indexOf(cur));
+    const nxt = list[(i + (key.k === "up" ? list.length - 1 : 1)) % list.length]!;
+    return done({ tool: tool.stage === "graph" ? { ...tool, fn: nxt } : { ...tool, other: nxt } });
+    }
+    // Bounded Area with the y-axis: the bounds are heights, so up/down moves them.
+    if (tool.kind === "bounds" && tool.type === "bounded" && (tool.fn === -2 || tool.other === -2) && (tool.stage === "lower" || tool.stage === "upper") && (key.k === "up" || key.k === "down")) {
+    const step = (p.window.ymax - p.window.ymin) / 100;
+    const x = Math.min(p.window.ymax, Math.max(p.window.ymin, tool.x + (key.k === "up" ? step : -step)));
+    return done({ tool: { ...tool, x } });
+    }
     switch (key.k) {
       case "left":
       case "right": {
@@ -251,7 +265,7 @@ export function graphKey(
         if (tool.kind === "trace" && !tool.all) return done({ tool: { ...tool, ...traceMove(tool, sign, step) } });
         const x = tool.x + sign * step;
         // Moving the bound while choosing a graph takes the highlighted one.
-        if (tool.kind === "bounds" && tool.stage === "graph") return done({ tool: { ...tool, stage: "lower", x } });
+        if (tool.kind === "bounds" && (tool.stage === "graph" || tool.stage === "graph2")) return done({ tool: { ...tool, other: tool.stage === "graph2" ? tool.other ?? graphsOf(p).find((n) => n !== tool.fn) ?? -1 : tool.other, stage: tool.type === "bounded" && tool.stage === "graph" ? "graph2" : "lower", x } });
         return done({ tool: { ...tool, x } });
       }
       case "up":
@@ -274,15 +288,24 @@ export function graphKey(
       }
       case "enter":
         if (tool.kind === "bounds") {
-          if (tool.stage === "graph") return done({ tool: { ...tool, stage: "lower" } });
+          if (tool.stage === "graph") return done({ tool: { ...tool, stage: tool.type === "bounded" ? "graph2" : "lower" } });
+          if (tool.stage === "graph2") return done({ tool: { ...tool, other: tool.other ?? graphsOf(p).find((n) => n !== tool.fn) ?? -1, stage: "lower" } });
+          if (tool.stage === "done") return done({ tool: null });
           if (tool.stage === "lower") return done({ tool: { ...tool, stage: "upper", lower: tool.x } });
           const a = Math.min(tool.lower ?? tool.x, tool.x);
           const b = Math.max(tool.lower ?? tool.x, tool.x);
-          return done({ tool: null }, { analyze: { type: tool.type, fn: tool.fn, a, b } });
+          if (tool.type === "bounded" && (tool.fn === -2 || tool.other === -2)) return done({ tool: { ...tool, stage: "done" } });
+          return done({ tool: null }, { analyze: { type: tool.type, fn: tool.fn, other: tool.other, a, b } });
         }
         if (tool.kind === "dydx") return done({ tool: null }, { slope: { fn: tool.fn, x: tool.x } });
         return done({});
-      case "esc":
+        case "esc":
+        // Bounded Area: esc walks the questions backwards, one at a time (handheld).
+        if (tool.kind === "bounds" && tool.type === "bounded") {
+        if (tool.stage === "upper") return done({ tool: { ...tool, stage: "lower", lower: undefined } });
+        if (tool.stage === "lower") return done({ tool: { ...tool, stage: "graph2" } });
+        if (tool.stage === "graph2") return done({ tool: { ...tool, stage: "graph", other: undefined } });
+        }
         return done({ tool: null });
       default:
         return done({});
@@ -617,7 +640,7 @@ export function startTool(p: GraphsPage, id: string): GraphsPage {
   if (!type) return p;
   const left = p.window.xmin + (p.window.xmax - p.window.xmin) * 0.25;
   // With more than one graph, ask which one first.
-  const stage = graphsOf(p).length > 1 ? "graph" : "lower";
+  const stage = type === "bounded" || graphsOf(p).length > 1 ? "graph" : "lower";
   return { ...p, editing: null, tool: { kind: "bounds", type, fn, stage, x: left } };
 }
 

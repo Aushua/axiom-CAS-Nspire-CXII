@@ -142,7 +142,7 @@ export type Tool =
    * student clicks the graph to search (or picks it with ↑/↓ and Enter), then
    * the lower and upper bounds.
    */
-  | { kind: "bounds"; type: AnalyzeKind; fn: number; stage: "graph" | "lower" | "upper"; lower?: number; x: number }
+  | { kind: "bounds"; type: AnalyzeKind; fn: number; stage: "graph" | "graph2" | "lower" | "upper" | "done"; lower?: number; x: number; other?: number }
   | { kind: "dydx"; fn: number; x: number };
 
 /** gone: its graph has changed and the result isn't there now (no zero between the bounds): kept, not shown, and back when it is (checked on a real CX II CAS). */

@@ -80,7 +80,7 @@ export function GraphsApp({
   onFollow,
   onPlace,
   onWindow,
-  onToolX,
+  onToolX, onBoundedPick = noopPick,
   onTraceStops,
   onBox,
   onMathDraw,
@@ -134,6 +134,7 @@ export function GraphsApp({
   onWindow: (w: GraphWindow) => void;
   /** The mouse moved a trace point or a bound. */
   onToolX: (x: number) => void;
+  onBoundedPick?: (n: number, x?: number) => void;
   /** Graph Trace on function fn: where it stops (its zeros, extrema and y-intercept in the window). */
   onTraceStops?: (fn: number, stops: TraceStop[]) => void;
   /** MathDraw: a finished stroke, in graph units. */
@@ -586,6 +587,14 @@ export function GraphsApp({
         if (d < gap) [gap, best] = [d, s.n];
       }
     }
+    // Bounded Area counts the axes as graphs (handheld): -1 x-axis, -2 y-axis.
+    if (tool?.kind === "bounds" && tool.type === "bounded") {
+    const yy = e.clientY - r.top;
+    const dy = Math.abs((w.ymax / (w.ymax - w.ymin)) * r.height - yy);
+    if (dy < gap) [gap, best] = [dy, -1];
+    const dx = Math.abs(((0 - w.xmin) / (w.xmax - w.xmin)) * r.width - (e.clientX - r.left));
+    if (dx < gap) [gap, best] = [dx, -2];
+    }
     return best;
   };
   /**
@@ -640,7 +649,10 @@ export function GraphsApp({
     const t = targetAt(e);
     return isObj(t) ? t : null;
   };
-  const choosing = tool?.kind === "bounds" && tool.stage === "graph";
+  const choosing = tool?.kind === "bounds" && (tool.stage === "graph" || tool.stage === "graph2");
+  // Bounded Area's overlay reads the live plot through this bridge.
+  if (tool?.kind === "bounds" && tool.type === "bounded") boundedCtx.current = { samples, extra: boundedExtra(page, w), w, tool, onToolX, onConfirm, onBoundedPick };
+  if (onBoundedPick !== noopPick) marksCtx.current = { marks: page.marks, w, samples, busy: !!tool };
   const latest = useRef({ w, onWindow });
   latest.current = { w, onWindow };
   useEffect(() => {
@@ -681,7 +693,7 @@ export function GraphsApp({
       if (tool) {
         if (choosing) {
           const n = graphAt(e);
-          if (n !== undefined) onToolFn(n, { x: xAt(e.clientX) });
+          if (n !== undefined) { if (tool.kind === "bounds" && tool.type === "bounded") onBoundedPick(n); else onToolFn(n, { x: xAt(e.clientX) }); }
         } else if (tool.kind === "bounds") onConfirm(xAt(e.clientX));
         else if (tool.kind === "dydx") onConfirm(traceAt(e));
         else onToolX(traceAt(e));
@@ -1023,6 +1035,7 @@ export function GraphsApp({
     : page.functions;
   // The colour its Set Conditions give a function, or its own; one they hide has no label either.
   const colourNow = (n: number) => samples.find((s) => s.n === n)?.colour ?? fnColour(page, n);
+  boundedPaint.colourOf = (n: number) => (n < 0 ? "var(--color-casInk, #16233a)" : colourNow(n));
   // Each graph of a family has a label of its own, its name alone (f1_1, f1_2 …), as on the handheld.
   const named = fnsShown
     .filter((f) => !f.hidden && (!f.condition || samples.some((s) => ownerFn(s.n) === f.n)))
@@ -1433,6 +1446,7 @@ export function GraphsApp({
           />
         )}
         {page.zoomBox && <ZoomBoxOverlay box={page.zoomBox} px={px} py={py} />}
+        <AreaMarkLayer />
         {tool && <ToolOverlay page={page} y={toolY} slope={slope} curvePt={curvePt} fs={fs} px={px} py={py} allYs={allYs} />}
         {page.editing !== null && (
           <div
@@ -1571,23 +1585,26 @@ function ToolOverlay({
     );
   }
   if (tool.kind === "bounds") {
-    const line = (x: number) => (
-      <div
-        className="pointer-events-none absolute bottom-0 top-0 border-l-[0.75cqw] border-dotted border-casInk"
-        style={{ left: px(x) - 1 }}
-      />
+    const isY = tool.type === "bounded" && (tool.fn === -2 || tool.other === -2);
+    const wq = boundedCtx.current?.w;
+    const line = (v: number) =>
+    isY && wq ? (
+    <div className="pointer-events-none absolute left-0 right-0 border-t-[0.75cqw] border-dotted border-casInk" style={{ top: `${((wq.ymax - v) / (wq.ymax - wq.ymin)) * 100}%` }} />
+    ) : (
+    <div className="pointer-events-none absolute bottom-0 top-0 border-l-[0.75cqw] border-dotted border-casInk" style={{ left: px(v) - 1 }} />
     );
+    const asking = tool.stage === "graph" || tool.stage === "graph2";
     return (
-      <>
-        {tool.lower !== undefined && line(tool.lower)}
-        {tool.stage !== "graph" && line(tool.x)}
-        <div
-          className="absolute bottom-[1.2cqw] left-[1.2cqw] border border-casInk bg-casScreen px-[1.2cqw] py-[0.4cqw] font-casui"
-          style={{ fontSize: fs * 0.9 }}
-        >
-          {tool.stage === "graph" ? "which graph?" : tool.stage === "lower" ? "lower bound?" : "upper bound?"}
-        </div>
-      </>
+    <>
+    {tool.lower !== undefined && line(tool.lower)}
+    {!asking && tool.stage !== "done" && line(tool.x)}
+    {tool.stage !== "done" && (
+    <div className="absolute bottom-[1.2cqw] left-[1.2cqw] border border-casInk bg-casScreen px-[1.2cqw] py-[0.4cqw] font-casui" style={{ fontSize: fs * 0.9 }}>
+    {tool.stage === "graph" ? (tool.type === "bounded" ? "graph?" : "which graph?") : tool.stage === "graph2" ? "2nd graph?" : tool.stage === "lower" ? "lower bound?" : "upper bound?"}
+    </div>
+    )}
+    {tool.type === "bounded" && <BoundedArea tool={tool} />}
+    </>
     );
   }
   // At a zero, minimum, maximum or the y-intercept, the trace says so beside its mark.
@@ -2594,4 +2611,26 @@ function draw(
     }
   }
   void toolY;
+}
+
+import { BoundedArea } from "./bounded-overlay";
+import { boundedCtx, boundedPaint, marksCtx } from "./bounded";
+import { AreaMarkLayer } from "./area-marks";
+
+const noopPick: (n: number, x?: number) => void = () => {};
+
+
+// Bounded Area: every drawn graph is a snap target - straight relations like x=3 count (handheld).
+function boundedExtra(page: GraphsPage, w: { xmin: number; xmax: number; ymin: number; ymax: number }): Samples[] {
+  const out: Samples[] = [];
+  for (const r of page.relations ?? []) {
+    if ((r as { hidden?: boolean }).hidden) continue;
+    const raw = String((r as { text?: string }).text ?? '');
+    const t = raw.split('').filter((c) => c !== ' ' && c.charCodeAt(0) !== 9 && c.charCodeAt(0) !== 10 && c.charCodeAt(0) !== 13).join('');
+    const vx = /^x=([-+0-9.eE]+)$/.exec(t);
+    const hy = /^y=([-+0-9.eE]+)$/.exec(t);
+    if (vx) out.push({ n: 1000 + r.n, xs: [parseFloat(vx[1]!), parseFloat(vx[1]!)], ys: [w.ymin, w.ymax] });
+    else if (hy) out.push({ n: 1000 + r.n, xs: [w.xmin, w.xmax], ys: [parseFloat(hy[1]!), parseFloat(hy[1]!)] });
+  }
+  return out;
 }

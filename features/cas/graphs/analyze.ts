@@ -4,6 +4,7 @@ import type { Giac } from "../engine/evaluate";
 import { exactConic, feature, type ConicFeature, type ExactConic } from "./conics";
 import type { GraphsPage } from "../state/document";
 import { FAMILY_SIZE, familyMembers, graphsIn, memberFn, memberIndex, ownerFn } from "./family";
+import { areaX, axisSamples, marksCtx, samplesFor } from "./bounded";
 import { fnName, relName, type AnalyzeKind, type GraphWindow, type Mark, type Samples, type TraceStop } from "./model";
 import { readSurd } from "./surd";
 
@@ -296,10 +297,24 @@ export async function analyze(
         : null;
     }
     case "bounded": {
-      // The area between the two graphs: ∫|f − g| over the bounds, always positive.
-      if (other === undefined || otherN === undefined) return null;
-      const v = parseNumber(await giac(`evalf(romberg(abs(${name}(X_)-${other}(X_)),X_,${num(a)},${num(b)}))`));
-      return Number.isFinite(v) ? { kind: "area", fn, other: otherN, a, b, value: v } : null;
+    // The area between the two graphs: ∫|f − g| over the bounds, always positive.
+    // The x-axis arrives as the constant "0" — axes count as graphs on the handheld.
+    if (other === undefined || otherN === undefined) return null;
+    const fx = name === "0" ? "0" : `${name}(X_)`;
+    const gx = other === "0" ? "0" : `${other}(X_)`;
+    let v = parseNumber(await giac(`evalf(romberg(abs(${fx}-${gx}),X_,${num(a)},${num(b)}))`));
+// Bounded Area: when the engine finds nothing, measure the drawn curves —
+// the same numbers the live shading shows, so later re-checks keep the mark too.
+if (!Number.isFinite(v)) {
+  const mc = marksCtx.current;
+  const sa = mc ? samplesFor(fn, mc.samples, mc.w) : undefined;
+  const sb = mc ? (otherN < 0 ? axisSamples(otherN, mc.w) : samplesFor(otherN, mc.samples, mc.w)) : undefined;
+  if (sa && sb && fn !== -2 && otherN !== -2) {
+    const v2 = areaX(sa, sb, a, b);
+    if (Number.isFinite(v2)) v = v2;
+  }
+}
+    return Number.isFinite(v) ? { kind: "area", fn, other: otherN, a, b, value: v } : null;
     }
     case "integral": {
       const v = parseNumber(await giac(`evalf(integrate(${name}(X_),X_,${num(a)},${num(b)}))`));

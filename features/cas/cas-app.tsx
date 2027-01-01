@@ -1734,6 +1734,33 @@ export function CasApp() {
       }),
     [setGraphs],
   );
+
+  // Bounded Area: del/backspace removes the selected area mark (handheld).
+  marksCtx.deleteMark = (m: Mark) => setGraphs((g) => ({ ...g, marks: g.marks.filter((x) => !sameMark(x, m)) }));
+  // Bounded Area: pick a graph (or axis) for the current question; order doesn't matter.
+  const onBoundedPick = useCallback(
+    (n: number, x?: number) =>
+      setGraphs((g) => {
+        const t = g.tool;
+        if (!t || t.kind !== "bounds" || t.type !== "bounded") return g;
+        if (n === -99) {
+          if (t.stage !== "upper") return g;
+          return { ...g, tool: { ...t, x: x ?? t.x, stage: "done" } };
+        }
+        if (t.stage === "graph") {
+          if (n === t.other) return g;
+          boundedCtx.pair = { fn: n, other: undefined };
+          return { ...g, tool: { ...t, fn: n, stage: "graph2" } };
+        }
+        if (t.stage === "graph2") {
+          if (n === t.fn) return g;
+          boundedCtx.pair = { fn: t.fn, other: n };
+          return { ...g, tool: { ...t, other: n, stage: "lower" } };
+        }
+        return g;
+      }),
+    [setGraphs],
+  );
   const onTraceStops = useCallback(
     (fn: number, stops: TraceStop[]) =>
       setGraphs((g) => (g.tool?.kind === "trace" && g.tool.fn === fn && JSON.stringify(g.tool.stops) !== JSON.stringify(stops) ? { ...g, tool: { ...g.tool, stops } } : g)),
@@ -2206,24 +2233,59 @@ export function CasApp() {
         setGraphs((g) => (g.marks.some((m) => sameMark(m, mark)) ? g : { ...g, marks: [...g.marks, mark] }));
         say(markSaid(mark));
       } else {
-        const { type, fn, a, b } = effect.analyze;
-        const other = effect.analyze.other ?? graphsOf(p).find((n) => n !== fn);
+        const { type, a, b } = effect.analyze;
+        let fn = effect.analyze.fn;
+        let other = effect.analyze.other ?? graphsOf(p).find((n) => n !== fn);
+// Bounded Area: the two graphs the student actually clicked win over any guess.
+const pairNow = type === "bounded" ? boundedCtx.pair : null;
+boundedCtx.pair = null;
+if (pairNow && pairNow.fn !== undefined) {
+  fn = pairNow.fn;
+  if (pairNow.other !== undefined) other = pairNow.other;
+}
+        // Bounded Area: pick order doesn't matter; keep the real function as fn so the mark shades under it.
+        if (fn < 0 && other !== undefined && other >= 0) { const swap = fn; fn = other; other = swap; }
+        if (fn === -2 || other === -2 || (fn < 0 && (other === undefined || other < 0))) {
+        setError("Error: Nothing found between the bounds");
+        return;
+        }
+        let ra = a, rb = b;
+        // Bounded Area: snapped bounds are solved exactly (handheld shows 1, not 0.9999).
+        if (type === "bounded" && pairNow) {
+          const sp = boundedCtx.snaps;
+          boundedCtx.snaps = null;
+          const g = e.giacIn(graphAngleOf(p, settings.angle));
+          ra = await refineBound(g, p, sp ? sp.lower : null, a);
+          rb = await refineBound(g, p, sp ? sp.upper : null, b);
+        }
         const mark = await analyze(
-          e.giacIn(graphAngleOf(p, settings.angle)),
-          type,
-          fn,
-          fnName(p.id, fn),
-          other === undefined ? undefined : fnName(p.id, other),
-          a,
-          b,
-          other,
-        );
-        analyzed.current = mark;
-        if (!mark) setError("Error: Nothing found between the bounds");
+        e.giacIn(graphAngleOf(p, settings.angle)),
+        type,
+        fn,
+        fnName(p.id, fn),
+        other === undefined ? undefined : other < 0 ? "0" : fnName(p.id, other),
+        ra,
+rb,
+other,
+);
+        // The x-axis as second graph shades as the area under fn (∫), the handheld's own drawing.
+        let fixed = mark && mark.kind === "area" && mark.other !== undefined && mark.other < 0 ? { ...mark, other: undefined } : mark;
+// Bounded Area: when the engine finds nothing, measure the drawn curves (the preview's own numbers).
+if (!fixed && type === "bounded" && pairNow) {
+  const cx = boundedCtx.current;
+  const sa = cx ? samplesFor(pairNow.fn, cx.samples, cx.w) : undefined;
+  const sb = !cx || pairNow.other === undefined ? undefined : pairNow.other < 0 ? axisSamples(pairNow.other, cx.w) : samplesFor(pairNow.other, cx.samples, cx.w);
+  if (sa && sb) {
+    const v = pairNow.fn === -2 || pairNow.other === -2 ? NaN : areaX(sa, sb, ra, rb);
+    if (Number.isFinite(v)) fixed = { kind: "area", fn: pairNow.fn, other: pairNow.other, a: ra, b: rb, value: v };
+  }
+}
+        analyzed.current = fixed;
+        if (!fixed) setError("Error: Nothing found between the bounds");
         else {
-          // The same feature found again isn't marked twice: its label would print a second time beside the first.
-          setGraphs((g) => (g.marks.some((m) => sameMark(m, mark)) ? g : { ...g, marks: [...g.marks, mark] }));
-          say(markSaid(mark));
+        // The same feature found again isn't marked twice: its label would print a second time beside the first.
+        setGraphs((g) => (g.marks.some((m) => sameMark(m, fixed)) ? g : { ...g, marks: [...g.marks, fixed] }));
+        say(markSaid(fixed));
         }
       }
     },
@@ -8743,7 +8805,7 @@ export function CasApp() {
                     })
                   }
                   onWindow={(window) => setGraphs((g) => withShownWindow(g, window))}
-                  onToolX={onToolX}
+                  onToolX={onToolX} onBoundedPick={onBoundedPick}
                   onTraceStops={onTraceStops}
                   // A click off what's drawn lets that go too.
                   onPick={(o) => setGraphs((g) => ({ ...clickObj(g, o), ...(g.geo?.sel ? { geo: { ...g.geo, sel: null } } : {}) }))}
@@ -9445,3 +9507,52 @@ function layoutSizes(layout: Layout, dock: number, narrow: boolean): Record<stri
     "--cas-kp": "calc(min(24rem, var(--cas-h) / 2.1) + 1.25rem)",
   };
 }
+
+import { areaX, axisSamples, boundedCtx, marksCtx, samplesFor } from "./graphs/bounded";
+import { parseNumbers as boundedNums } from "./graphs/analyze";
+
+// Bounded Area: solve a snapped bound's crossing exactly; fall back to the clicked value.
+async function refineBound(
+  g: (s: string) => Promise<string>,
+  p: { id: number; window: { xmin: number; xmax: number }; functions?: { n: number; text: string }[] },
+  sp: { na: number; nb: number } | null | undefined,
+  x0: number,
+): Promise<number> {
+  const texts = p.functions ?? [];
+  const ex = (n: number): string => {
+    if (n === -1) return "0";
+    const t = texts.find((f) => f.n === n)?.text ?? "";
+    return t.trim() ? "(" + t.replace(new RegExp("\\bx\\b", "g"), "X_") + ")" : "";
+  };
+  const tol = (p.window.xmax - p.window.xmin) / 50;
+  const accept = (nums: number[]): number => {
+    let best = NaN, bd = tol;
+    for (const v of nums) { const d = Math.abs(v - x0); if (Number.isFinite(d) && d < bd) { bd = d; best = v; } }
+    return best;
+  };
+  const solvePair = async (ea: string, eb: string): Promise<number> => {
+    if (!ea || !eb || ea === eb) return NaN;
+    try {
+      const raw = (await g("evalf(solve(" + ea + "=" + eb + ",X_))")).trim();
+      const cleaned = raw.startsWith("list[") ? "[" + raw.slice(5) : raw;
+      return accept(boundedNums(cleaned));
+    } catch { return NaN; }
+  };
+  // The badge's claimed pair first...
+  if (sp) {
+    const r = await solvePair(ex(sp.na), ex(sp.nb));
+    if (Number.isFinite(r)) return r;
+  }
+  // ...then every drawn pair, x-axis included: the bound sits on some real crossing.
+  const ids = texts.filter((t) => t.text && t.text.trim()).map((t) => t.n).slice(0, 8);
+  for (let i = 0; i < ids.length; i++) {
+    const r0 = await solvePair(ex(ids[i]!), "0");
+    if (Number.isFinite(r0)) return r0;
+    for (let j = i + 1; j < ids.length; j++) {
+      const r = await solvePair(ex(ids[i]!), ex(ids[j]!));
+      if (Number.isFinite(r)) return r;
+    }
+  }
+  return x0;
+}
+
