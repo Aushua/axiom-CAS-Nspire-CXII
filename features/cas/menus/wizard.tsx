@@ -270,7 +270,7 @@ export function WizardDialog({
                   {f.label}
                 </button>
               ) : (
-              <div key={f.label} className={cn("contents", f.disabled && "[&>*]:pointer-events-none [&>*]:opacity-45")}>
+              <div key={i} className={cn("contents", f.disabled && "[&>*]:pointer-events-none [&>*]:opacity-45")}>
                 <label className={cn("whitespace-nowrap text-casLabel", f.stacked ? "col-span-2 text-left" : "text-right")}>{f.label}</label>
                 <button
                   type="button"
@@ -321,6 +321,7 @@ export function WizardDialog({
                     </span>
                   )}
                 </button>
+                {f.example && <div className="col-start-2 px-[0.4cqw] text-casLabel">{f.example}</div>}
                 {f.previews && (
                   <div className="col-span-2 -mt-[0.6cqw] min-h-[5cqw] px-[1.2cqw] text-casInk" aria-live="polite">
                     <MathLine text={f.previews[f.options?.indexOf(state.values[i] ?? "") ?? -1] ?? ""} />

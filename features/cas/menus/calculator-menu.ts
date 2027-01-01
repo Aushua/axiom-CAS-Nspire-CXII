@@ -418,7 +418,21 @@ export const calculatorMenu: Menu = [
       ins("Generalized Series", "series("),
       ins("Dominant Term", "dominantTerm("),
     ]),
-    ins("Differential Equation Solver...", "deSolve("),
+    item("Differential Equation Solver...", {
+      kind: "wizard",
+      title: "Differential Equation Solver",
+      arrows: false,
+      fields: [
+        { label: "Equation:", value: "", required: true, example: "Example: y' = 2y" },
+        { label: "Independent Var:", value: "", required: true },
+        { label: "Dependent Var:", value: "", required: true },
+        { label: "Condition:", value: "", hint: "(Optional)" },
+        { label: "Condition:", value: "", hint: "(Optional)", example: "Example: y(0) = 1" },
+      ],
+      build: "deSolve({0},{1},{2})",
+      // Conditions join the equation with "and", as deSolve takes them.
+      make: ([eq, x, y, ...conditions]) => `deSolve(${[eq, ...conditions].filter(Boolean).join(" and ")},${x},${y})`,
+    }),
     ins("Implicit Differentiation", "impDif("),
     sub("Numerical Calculations", [
       ins("Numerical Derivative at a Point", "nDerivative("),

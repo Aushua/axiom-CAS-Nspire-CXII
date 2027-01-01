@@ -50,6 +50,8 @@ export type WizardField = {
   disabled?: boolean;
   /** A dropdown's result for each of `options`, drawn as maths under it for the one chosen (a pack's Choose Form). */
   previews?: string[];
+  /** A worked example on its own line under the field (Differential Equation Solver). */
+  example?: string;
   /** Words on their own row, no box, passed over by Tab: Math Actions' "With respect to" above its checkboxes. */
   heading?: boolean;
 };
