@@ -11,7 +11,7 @@ import type { Slider } from "../state/document";
  * Sliders on a Graphs page, drawn as the handheld draws them: "a =1." over a
  * track with a pointer for a handle and the minimum and maximum under its
  * ends; vertical, the pointer faces left and the scale sits beside it. The
- * slider in use is blue, the others grey. Drag or click the track to set
+ * selected slider is blue, the others black. Drag or click the track to set
  * the value; the graph redraws as it changes. Tap the value to type one.
  * Right-click, long-press or (on a touch screen) the ⋯ button for the
  * slider's menu. Minimized, it's a pair of step buttons and
@@ -100,6 +100,7 @@ export function SliderView({
   onValue,
   onTyped,
   onMenu,
+  onSelect,
   inline = false,
 }: {
   slider: Slider;
@@ -114,6 +115,8 @@ export function SliderView({
   /** A value typed in place of the shown one ("2.5", "π/4"), for the page to work out. */
   onTyped: (text: string) => void;
   onMenu: (x: number, y: number) => void;
+  /** A press on the slider: `toggle` off the track and the controls, where a second press unselects. */
+  onSelect?: (toggle: boolean) => void;
   /** In the flow of the page (a Notes page's sliders) rather than at a place on a graph. */
   inline?: boolean;
 }) {
@@ -138,7 +141,7 @@ export function SliderView({
     const f = s.vertical ? 1 - (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
     return snap(s, s.min + Math.min(1, Math.max(0, f)) * (s.max - s.min));
   };
-  const colour = active ? "text-casSelect" : "text-casLabel";
+  const colour = active ? "text-casSelect" : "text-casInk";
   const label = !s.hideName && (
     <span className="inline-flex items-center whitespace-nowrap leading-tight text-casLabel">
       <b className="font-casmath">{s.name}</b>
@@ -206,6 +209,7 @@ export function SliderView({
   const bar = (
     <div
       ref={track}
+      data-slider-track
       onPointerDown={(e) => {
         // A right-click opens the menu without moving the slider.
         if (e.button !== 0) return;
@@ -245,6 +249,7 @@ export function SliderView({
       onPointerDown={(e) => {
         e.stopPropagation();
         endPress();
+        if (e.button === 0) onSelect?.(!(e.target as Element).closest("button, input, [data-slider-track]"));
         if (e.pointerType === "mouse" || typing !== null) return;
         const { clientX: x, clientY: y } = e;
         press.current = {
@@ -270,6 +275,8 @@ export function SliderView({
       onPointerCancel={endPress}
       onContextMenu={(e) => {
         e.preventDefault();
+        // The graph under it has its own ctrl menu.
+        e.stopPropagation();
         endPress();
         onMenu(e.clientX, e.clientY);
       }}

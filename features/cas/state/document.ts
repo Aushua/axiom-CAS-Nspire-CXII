@@ -235,6 +235,10 @@ export type GraphsPage = {
   sequences?: GraphSequence[];
   customPlots?: CustomPlot[];
   sliders?: Slider[];
+  /** The selected slider (drawn blue): the arrows set it and ctrl menu is its menu. */
+  pickSlider?: string;
+  /** Move: the selected slider follows the pointer or the arrows until put down. */
+  moveSlider?: boolean;
   scatters?: ScatterPlot[];
   /** The parametric entry line's five fields (x, y, tmin, tmax, tstep), or a Diff Eq's three (f, x0, y0), while it's open; `field` is the one being edited. */
   parDraft?: { field: number; rows: Row[]; fresh?: boolean; polar?: boolean; range?: string[] };

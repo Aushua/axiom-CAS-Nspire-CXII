@@ -53,7 +53,8 @@ export function Graph3D({
   onParams,
   onSlider,
   onSliderTyped,
-  onSliderAction,
+  onSliderSelect,
+  onSliderMenu,
   onHover,
   onContext,
   onEdit,
@@ -75,7 +76,8 @@ export function Graph3D({
   /** Insert Slider's sliders: dragged, typed, and right-clicked for Slider Settings. */
   onSlider: (name: string, value: number, final: boolean) => void;
   onSliderTyped: (name: string, text: string) => void;
-  onSliderAction: (name: string, action: string) => void;
+  onSliderSelect: (name: string, toggle: boolean) => void;
+  onSliderMenu: (name: string) => void;
   /** The surface under the mouse, for ctrl menu to act on. */
   onHover: (name: string | null) => void;
   /** A right-click: the menu for the surface under it. */
@@ -605,10 +607,11 @@ export function Graph3D({
                 index={k}
                 fs={Math.max(10, size.w * 0.04)}
                 size={size}
-                active={k === sliders.length - 1}
+                active={sl.name === page.pickSlider}
+                onSelect={(toggle) => onSliderSelect(sl.name, toggle)}
                 onValue={(val, final) => onSlider(sl.name, val, final)}
                 onTyped={(text) => onSliderTyped(sl.name, text)}
-                onMenu={() => onSliderAction(sl.name, "settings")}
+                onMenu={() => onSliderMenu(sl.name)}
               />
             ))}
           </div>

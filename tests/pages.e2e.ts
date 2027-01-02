@@ -193,6 +193,22 @@ describe("pages", () => {
     await expect(screen.getByRole("group", /^Slider a, 0\.667/)).toBeVisible();
   });
 
+  test("sets a selected slider with the arrows, and ctrl menu opens its menu", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.pressSequentially("a*x");
+    await calculator.press("Enter");
+    await screen.getByRole("dialog", "Create Sliders").waitFor();
+    await calculator.press("Enter");
+    await screen.getByRole("group", /^Slider a, 1\./).tap();
+    await calculator.press("ArrowRight");
+    await expect(screen.getByRole("group", /^Slider a, 2\./)).toBeVisible();
+
+    await calculator.press("Control+Shift+M");
+
+    await expect(screen.getByRole("menuitem", /Minimise$/)).toBeVisible();
+  });
+
   test("Esc ends a function still being worked out, with its line back to edit", async ({ app, screen, browser }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

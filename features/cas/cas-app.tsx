@@ -17,6 +17,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
@@ -163,6 +164,7 @@ import { kindsOf } from "./engine/eval-catalog";
 import { lockedNames } from "./engine/eval-program";
 import { loadStats } from "./engine/eval-stats";
 import { statNames } from "./engine/stat-members";
+import { pickedSlider, sliderKey, sliderMenu, unpickSlider } from "./graphs/slider-keys";
 import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders";
 import { Screen } from "./screen/screen";
 import { EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Notice, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
@@ -1862,6 +1864,18 @@ export function CasApp() {
     },
   });
 
+  /** A press on a Graphs page's slider. It takes the keys, so the entry line closes. */
+  const selectSlider = (name: string, toggle: boolean) =>
+    setGraphs((g) =>
+      toggle && g.pickSlider === name ? unpickSlider(g) : { ...g, pickSlider: name, moveSlider: undefined, pick: undefined, editing: null },
+    );
+  const openSliderMenu = (name: string) => {
+    const sl = page?.kind === "graphs" ? page.sliders?.find((x) => x.name === name) : undefined;
+    if (!sl || page?.kind !== "graphs") return;
+    selectSlider(name, false);
+    showMenu(sliderMenu(sl, page.view === "3d"));
+  };
+
   /** Insert Slider: Slider Settings for the first free name (v1, v2 …), not one the problem or the page already uses. */
   const newSlider = (own: Slider[] | undefined) => {
     const taken = new Set([...defined, ...(own ?? []).map((sl) => sl.name)]);
@@ -2819,6 +2833,16 @@ if (!fixed && type === "bounded" && pairNow) {
       } else if (page?.kind === "geometry" && page.imageSel) {
         const next = imageKey(page, key);
         if (next) setGeo(() => next);
+      } else if (page?.kind === "graphs" && sliderKey(page, key)) {
+        // A selected slider has the arrows, enter and esc.
+        const r = sliderKey(page, key)!;
+        if ("page" in r) setGraphs(() => r.page);
+        else {
+          const name = page.pickSlider!;
+          setSlider(name, (sl) => ({ ...sl, value: r.value }));
+          assign(name, r.value, true);
+          say(`${name} = ${r.value}`);
+        }
       } else if (page?.kind === "graphs" && key.k === "esc" && page.pick !== undefined && !page.tool && page.editing === null) {
         setGraphs((g) => ({ ...g, pick: undefined }));
       } else if (page?.kind === "graphs" && (page.geo?.tool || page.geo?.sel || page.geo?.mode) && geometryKey(geoOfGraph(page), key)) {
@@ -2910,7 +2934,7 @@ if (!fixed && type === "bounded" && pairNow) {
         }
       }
     },
-    [wizard, finance, page, defined, runEvaluate, runGraphEffect, setCalc, setGraphs, setLists, recalcLists, listsEffect, runPython, pyEdit, prgEdit, py, updatePage, shellPrint, takenFns],
+    [wizard, finance, page, defined, runEvaluate, runGraphEffect, setCalc, setGraphs, setLists, recalcLists, listsEffect, runPython, pyEdit, prgEdit, py, updatePage, shellPrint, takenFns, setSlider, assign, say],
   );
 
   /** Clear all: one empty Calculator page and no variables. The settings stay. */
@@ -3947,6 +3971,17 @@ if (!fixed && type === "bounded" && pairNow) {
         return setGraphs((q) => startConicTool(q, id.slice(6) as ConicFeature));
       }
       // 3D Graphing's own (graphs/view3d.ts): g3d: changes the page, g3dw: opens one of its dialogs.
+      if (id.startsWith("gslider:")) {
+        const sl = page?.kind === "graphs" ? page.sliders?.find((x) => x.name === page.pickSlider) : undefined;
+        if (!sl) return;
+        const what = id.slice(8);
+        if (what === "move") return setGraphs((g) => ({ ...g, moveSlider: true }));
+        if (what === "settings") return setWizard(sliderSettings(sl));
+        if (what === "animate" && sl.animating) assign(sl.name, sl.value, true);
+        return setSlider(sl.name, (x) =>
+          what === "delete" ? null : what === "animate" ? { ...x, animating: !x.animating } : { ...x, minimized: !x.minimized },
+        );
+      }
       if (id === "g3d:edit") return setGraphs((g) => editPicked3d(g));
       if (id === "g3d:hide" && page?.kind === "graphs" && heldByConditions([picked3d(page) ?? ""])) return;
       if (id.startsWith("g3d:")) return setGraphs((g) => graph3dView(g, id.slice(4)));
@@ -6411,6 +6446,11 @@ if (!fixed && type === "bounded" && pairNow) {
           );
           return;
         }
+        const slider = page?.kind === "graphs" ? pickedSlider(page) : undefined;
+        if (page?.kind === "graphs" && slider) {
+          showMenu(sliderMenu(slider, page.view === "3d"));
+          return;
+        }
         if (page?.kind === "graphs" && page.view === "3d") {
           // As on the 2D graph, the menu follows the pointer; without one it's for the selected surface.
           const under = surfaceHover.current;
@@ -6814,7 +6854,9 @@ if (!fixed && type === "bounded" && pairNow) {
             onDESettings={none}
             onSlider={none}
             onSliderTyped={none}
-            onSliderAction={none}
+            onSliderSelect={none}
+            onSliderMenu={none}
+            onSliderDrop={none}
             onSliderPlace={none}
             onCursor={none}
             onSelect={none}
@@ -8805,7 +8847,9 @@ if (!fixed && type === "bounded" && pairNow) {
                   ready={engineReady}
                   onTurn={(across, up) => setGraphs((g) => turn3d(g, across, up))}
                   {...sliderProps(setSlider, page.sliders)}
-                  onView={(id) => setGraphs((g) => graph3dView(g, id))}
+                  onSliderSelect={selectSlider}
+                  onSliderMenu={openSliderMenu}
+                  onView={(id) => setGraphs((g) => graph3dView(id.startsWith("pick:") ? unpickSlider(g) : g, id))}
                   onCursor={(cursor) => setGraphs((g) => ({ ...g, edit: { row: g.edit.row, cursor } }))}
                   onSelect={(a, b) => setGraphs((g) => ({ ...g, edit: selectBetween(g.edit, a, b) }))}
                   onParams={() => void runGraphEffect(page, { plotParams: true })}
@@ -8814,7 +8858,10 @@ if (!fixed && type === "bounded" && pairNow) {
                   onEdit={(name) => setGraphs((g) => editPicked3d({ ...g, view3d: { ...g.view3d, pick: name } }))}
                   onContext={(name) => {
                     surfaceHover.current = name;
-                    handleKey({ k: "ctxmenu" });
+                    if (page.pickSlider !== undefined) {
+                      flushSync(() => setGraphs(unpickSlider));
+                      latest.current.handleKey({ k: "ctxmenu" });
+                    } else handleKey({ k: "ctxmenu" });
                   }}
                 />
               )}
@@ -8841,12 +8888,15 @@ if (!fixed && type === "bounded" && pairNow) {
                   onToolX={onToolX} onBoundedPick={onBoundedPick}
                   onTraceStops={onTraceStops}
                   // A click off what's drawn lets that go too.
-                  onPick={(o) => setGraphs((g) => ({ ...clickObj(g, o), ...(g.geo?.sel ? { geo: { ...g.geo, sel: null } } : {}) }))}
+                  onPick={(o) => setGraphs((g) => ({ ...unpickSlider(clickObj(g, o)), ...(g.geo?.sel ? { geo: { ...g.geo, sel: null } } : {}) }))}
                   onHistory={() => openHistory(page)}
                   onHover={(t) => (graphHover.current = t)}
                   onContext={(t) => {
                     graphHover.current = t;
-                    handleKey({ k: "ctxmenu" });
+                    if (page.pickSlider !== undefined) {
+                      flushSync(() => setGraphs(unpickSlider));
+                      latest.current.handleKey({ k: "ctxmenu" });
+                    } else handleKey({ k: "ctxmenu" });
                   }}
                   onTextMove={(i, x, y) => setGraphs((g) => ({ ...g, texts: (g.texts ?? []).map((t, k) => (k === i ? { ...t, x, y } : t)) }))}
                   onShape={(n, text) => void runGraphEffect(page, { define: { n, text } })}
@@ -8887,16 +8937,9 @@ if (!fixed && type === "bounded" && pairNow) {
                   }}
                   onSliderTyped={(name, text) => void typedSlider(name, text, setSlider)}
                   onSliderPlace={(name, at) => setSlider(name, (sl) => ({ ...sl, at }))}
-                  onSliderAction={(name, action) => {
-                    const sl = page.sliders?.find((x) => x.name === name);
-                    if (!sl) return;
-                    if (action === "settings") setWizard(sliderSettings(sl));
-                    else if (action === "animate") {
-                      if (sl.animating) assign(name, sl.value, true);
-                      setSlider(name, (x) => ({ ...x, animating: !x.animating }));
-                    } else if (action === "minimize") setSlider(name, (x) => ({ ...x, minimized: !x.minimized }));
-                    else setSlider(name, () => null);
-                  }}
+                  onSliderSelect={selectSlider}
+                  onSliderMenu={openSliderMenu}
+                  onSliderDrop={() => setGraphs((g) => ({ ...g, moveSlider: undefined }))}
                   onCursor={(cursor) => setGraphs((g) => ({ ...g, edit: { row: g.edit.row, cursor } }))}
                   onSelect={(a, b) => setGraphs((g) => ({ ...g, edit: selectBetween(g.edit, a, b) }))}
                 />
@@ -9349,7 +9392,7 @@ function pageTakesEsc(page: Page | undefined, py: { status: PyStatus; canvas: Dr
     case "calculator":
       return page.sel !== null;
     case "graphs":
-      return Boolean(page.table && page.tableFocus) || page.tool !== null || page.editing !== null || page.pick !== undefined || Boolean(page.geo?.tool || page.geo?.sel || page.geo?.mode || page.zoomBox || page.mathDraw || page.pathPlot || page.selected || page.imageSel || page.placing || (page.view === "3d" && page.view3d?.mode));
+      return Boolean(page.table && page.tableFocus) || page.tool !== null || page.editing !== null || page.pick !== undefined || page.pickSlider !== undefined || Boolean(page.geo?.tool || page.geo?.sel || page.geo?.mode || page.zoomBox || page.mathDraw || page.pathPlot || page.selected || page.imageSel || page.placing || (page.view === "3d" && page.view3d?.mode));
     case "geometry":
       return Boolean(page.tool || page.sel || page.mode || page.multi?.length || page.imageSel);
     case "datastats":

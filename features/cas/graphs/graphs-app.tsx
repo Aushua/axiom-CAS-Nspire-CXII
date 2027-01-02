@@ -102,7 +102,9 @@ export function GraphsApp({
   onDESettings,
   onSlider,
   onSliderTyped,
-  onSliderAction,
+  onSliderSelect,
+  onSliderMenu,
+  onSliderDrop,
   onSliderPlace,
   onCursor,
   onSelect,
@@ -180,8 +182,12 @@ export function GraphsApp({
   onSlider: (name: string, value: number, final: boolean) => void;
   /** A value typed into a slider, as text. */
   onSliderTyped: (name: string, text: string) => void;
-  /** A choice from a slider's right-click menu (Move is handled here). */
-  onSliderAction: (name: string, action: "settings" | "animate" | "minimize" | "delete") => void;
+  /** A slider was pressed: select it, or with `toggle` unselect it if it already is. */
+  onSliderSelect: (name: string, toggle: boolean) => void;
+  /** A slider's ctrl menu was asked for with the mouse or a finger. */
+  onSliderMenu: (name: string) => void;
+  /** Move's click put the slider down. */
+  onSliderDrop: () => void;
   /** Move put a slider somewhere, as fractions of the graph's width and height. */
   onSliderPlace: (name: string, at: { x: number; y: number }) => void;
   onCursor: (c: Cursor) => void;
@@ -461,22 +467,9 @@ export function GraphsApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deKey stands for des and deSet
   }, [giac, ready, deKey, w]);
 
-  const [sliderMenu, setSliderMenu] = useState<{ name: string; x: number; y: number } | null>(null);
-  /** The slider last used, drawn in blue; the newest until one is touched. */
-  const [usedSlider, setUsedSlider] = useState<string | null>(null);
   const sliders = page.sliders ?? [];
-  const activeSlider = sliders.some((sl) => sl.name === usedSlider) ? usedSlider : (sliders.at(-1)?.name ?? null);
-  // New sliders take over: the first of a batch (a, then b) is the one in blue.
-  const sliderNames = sliders.map((sl) => sl.name).join(",");
-  const seenSliders = useRef(sliderNames);
-  useEffect(() => {
-    const before = new Set(seenSliders.current.split(","));
-    const added = sliderNames.split(",").find((n) => n && !before.has(n));
-    if (added) setUsedSlider(added);
-    seenSliders.current = sliderNames;
-  }, [sliderNames]);
   /** After Move: the slider follows the pointer until a click (or a tap) puts it down there. */
-  const [moving, setMoving] = useState<string | null>(null);
+  const moving = page.moveSlider ? (page.pickSlider ?? null) : null;
   // The graph under the pointer: drawn heavier, with its name beside the pointer, as the handheld shows it.
   const [hoverFn, setHoverFn] = useState<{ n: number; x: number; y: number; mode?: Grab["mode"] } | null>(null);
   // What else the pointer is over (an axis, a curve, a label, a text): its words beside the pointer, as the handheld writes them.
@@ -714,7 +707,7 @@ export function GraphsApp({
       e.stopPropagation();
       e.preventDefault();
       placeAt(moving, e);
-      setMoving(null);
+      onSliderDrop();
     },
     onPointerDown: (e: ReactPointerEvent) => {
       if (e.button !== 0) return;
@@ -1352,38 +1345,16 @@ export function GraphsApp({
             index={k}
             fs={fs}
             size={wholePage ? { w: size.sw, h: size.sh } : size}
-            active={sl.name === activeSlider}
-            onValue={(v, final) => {
-              setUsedSlider(sl.name);
-              onSlider(sl.name, v, final);
-            }}
-            onTyped={(text) => {
-              setUsedSlider(sl.name);
-              onSliderTyped(sl.name, text);
-            }}
-            onMenu={(x, y) => {
-              const r = box.current!.getBoundingClientRect();
-              setUsedSlider(sl.name);
-              setSliderMenu({ name: sl.name, x: x - r.left, y: y - r.top });
-            }}
+            active={sl.name === page.pickSlider}
+            onValue={(v, final) => onSlider(sl.name, v, final)}
+            onTyped={(text) => onSliderTyped(sl.name, text)}
+            onSelect={(toggle) => onSliderSelect(sl.name, toggle)}
+            onMenu={() => onSliderMenu(sl.name)}
           />
         ))}
         {/* Move takes the pointer wherever it is on the page. */}
         {wholePage && moving && <div className="absolute inset-0" />}
         </div>
-        {sliderMenu && (
-          <SliderMenu
-            slider={sliders.find((sl) => sl.name === sliderMenu.name)}
-            at={sliderMenu}
-            fs={fs}
-            onPick={(action) => {
-              setSliderMenu(null);
-              if (action === "move") setMoving(sliderMenu.name);
-              else onSliderAction(sliderMenu.name, action);
-            }}
-            onClose={() => setSliderMenu(null)}
-          />
-        )}
         <ConicMarks page={page} px={px} py={py} fs={fs} at={new Map([...pointAt, ...values.map((v) => [v.i, v] as const)])} measured={measured} font={markFont} shown={shown} />
         {(page.texts ?? []).map((t, i) => {
           // Plane Geometry alone shows only the texts put there (checked on a real CX II CAS).
