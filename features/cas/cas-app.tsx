@@ -8789,6 +8789,7 @@ if (!fixed && type === "bounded" && pairNow) {
                   onSelect={(a, b) => setGraphs((g) => ({ ...g, edit: selectBetween(g.edit, a, b) }))}
                   onParams={() => void runGraphEffect(page, { plotParams: true })}
                   onHover={(name) => (surfaceHover.current = name)}
+                  onEdit={(name) => setGraphs((g) => editPicked3d({ ...g, view3d: { ...g.view3d, pick: name } }))}
                   onContext={(name) => {
                     surfaceHover.current = name;
                     handleKey({ k: "ctxmenu" });

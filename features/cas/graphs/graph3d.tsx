@@ -55,6 +55,7 @@ export function Graph3D({
   onSliderAction,
   onHover,
   onContext,
+  onEdit,
 }: {
   page: GraphsPage;
   giac: Giac | null;
@@ -77,6 +78,8 @@ export function Graph3D({
   onHover: (name: string | null) => void;
   /** A right-click: the menu for the surface under it. */
   onContext: (name: string | null) => void;
+  /** A double-click on a surface or its label: back in its entry line. */
+  onEdit: (name: string) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -501,6 +504,10 @@ export function Graph3D({
       onView(`pick:${surfaceAt(e) ?? ""}`);
     },
     onPointerLeave: () => point(null),
+    onDoubleClick: (e: ReactMouseEvent) => {
+      const name = surfaceAt(e);
+      if (name) onEdit(name);
+    },
     onContextMenu: (e: ReactMouseEvent) => {
       e.preventDefault();
       const name = surfaceAt(e);
@@ -511,6 +518,29 @@ export function Graph3D({
   };
 
   const label = (name: string, look?: Look3D) => !look?.noLabel && !off.includes(name);
+  /** A surface's label works as the surface does: it selects, opens the menu and, double-clicked, edits. Its events stay off the view, which would turn it. */
+  const onLabel = (name: string) => ({
+    onPointerDown: (e: ReactPointerEvent) => e.stopPropagation(),
+    onPointerMove: (e: ReactPointerEvent) => {
+      e.stopPropagation();
+      if (e.pointerType === "mouse") point(name);
+    },
+    onPointerUp: (e: ReactPointerEvent) => {
+      e.stopPropagation();
+      if (e.button === 0) onView(`pick:${name}`);
+    },
+    onPointerLeave: () => point(null),
+    onDoubleClick: (e: ReactMouseEvent) => {
+      e.stopPropagation();
+      onEdit(name);
+    },
+    onContextMenu: (e: ReactMouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      point(name);
+      onContext(name);
+    },
+  });
   /** Beside a definition that isn't drawn, why not. */
   const why = (name: string) => {
     const what = refused.get(name);
@@ -527,7 +557,7 @@ export function Graph3D({
             {list
               .filter((s) => !s.hidden && label(`z${s.n}`, s.look))
               .map((s) => (
-                <span key={s.n} className="inline-flex items-center" style={{ color: lookNow(`z${s.n}`, s.look).fill ?? defaultFill(`z${s.n}`) }}>
+                <span key={s.n} {...onLabel(`z${s.n}`)} className="pointer-events-auto inline-flex cursor-pointer select-none items-center self-start" style={{ color: lookNow(`z${s.n}`, s.look).fill ?? defaultFill(`z${s.n}`) }}>
                   <b>z{s.n}</b>
                   <MathView row={[...chars("(x,y)="), ...s.row]} />
                   {why(`z${s.n}`)}
@@ -536,7 +566,7 @@ export function Graph3D({
             {plist
               .filter((s) => !s.hidden && label(`xp${s.n}`, s.look))
               .map((s) => (
-                <span key={`p${s.n}`} className="inline-flex flex-col" style={{ color: lookNow(`xp${s.n}`, s.look).fill ?? defaultFill(`xp${s.n}`) }}>
+                <span key={`p${s.n}`} {...onLabel(`xp${s.n}`)} className="pointer-events-auto inline-flex cursor-pointer select-none flex-col self-start" style={{ color: lookNow(`xp${s.n}`, s.look).fill ?? defaultFill(`xp${s.n}`) }}>
                   {["x", "y", "z"].map((c, i) => (
                     <span key={c} className="inline-flex items-center">
                       <b>
