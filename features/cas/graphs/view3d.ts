@@ -379,7 +379,12 @@ export function graph3dKey(p: GraphsPage, key: Key): GraphsPage | null {
     case "selectDown":
       return v.mode === "ztrace" ? traceStep3d(p, key.k === "selectUp" ? 1 : -1) : p;
     case "esc":
-      return v.mode ? setView(p, { mode: undefined }) : p;
+      if (v.mode) return setView(p, { mode: undefined });
+      return p.view3d?.pick ? setView(p, { pick: undefined }) : p;
+    // del takes away the selected surface, never one that wasn't picked.
+    case "backspace":
+    case "delete":
+      return p.view3d?.pick ? graph3dView(p, "delete") : p;
     case "char": {
       const c = key.c;
       if (c === "a") return graph3dView(p, "auto");

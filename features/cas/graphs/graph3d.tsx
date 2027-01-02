@@ -10,7 +10,7 @@
  * A drag turns the view, a click picks the surface under it for the
  * context menu, and Auto Rotation spins it here until it stops.
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { palette } from "@/shared/lib/tokens";
 import type { Giac } from "../engine/evaluate";
 import type { Cursor } from "../math/cursor";
@@ -53,6 +53,8 @@ export function Graph3D({
   onSlider,
   onSliderTyped,
   onSliderAction,
+  onHover,
+  onContext,
 }: {
   page: GraphsPage;
   giac: Giac | null;
@@ -71,6 +73,10 @@ export function Graph3D({
   onSlider: (name: string, value: number, final: boolean) => void;
   onSliderTyped: (name: string, text: string) => void;
   onSliderAction: (name: string, action: string) => void;
+  /** The surface under the mouse, for ctrl menu to act on. */
+  onHover: (name: string | null) => void;
+  /** A right-click: the menu for the surface under it. */
+  onContext: (name: string | null) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -201,6 +207,14 @@ export function Graph3D({
   // What was drawn where, back to front, so a click can find the surface on top.
   const hits = useRef<{ name: string; pts: [number, number][] }[]>([]);
   const viewKey = JSON.stringify(page.view3d ?? {});
+  const [hover, setHover] = useState<string | null>(null);
+  const point = (name: string | null) => {
+    setHover(name);
+    onHover(name);
+  };
+  // Leaving 3D Graphing mustn't leave a surface under a pointer that's gone.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only on unmount
+  useEffect(() => () => onHover(null), []);
 
   useEffect(() => {
     const c = canvas.current;
@@ -308,7 +322,9 @@ export function Graph3D({
           if (l.vary === "height") base = rampColour((corners.reduce((t, q) => t + q[2], 0) / 4 - zlo) / (zhi - zlo || 1));
           if (l.vary === "steepness") base = rampColour(1 - Math.abs(n[2] / len));
           const [r, gg, b] = lit(base, n, view.theta, view.phi, l.shading ?? LOOK.shading);
-          patch(corners, `rgba(${r},${gg},${b},${alpha})`, wire, s.name);
+          // The surface under the pointer, or the selected one, is drawn darker and solid.
+          const lift = s.name === hover || s.name === page.view3d?.pick;
+          patch(corners, lift ? `rgb(${Math.round(r * 0.7)},${Math.round(gg * 0.7)},${Math.round(b * 0.7)})` : `rgba(${r},${gg},${b},${alpha})`, wire, s.name);
         }
     }
 
@@ -441,17 +457,37 @@ export function Graph3D({
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- viewKey and looks stand for the view and the surfaces' looks
-  }, [size, surfaces, viewKey, looks, tints, theta]);
+  }, [size, surfaces, viewKey, looks, tints, theta, hover]);
+
+  const surfaceAt = (e: ReactMouseEvent): string | null => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const [px, py] = [e.clientX - r.left, e.clientY - r.top];
+    const inside = (pts: [number, number][]) => {
+      let c = false;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xi, yi] = pts[i]!;
+        const [xj, yj] = pts[j]!;
+        if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c;
+      }
+      return c;
+    };
+    return [...hits.current].reverse().find((h) => inside(h.pts))?.name ?? null;
+  };
 
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const pointer = {
     onPointerDown: (e: ReactPointerEvent) => {
+      if (e.button !== 0) return;
       drag.current = { x: e.clientX, y: e.clientY, moved: false };
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     },
     onPointerMove: (e: ReactPointerEvent) => {
       const d = drag.current;
-      if (!d || !size.w) return;
+      if (!d) {
+        if (e.pointerType === "mouse") point(surfaceAt(e));
+        return;
+      }
+      if (!size.w) return;
       const [dx, dy] = [e.clientX - d.x, e.clientY - d.y];
       if (!d.moved && Math.hypot(dx, dy) < 3) return;
       onTurn((dx / size.w) * 60, (-dy / size.h) * 45);
@@ -461,20 +497,16 @@ export function Graph3D({
       const d = drag.current;
       drag.current = null;
       if (!d || d.moved) return;
-      // A click picks the surface drawn on top under it, for the context menu.
-      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      const [px, py] = [e.clientX - r.left, e.clientY - r.top];
-      const inside = (pts: [number, number][]) => {
-        let c = false;
-        for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-          const [xi, yi] = pts[i]!;
-          const [xj, yj] = pts[j]!;
-          if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) c = !c;
-        }
-        return c;
-      };
-      const hit = [...hits.current].reverse().find((h) => inside(h.pts));
-      if (hit) onView(`pick:${hit.name}`);
+      // A click picks the surface drawn on top under it; off every surface, it lets go.
+      onView(`pick:${surfaceAt(e) ?? ""}`);
+    },
+    onPointerLeave: () => point(null),
+    onContextMenu: (e: ReactMouseEvent) => {
+      e.preventDefault();
+      const name = surfaceAt(e);
+      point(name);
+      if (!name) onView("pick:");
+      onContext(name);
     },
   };
 

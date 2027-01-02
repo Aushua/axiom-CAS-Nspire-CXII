@@ -3470,6 +3470,8 @@ if (!fixed && type === "bounded" && pairNow) {
   const recentUsed = useRef<Record<string, RecentItem[]>>({});
   /** What the pointer is over on a Graphs page (null: it isn't on the page), and what the open ctrl menu is for (graphs/targets.ts). */
   const graphHover = useRef<GraphTarget | null>(null);
+  /** The 3D surface under the mouse. */
+  const surfaceHover = useRef<string | null>(null);
   const graphCtx = useRef<GraphMenuFor>(PAGE);
   const noteRecent = (p: Page, id: string) => {
     if (/^(geoColour|geoLink|varpick|geoZoom|geoTrace)/.test(id) && !id.startsWith("geoTool:")) return;
@@ -6390,7 +6392,10 @@ if (!fixed && type === "bounded" && pairNow) {
           return;
         }
         if (page?.kind === "graphs" && page.view === "3d") {
-          showMenu(graph3dContextMenu(page, recentUsed.current.graphs ?? [], COLOUR_PALETTE));
+          // As on the 2D graph, the menu follows the pointer; without one it's for the selected surface.
+          const under = surfaceHover.current;
+          if (under) setGraphs((g) => graph3dView(g, `pick:${under}`));
+          showMenu(graph3dContextMenu(under ? { ...page, view3d: { ...page.view3d, pick: under } } : page, recentUsed.current.graphs ?? [], COLOUR_PALETTE));
           return;
         }
         // What's drawn on the graph: the object under the pointer, which becomes the selection as on a Geometry page, or the selected one.
@@ -8783,6 +8788,11 @@ if (!fixed && type === "bounded" && pairNow) {
                   onCursor={(cursor) => setGraphs((g) => ({ ...g, edit: { row: g.edit.row, cursor } }))}
                   onSelect={(a, b) => setGraphs((g) => ({ ...g, edit: selectBetween(g.edit, a, b) }))}
                   onParams={() => void runGraphEffect(page, { plotParams: true })}
+                  onHover={(name) => (surfaceHover.current = name)}
+                  onContext={(name) => {
+                    surfaceHover.current = name;
+                    handleKey({ k: "ctxmenu" });
+                  }}
                 />
               )}
               {view === "doc" && page?.kind === "graphs" && page.view !== "3d" && (
