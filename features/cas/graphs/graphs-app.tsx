@@ -247,13 +247,23 @@ export function GraphsApp({
           return raw;
         }
       : null;
+  /**
+   * Resampling runs one job at a time. Panning and zooming ask for a new one on every pointer move; any that a
+   * newer one has replaced before its turn is skipped, so the engine never builds up a backlog.
+   */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = (job: () => Promise<void>) => {
+    queue.current = queue.current.then(job).catch((e) => console.error(e));
+  };
   useEffect(() => {
     if (!giac || !ready) return;
     let cancelled = false;
-    void (async () => {
+    inTurn(async () => {
+      if (cancelled) return;
       const out: Samples[] = [];
       if (await onLists?.()) setRelisted((k) => k + 1);
       for (const f of page.functions) {
+        if (cancelled) return;
         if (f.hidden) continue;
         const key = `${fnName(page.id, f.n)}:${f.text}:${sliderKey}:${w.xmin},${w.xmax}`;
         if (crashed.current.has(key)) continue;
@@ -275,7 +285,7 @@ export function GraphsApp({
         // A graph let go after a drag is drawn from the engine again once its new definition is in.
         setShaped(null);
       }
-    })();
+    });
     return () => {
       cancelled = true;
     };
@@ -289,11 +299,14 @@ export function GraphsApp({
   useEffect(() => {
     if (!giac || !ready) return;
     let cancelled = false;
-    void (async () => {
+    inTurn(async () => {
       const out: RelGrid[] = [];
-      for (const r of relations) if (!r.hidden) out.push(await sampleGrid(giac, relName(page.id, r.n), r.n, w));
+      for (const r of relations) {
+        if (cancelled) return;
+        if (!r.hidden) out.push(await sampleGrid(giac, relName(page.id, r.n), r.n, w));
+      }
       if (!cancelled) setGrids(out);
-    })();
+    });
     return () => {
       cancelled = true;
     };
@@ -2292,11 +2305,13 @@ function drawEdge(
   grid: RelGrid,
   rel: GraphRelation,
   colour: string,
+  view: GraphWindow,
   lineWidth?: number,
 ) {
+  // Values were sampled over grid.w; they're placed in the window on screen, which may have moved since.
   const { nx, ny, vals, w } = grid;
-  const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
-  const py = (y: number) => ((w.ymax - y) / (w.ymax - w.ymin)) * H;
+  const px = (x: number) => ((x - view.xmin) / (view.xmax - view.xmin)) * W;
+  const py = (y: number) => ((view.ymax - y) / (view.ymax - view.ymin)) * H;
   const X = (i: number) => w.xmin + (i / nx) * (w.xmax - w.xmin);
   const Y = (j: number) => w.ymin + (j / ny) * (w.ymax - w.ymin);
   g.strokeStyle = colour;
@@ -2343,7 +2358,7 @@ function drawEdge(
 }
 
 /** An inequality's region, half its colour: what's under it shows through, as on the handheld (checked on a real CX II CAS). */
-function drawRegion(g: CanvasRenderingContext2D, W: number, H: number, { nx, ny, vals }: RelGrid, rel: GraphRelation, colour: string) {
+function drawRegion(g: CanvasRenderingContext2D, W: number, H: number, { nx, ny, vals, w }: RelGrid, rel: GraphRelation, colour: string, view: GraphWindow) {
   if (rel.op === "=") return;
   // One pixel per grid cell, scaled up with smoothing: a soft edge rather
   // than a staircase.
@@ -2368,7 +2383,9 @@ function drawRegion(g: CanvasRenderingContext2D, W: number, H: number, { nx, ny,
       }
     o.putImageData(img, 0, 0);
     g.imageSmoothingEnabled = true;
-    g.drawImage(off, 0, 0, W, H);
+    const px = (x: number) => ((x - view.xmin) / (view.xmax - view.xmin)) * W;
+    const py = (y: number) => ((view.ymax - y) / (view.ymax - view.ymin)) * H;
+    g.drawImage(off, px(w.xmin), py(w.ymax), px(w.xmax) - px(w.xmin), py(w.ymin) - py(w.ymax));
   }
 }
 
@@ -2381,7 +2398,7 @@ function drawPaper(g: CanvasRenderingContext2D, W: number, H: number, page: Grap
   if (page.hideAnalytic) return;
   for (const grid of grids) {
     const rel = (page.relations ?? []).find((r) => r.n === grid.n);
-    if (rel) drawRegion(g, W, H, grid, rel, relColour(page, rel.n));
+    if (rel) drawRegion(g, W, H, grid, rel, relColour(page, rel.n), w);
   }
 
   // Grid.
@@ -2494,7 +2511,7 @@ function draw(
     if (grid && rel) {
       g.save();
       g.globalAlpha = 0.28;
-      drawEdge(g, W, H, grid, rel, relColour(page, rel.n), Math.max(5, W * 0.014));
+      drawEdge(g, W, H, grid, rel, relColour(page, rel.n), page.window, Math.max(5, W * 0.014));
       g.restore();
     }
   }
@@ -2502,7 +2519,7 @@ function draw(
   // Relations' edges go under the axes.
   for (const grid of grids) {
     const rel = (page.relations ?? []).find((r) => r.n === grid.n);
-    if (rel) drawEdge(g, W, H, grid, rel, relColour(page, rel.n));
+    if (rel) drawEdge(g, W, H, grid, rel, relColour(page, rel.n), page.window);
   }
 
   // Axes, a tick per scale unit, the window's end values and the axis names.
