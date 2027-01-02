@@ -107,6 +107,10 @@ export type MenuAction =
 
 export type MenuItem = {
   label: string;
+  /** The label's own colour (the History Menu's graphs). */
+  colour?: string;
+  /** The list opens at the top right, as the History Menu does. */
+  corner?: boolean;
   action?: MenuAction;
   items?: MenuItem[];
   /** Set when the label or position is a guess. */

@@ -216,6 +216,7 @@ export function MenuOverlay({
             }}
             role="menu"
             {...OPEN}
+            style={items[0]?.corner ? { left: "auto", right: 0, minWidth: "18cqw" } : undefined}
             className="absolute left-0 top-0 max-h-full w-max min-w-[28cqw] max-w-[75cqw] origin-top-left overflow-y-auto border border-casRule bg-casScreen shadow-[0.6cqw_0.6cqw_0_rgba(0,0,0,0.12)] scrollbar-none"
           >
             <MoreArrow dir="up" />
@@ -374,7 +375,7 @@ function MenuRow({
         </span>
       )}
       {!item.bare && <span className="relative mr-[1.6cqw] shrink-0">{menuKey(index)}</span>}
-      <span className="relative flex-1">{item.label}</span>
+      <span className="relative flex-1" style={state === "selected" ? undefined : { color: item.colour }}>{item.label}</span>
       {item.hint && <span className="relative ml-[3cqw] text-[3.3cqw]">({item.hint})</span>}
       {item.items && (
         <svg aria-hidden viewBox="0 0 6 10" className="relative ml-[3cqw] h-[2.2cqw] w-[1.3cqw] shrink-0">

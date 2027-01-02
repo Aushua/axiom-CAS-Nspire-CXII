@@ -79,6 +79,7 @@ import { curveVariables } from "./graphs/variables";
 import { curveDefinition, curveSettings, deBody, deDefinition, fnBody, listDefinition, pageDefinitions, polarXY, sequenceCalls, sequenceDefinition } from "./graphs/definitions";
 import { graphName, graphsOf } from "./graphs/family";
 import { recognise } from "./graphs/mathdraw";
+import { historyMenu, openFromHistory } from "./graphs/history";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { graph3dDone, graph3dView, graph3dWizard, picked3d, refused3d, surfaceList, turn3d, undrawn3d } from "./graphs/view3d";
 import { feature as conicFeature, type ConicFeature } from "./graphs/conics";
@@ -476,6 +477,11 @@ export function CasApp() {
     const items = withKinds(menu, varKinds.current);
     setMenu({ items, state: openMenuOn(items) });
   }, []);
+  /** The entry line's History Menu, on the graph it shows. */
+  const openHistory = (p: GraphsPage) => {
+    const { menu, at } = historyMenu(p);
+    setMenu({ items: menu, state: { path: [at] } });
+  };
   const [wizard, setWizard] = useState<WizardState | null>(null);
   // A pack's dialog closed by anything but its own buttons (Esc, Cancel, another dialog) answers null, once.
   const openDialog = wizard?.wizard;
@@ -4448,7 +4454,7 @@ if (!fixed && type === "bounded" && pairNow) {
     (action: MenuAction | undefined) => {
       if (!action || hold(() => latest.current.runAction(action))) return;
       // Recent ▸ in the context menus: the last items used from the page's menu.
-      if (action.kind === "app" && (page?.kind === "geometry" || page?.kind === "graphs")) noteRecent(page, action.id);
+      if (action.kind === "app" && !action.id.startsWith("history:") && (page?.kind === "geometry" || page?.kind === "graphs")) noteRecent(page, action.id);
       // On a Notes page, the Calculations menu types into the current maths box (or a new one).
       if (page?.kind === "notes" && action.kind === "insert") notesApi.current?.insertMath(action.text.replaceAll(CARET, ""));
       else if (page?.kind === "notes" && action.kind === "template") notesApi.current?.template(action.template);
@@ -4467,6 +4473,7 @@ if (!fixed && type === "bounded" && pairNow) {
         if (need) setGeo((p) => (p.mode?.kind === "calculate" ? { ...p, mode: { ...p.mode, vars: { ...p.mode.vars, [need]: `=${name.replace("(", "")}` } } } : p));
         else pageKey({ k: "text", text: name });
       }
+      else if (action.id.startsWith("history:")) setGraphs((g) => openFromHistory(g, Number(action.id.slice(8))));
       else if (action.id === "insertProblem") setDoc(insertProblem);
       else if (action.id === "viewBack" || action.id === "viewForward") keyRef.current({ k: action.id === "viewBack" ? "prevPage" : "nextPage" });
       else if (action.id === "insertPageMenu") keyRef.current({ k: "insertPage" });
@@ -6786,6 +6793,7 @@ if (!fixed && type === "bounded" && pairNow) {
             onWindow={none}
             onToolX={none}
             onConfirm={none}
+            onHistory={none}
             onToolFn={none}
             onEditFn={none}
             onEditRel={none}
@@ -8788,6 +8796,7 @@ if (!fixed && type === "bounded" && pairNow) {
                   onCursor={(cursor) => setGraphs((g) => ({ ...g, edit: { row: g.edit.row, cursor } }))}
                   onSelect={(a, b) => setGraphs((g) => ({ ...g, edit: selectBetween(g.edit, a, b) }))}
                   onParams={() => void runGraphEffect(page, { plotParams: true })}
+                  onHistory={() => openHistory(page)}
                   onHover={(name) => (surfaceHover.current = name)}
                   onEdit={(name) => setGraphs((g) => editPicked3d({ ...g, view3d: { ...g.view3d, pick: name } }))}
                   onContext={(name) => {
@@ -8820,6 +8829,7 @@ if (!fixed && type === "bounded" && pairNow) {
                   onTraceStops={onTraceStops}
                   // A click off what's drawn lets that go too.
                   onPick={(o) => setGraphs((g) => ({ ...clickObj(g, o), ...(g.geo?.sel ? { geo: { ...g.geo, sel: null } } : {}) }))}
+                  onHistory={() => openHistory(page)}
                   onHover={(t) => (graphHover.current = t)}
                   onContext={(t) => {
                     graphHover.current = t;

@@ -18,6 +18,7 @@ import { selection } from "../math/editor";
 import { MathView } from "../math/render";
 import { chars } from "../math/tree";
 import type { GraphsPage } from "../state/document";
+import { HistoryButton } from "./history-button";
 import { SliderView } from "./sliders";
 import { basis, clipToRange, clipWhere, defaultFill, eyeAway, lit, LOOK, NEAR, num3, projector, rampColour, refused3d, resolve3d, STEP_DEG, tickStep, tinted, type Look3D } from "./view3d";
 
@@ -56,6 +57,7 @@ export function Graph3D({
   onHover,
   onContext,
   onEdit,
+  onHistory,
 }: {
   page: GraphsPage;
   giac: Giac | null;
@@ -80,6 +82,8 @@ export function Graph3D({
   onContext: (name: string | null) => void;
   /** A double-click on a surface or its label: back in its entry line. */
   onEdit: (name: string) => void;
+  /** The entry line's History Menu button. */
+  onHistory: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -617,6 +621,7 @@ export function Graph3D({
         <div className="absolute inset-x-0 top-0 flex min-h-[9cqw] items-center gap-[0.4em] border-b-[0.3cqw] border-casStrip bg-casScreen py-[1cqw] pl-[4.4cqw] pr-[2cqw] text-[4.4cqw]">
           <MathView row={chars(`z${page.editing}(x,y)=`)} />
           <MathView row={page.edit.row} cursor={page.edit.cursor} selection={selection(page.edit)} onPick={onCursor} onSelect={onSelect} />
+          <HistoryButton onClick={onHistory} />
         </div>
       )}
       {page.editing !== null && page.entryKind === "zp" && page.parDraft && (
@@ -649,6 +654,7 @@ export function Graph3D({
           >
             …
           </button>
+          <HistoryButton onClick={onHistory} />
         </div>
       )}
     </div>

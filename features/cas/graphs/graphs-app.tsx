@@ -42,6 +42,7 @@ import type { Highlight } from "../screen/highlights";
 import { FlagBadge, flagHex } from "../screen/flag";
 import { PagePicture } from "../screen/page-picture";
 import { RENAME_IN } from "../engine/translate";
+import { HistoryButton } from "./history-button";
 import { FunctionTable } from "../table/function-table";
 import { familySizes, graphName, graphsOf, memberIndex, ownerFn } from "./family";
 import { openTable, sortFns, type TableFn } from "../table/fn-table";
@@ -86,6 +87,7 @@ export function GraphsApp({
   onMathDraw,
   onPick,
   onHover,
+  onHistory,
   onContext,
   onTextMove,
   onShape,
@@ -141,6 +143,8 @@ export function GraphsApp({
   onMathDraw?: (pts: [number, number][]) => void;
   /** A click on an object (a graph, a graph's label, a text: graphs/targets.ts) or on empty space (null). */
   onPick?: (o: GraphObj | null) => void;
+  /** The entry line's History Menu button. */
+  onHistory: () => void;
   /** The pointer is over this (null: it left the page), for the ctrl menu. */
   onHover?: (t: GraphTarget | null) => void;
   /** A right-click on this: its ctrl menu, as ctrl+menu with the pointer there. */
@@ -1475,6 +1479,7 @@ export function GraphsApp({
                 />
               </>
             )}
+            <HistoryButton onClick={onHistory} />
           </div>
         )}
       </div>
