@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Key } from "../keys";
 import { newPage, type GraphsPage } from "../state/document";
 import { familySizes, graphName, graphText } from "./family";
-import { deY, graphKey, graphTableKey, openParametric, openPolar, openPSurface, openScatter, PLOT_PARAMS, startTool, traceMove } from "./graph-keys";
+import { conicTargets, deY, graphKey, graphTableKey, openParametric, openPolar, openPSurface, openScatter, PLOT_PARAMS, startConicTool, startTool, traceMove } from "./graph-keys";
 import { parNames, STANDARD } from "./model";
 
 const graphs = () => newPage("graphs") as GraphsPage;
@@ -169,5 +169,45 @@ describe("dy/dx", () => {
     const moved = graphKey({ ...tool, tool: { kind: "dydx", fn: 1, x: 2 } }, { k: "enter" });
     expect(moved.effect).toEqual({ slope: { fn: 1, x: 2 } });
     expect(moved.page.tool).toBeNull();
+  });
+});
+
+describe("Analyze Conics graph choice", () => {
+  const rel = (n: number, text: string, extra: Partial<NonNullable<GraphsPage["relations"]>[number]> = {}) => ({ n, text, row: [], op: "=" as const, ...extra });
+  const page = (): GraphsPage => ({
+    ...graphs(),
+    editing: 2,
+    placing: true,
+    relations: [
+      rel(1, "y=x"),
+      rel(2, "x^2+y^2=16"),
+      rel(3, "(x-1)^2+y^2=9", { hidden: true }),
+      rel(4, "x^2/4+y^2=1"),
+      rel(5, "x^2+y^2<4", { op: "<" }),
+    ],
+  });
+
+  it("starts with a conic choice and nothing marked before one is confirmed", () => {
+    const started = startConicTool(page(), "radius");
+    expect(conicTargets(started)).toEqual([2, 4]);
+    expect(started.tool).toEqual({ kind: "conic", feature: "radius" });
+    expect(started.editing).toBeNull();
+    expect(started.placing).toBeUndefined();
+    expect(graphKey(started, { k: "enter" })).toEqual({ page: started, effect: null });
+  });
+
+  it("cycles only visible conic candidates with the arrows, confirms on Enter and cancels on Esc", () => {
+    const started = startConicTool(page(), "radius");
+    const first = graphKey(started, { k: "down" });
+    expect(first.page.tool).toMatchObject({ kind: "conic", rel: 2 });
+    const second = graphKey(first.page, { k: "down" });
+    expect(second.page.tool).toMatchObject({ kind: "conic", rel: 4 });
+    const wrapped = graphKey(second.page, { k: "right" });
+    expect(wrapped.page.tool).toMatchObject({ kind: "conic", rel: 2 });
+
+    const chosen = graphKey({ ...second.page, tool: second.page.tool! }, { k: "enter" });
+    expect(chosen.effect).toEqual({ conic: { feature: "radius", rel: 4 } });
+    expect(chosen.page.marks).toBe(started.marks);
+    expect(graphKey(chosen.page, { k: "esc" })).toEqual({ page: { ...chosen.page, tool: null }, effect: null });
   });
 });

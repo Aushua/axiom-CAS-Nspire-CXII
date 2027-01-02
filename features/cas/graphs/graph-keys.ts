@@ -9,6 +9,7 @@ import { graphsOf } from "./family";
 import { boxWindow, fnName, isPar, pixelAt, pixelOf, PLOT_PX, snapToPixel, zoomAbout, type AnalyzeKind, type TraceStop } from "./model";
 import { openTable, sortFns, tableKey, type TableFn, type TableResult } from "../table/fn-table";
 import { graph3dKey, picked3d } from "./view3d";
+import type { ConicFeature } from "./conics";
 
 /**
  * The Graphs page's response to a key. Defining a function and finishing an
@@ -31,6 +32,8 @@ export type GraphEffect =
   | { analyze: { type: AnalyzeKind; fn: number; other?: number; a: number; b: number } }
   /** dy/dx at x of function fn, left on the graph. */
   | { slope: { fn: number; x: number } }
+  /** A chosen relation for an Analyze Conics feature; the shell checks that it is a conic. */
+  | { conic: { feature: ConicFeature; rel: number } }
   | null;
 
 /**
@@ -234,6 +237,23 @@ export function graphKey(
 
   if (p.tool) {
     const tool = p.tool;
+    // Analyze Conics: pick which curve to analyse (click on the canvas, or arrows + Enter; Esc cancels).
+    if (tool.kind === "conic") {
+      if (key.k === "esc") return done({ tool: null });
+      const list = conicTargets(p);
+      if (key.k === "up" || key.k === "down" || key.k === "left" || key.k === "right") {
+        if (!list.length) return done({});
+        const at = tool.rel === undefined ? -1 : list.indexOf(tool.rel);
+        const back = key.k === "up" || key.k === "left";
+        const next = at < 0 ? (back ? list.length - 1 : 0) : (at + (back ? -1 : 1) + list.length) % list.length;
+        return done({ tool: { ...tool, rel: list[next]! } });
+      }
+      if (key.k === "enter" && tool.rel !== undefined && list.includes(tool.rel)) {
+        // Keep the prompt up until the engine confirms the pick; the conic effect clears it.
+        return done({}, { conic: { feature: tool.feature, rel: tool.rel } });
+      }
+      return done({});
+    }
     // Bounded Area: up/down cycles the graph under the question, axes included (handheld).
     if (tool.kind === "bounds" && tool.type === "bounded" && (key.k === "up" || key.k === "down") && (tool.stage === "graph" || tool.stage === "graph2")) {
     const list = [...graphsOf(p), -1, -2].filter((n) => (tool.stage === "graph" ? n !== tool.other : n !== tool.fn));
@@ -605,6 +625,18 @@ function traceTargets(p: GraphsPage): { kind: "fn" | "rel" | "par"; n: number; p
 
 /** Where Graph Trace starts on a parametric curve (t = 0.608 on 0 ≤ t ≤ 6.28, as on the handheld). */
 export const parStart = (c: { tmin: number; tmax: number }) => c.tmin + (c.tmax - c.tmin) * 0.0968;
+
+/** Visible equality relations that may be conics (the engine makes the final check), in ↑/↓ order. */
+export function conicTargets(p: Pick<GraphsPage, "relations">): number[] {
+  return (p.relations ?? [])
+    .filter((r) => !r.hidden && r.op === "=" && /[xy]\s*\^\s*\(?\s*2|[xy]\s*\*?\s*[xy]\b/.test(r.text))
+    .map((r) => r.n);
+}
+
+/** Start Analyze Conics: nothing is analysed until a conic is clicked or chosen with Enter. */
+export function startConicTool(p: GraphsPage, feature: ConicFeature): GraphsPage {
+  return { ...p, editing: null, placing: undefined, tool: { kind: "conic", feature } };
+}
 
 /**
  * Start an Analyze Graph tool, or Graph Trace, on the first visible function

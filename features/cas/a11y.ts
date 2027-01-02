@@ -66,6 +66,7 @@ export function toolSaid(tool: Tool | null): string {
     return tool.stage === "graph" ? `which graph? ${graphName(tool.fn)}` : `${graphName(tool.fn)}, ${tool.stage} bound? x ${fmt3(tool.x)}`;
   if (tool.kind === "trace" && tool.curve) return tool.curve.kind === "rel" ? `rel${tool.curve.n}` : `x${tool.curve.n}, y${tool.curve.n}, t ${fmt3(tool.curve.at)}`;
   if (tool.kind === "dydx") return `${graphName(tool.fn)}, position? x ${fmt3(tool.x)}`;
+  if (tool.kind === "conic") return tool.rel === undefined ? "which conic? Click a conic, or use the arrow keys and Enter" : `which conic? rel${tool.rel}`;
   // Graph Trace at a zero, minimum, maximum or the y-intercept names it, as its label on screen does.
   const stop = tool.kind === "trace" ? stopAt(tool) : undefined;
   return `${graphName(tool.fn)}, x ${fmt3(tool.x)}${stop ? `, ${stop.label}` : ""}`;

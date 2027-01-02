@@ -8,6 +8,7 @@ import { shareFragment } from "../features/cas/files/share";
 import { parse } from "../features/cas/math/ast";
 import { astToRow } from "../features/cas/math/tree";
 import { newPage, type GraphsPage } from "../features/cas/state/document";
+import { STANDARD } from "../features/cas/graphs/model";
 import { installAssistant, keyWithAnswer, openCalculator, openGraphs, slowEngine, type Tools } from "./helpers";
 
 /** Run in the page: a click on the graph, left of and under its middle, with the engine's next answer. */
@@ -570,6 +571,9 @@ describe("pages", () => {
     const box = (await screen.getByRole("img", /^Graph of/).boundingBox())!;
     await menu.tap();
     for (const item of [/Analyze Graph/, /Analyze Conics/, /Radius/]) await screen.getByRole("menuitem", item).tap();
+    await expect(screen.getByText("which conic?", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("menu")).toHaveCount(0);
+    for (const k of ["ArrowDown", "Enter"]) await calculator.press(k);
     await screen.getByRole("status").filter({ hasText: "radius of rel1: 7. Click where it goes" }).waitFor();
     // On the graph, and then the keypad's 7 key.
     const sevens = screen.getByText("7", { exact: true });
@@ -586,8 +590,69 @@ describe("pages", () => {
     // One that a circle hasn't got: said, with no error to put away.
     await menu.tap();
     for (const item of [/Analyze Graph/, /Analyze Conics/, /Asymptotes/]) await screen.getByRole("menuitem", item).tap();
+    await expect(screen.getByRole("menu")).toHaveCount(0);
+    for (const k of ["ArrowDown", "Enter"]) await calculator.press(k);
     await expect(screen.getByText("No asymptotes to mark on a circle").first()).toBeVisible();
     await expect(screen.getByRole("alertdialog")).toHaveCount(0);
+  });
+
+  test("Analyze Conics asks which graph to analyse and marks only the clicked or keyboard-chosen conic", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const menu = screen.getByRole("group", "Keypad").getByRole("button", "menu");
+    const status = screen.getByRole("status");
+    const enterRelation = async (text: string, n: number) => {
+      await menu.tap();
+      for (const item of [/Graph Entry\/Edit$/, /Relation$/]) await screen.getByRole("menuitem", item).tap();
+      await expect(screen.getByRole("menu")).toHaveCount(0);
+      for (let i = 0; i < text.length; i++) {
+        await calculator.press(text[i]!);
+        if (text[i] === "2" && text[i - 1] === "^") await calculator.press("ArrowRight");
+      }
+      await calculator.press("Enter");
+      await status.filter({ hasText: `Plotted rel${n}` }).waitFor();
+    };
+    await enterRelation("x^2+12x+32+y^2=0", 1);
+    await enterRelation("x^2-10x+16+y^2=0", 2);
+
+    // Choosing a feature opens the handheld's graph-choice step and Esc leaves without marking anything.
+    await menu.tap();
+    for (const item of [/Analyze Graph/, /Analyze Conics/, /Vertices/]) await screen.getByRole("menuitem", item).tap();
+    await screen.getByText("which conic?", { exact: true }).waitFor();
+    await calculator.press("Escape");
+    await screen.getByText("which conic?", { exact: true }).waitFor({ state: "hidden" });
+    const afterEscSaid = await status.textContent();
+
+    // rel2 is not the first relation: click its rightmost point (8, 0), then click where its value goes.
+    await menu.tap();
+    for (const item of [/Analyze Graph/, /Analyze Conics/, /Radius/]) await screen.getByRole("menuitem", item).tap();
+    await screen.getByText("which conic?", { exact: true }).waitFor();
+    const box = (await screen.getByRole("img", /^Graph of/).boundingBox())!;
+    const at = (x: number, y: number) => ({
+      x: box.x + ((x - STANDARD.xmin) / (STANDARD.xmax - STANDARD.xmin)) * box.width,
+      y: box.y + ((STANDARD.ymax - y) / (STANDARD.ymax - STANDARD.ymin)) * box.height,
+    });
+    const curve = at(8, 0);
+    await browser.mouse.move(curve.x, curve.y);
+    await browser.mouse.down();
+    await browser.mouse.up();
+    await status.filter({ hasText: "radius of rel2: 3" }).waitFor();
+    const rel2Said = await status.textContent();
+    const spot = at(-7, 4);
+    await browser.mouse.move(spot.x, spot.y);
+    await browser.mouse.down();
+    await browser.mouse.up();
+
+    // With the keyboard, the first Down press highlights rel1 and Enter chooses it.
+    await menu.tap();
+    for (const item of [/Analyze Graph/, /Analyze Conics/, /Radius/]) await screen.getByRole("menuitem", item).tap();
+    await expect(screen.getByRole("menu")).toHaveCount(0);
+    for (const k of ["ArrowDown", "Enter"]) await calculator.press(k);
+    await status.filter({ hasText: "radius of rel1: 2" }).waitFor();
+
+    expect(afterEscSaid).not.toContain("vertex, rel");
+    expect(rel2Said).toContain("radius of rel2: 3");
+    expect(rel2Said).not.toContain("radius of rel1");
   });
 
   test("everything about a tilted hyperbola: labels with no room are left out, and one shows while the pointer is on its point", async ({ app, screen, browser }) => {
@@ -604,6 +669,8 @@ describe("pages", () => {
     for (const [item, said] of [[/Vertices/, "vertex, rel1"], [/Foci/, "focus, rel1"], [/Axes of Symmetry/, "axis of symmetry"], [/Directrix/, "directrix"], [/Asymptotes/, "asymptote"], [/Latus Rectum/, "latus rectum"]] as const) {
       await menu.tap();
       for (const m of [/Analyze Graph/, /Analyze Conics/, item]) await screen.getByRole("menuitem", m).tap();
+      await expect(screen.getByRole("menu")).toHaveCount(0);
+      for (const k of ["ArrowDown", "Enter"]) await calculator.press(k);
       await screen.getByRole("status").filter({ hasText: said }).waitFor();
     }
     // The marks' labels: which are seen, and how many pairs of those cover each other by more than their edges.
@@ -638,6 +705,8 @@ describe("pages", () => {
     await calculator.press("Enter");
     await menu.tap();
     for (const m of [/Analyze Graph/, /Analyze Conics/, /Directrix/]) await screen.getByRole("menuitem", m).tap();
+    await expect(screen.getByRole("menu")).toHaveCount(0);
+    for (const k of ["ArrowDown", "Enter"]) await calculator.press(k);
     await screen.getByRole("status").filter({ hasText: "directrix" }).waitFor();
 
     /** How far each equation runs past the graph's sides, in px. */

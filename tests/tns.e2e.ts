@@ -604,6 +604,9 @@ describe("tns files", () => {
 
     await keypad.getByRole("button", "menu").tap();
     for (const item of [/Analyze Graph/, /Analyze Conics/, /Vertices/]) await screen.getByRole("menuitem", item).tap();
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await expect(screen.getByRole("menu")).toHaveCount(0);
+    for (const key of ["ArrowDown", "Enter"]) await calculator.press(key);
     const status = screen.getByRole("status");
     await status.filter({ hasText: "vertex" }).waitFor();
     const said = await status.textContent();
@@ -626,6 +629,9 @@ describe("tns files", () => {
 
     await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
     for (const item of [/Analyze Graph/, /Analyze Conics/, /Vertices/]) await screen.getByRole("menuitem", item).tap();
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await expect(screen.getByRole("menu")).toHaveCount(0);
+    for (const key of ["ArrowDown", "Enter"]) await calculator.press(key);
 
     await expect(screen.getByRole("status")).toHaveText("vertex, rel1: (2.646, 0). vertex, rel1: (-2.646, 0)");
   });

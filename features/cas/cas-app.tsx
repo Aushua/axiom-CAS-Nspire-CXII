@@ -65,6 +65,8 @@ import {
   zoomBoxAt,
   openRelation,
   startTool,
+  conicTargets,
+  startConicTool,
   graphTableKey,
   pageTableFns,
   type GraphEffect,
@@ -1899,6 +1901,7 @@ export function CasApp() {
 
   /** The latest Analyze Graph result, for the assistant's analyze_graph (null: nothing found). */
   const analyzed = useRef<Mark | null>(null);
+  const conicBusy = useRef(false);
   const graphEffect = useCallback(
     async (e: CasEngine, giac: Giac, p: GraphsPage, effect: NonNullable<GraphEffect>) => {
       // The page's own copies of its curves are in its Graphing Angle; a range typed with them is in the document's, as the one offered is.
@@ -2238,6 +2241,45 @@ export function CasApp() {
         if (!mark) return setError(`Error: ${graphName(fn)}(x) has no slope at x = ${pageNumber(withDigits(p, settings), x)}`);
         setGraphs((g) => (g.marks.some((m) => sameMark(m, mark)) ? g : { ...g, marks: [...g.marks, mark] }));
         say(markSaid(mark));
+      } else if ("conic" in effect) {
+        const { feature: f, rel: relN } = effect.conic;
+        const r = (p.relations ?? []).find((q) => q.n === relN);
+        if (!r || r.hidden || r.op !== "=" || conicBusy.current) return;
+        conicBusy.current = true;
+        try {
+          const k = await conicOf(giac, relName(p.id, r.n), settings.mode === "approx");
+          // Not a real (non-degenerate) conic: keep asking so the student can pick another curve or press Esc.
+          if (!k) {
+            const msg = `rel${r.n} isn't a conic. Choose another curve, or press Esc to cancel.`;
+            toast(msg);
+            say(msg);
+            return;
+          }
+          const res = conicFeature(k, f, conicDecimal(p, settings));
+          if (!res) {
+            update("graphs", (q) => ({ ...q, tool: q.tool?.kind === "conic" ? null : q.tool }), p.id);
+            // The handheld says nothing at all here (checked on a real CX II CAS), which leaves a student wondering, and one
+            // with a screen reader not knowing: a word at the foot of the page, but no error to put away.
+            toast(`No ${{ latus: "latus rectum", axes: "axes of symmetry" }[f as string] ?? f} to mark on ${k.kind === "ellipse" ? "an" : "a"} ${k.kind}`);
+            return;
+          }
+          const w = p.window;
+          const under = p.marks.filter((m) => m.kind === "value" && m.at).length;
+          const marks: Mark[] = [
+            ...res.points.map((q, i) => ({ kind: "point" as const, fn: 0, rel: r.n, ...q, i })),
+            ...res.lines.map((l, i) => ({ kind: "line" as const, rel: r.n, ...l, i })),
+            ...res.chords.map((c, i) => ({ kind: "chord" as const, rel: r.n, ...c, i })),
+            ...res.values.map((v) => ({ kind: "value" as const, rel: r.n, ...v, at: [w.xmin + (w.xmax - w.xmin) * 0.12, w.ymax - (w.ymax - w.ymin) * (0.1 + 0.12 * under)] as [number, number] })),
+          ];
+          const fresh = marks.filter((m) => !p.marks.some((o) => sameMark(o, m)));
+          const placing = fresh.some((m) => m.kind === "value") || undefined;
+          update("graphs", (q) => (q.tool?.kind !== "conic" || q.tool.feature !== f ? q : { ...q, tool: null, marks: [...q.marks, ...marks.filter((m) => !q.marks.some((o) => sameMark(o, m)))], placing, ...(placing ? { editing: null } : {}) }), p.id);
+          say(marks.map(markSaid).join(". ") + (placing ? ". Click where it goes, or move it with the arrows and press Enter." : ""));
+        } catch (err) {
+          setError(errorText(err));
+        } finally {
+          conicBusy.current = false;
+        }
       } else {
         const { type, a, b } = effect.analyze;
         let fn = effect.analyze.fn;
@@ -2295,7 +2337,7 @@ if (!fixed && type === "bounded" && pairNow) {
         }
       }
     },
-    [settings, setGraphs, say, offerSliders],
+    [settings, setGraphs, say, offerSliders, update],
   );
   /**
    * An entry on a Graphs page is worked out as a Calculator one is: keys wait for it, and Esc ends it, with its line
@@ -2305,7 +2347,7 @@ if (!fixed && type === "bounded" && pairNow) {
     async (p: GraphsPage, effect: GraphEffect, was?: GraphsPage) => {
       const e = engine.current;
       if (!e || !effect) return;
-      if ("analyze" in effect || "slope" in effect || "plotParams" in effect) return graphEffect(e, e.giac, p, effect);
+      if ("conic" in effect || "analyze" in effect || "slope" in effect || "plotParams" in effect) return graphEffect(e, e.giac, p, effect);
       const done = begin();
       try {
         // Once it's ended, what's left of it never goes on, to say something else went wrong.
@@ -3895,44 +3937,15 @@ if (!fixed && type === "bounded" && pairNow) {
     }
   };
 
-  /**
-   * Analyze Conics on the page's conic: the first shown relation that is one
-   * (its coefficients read from the engine), the result added as marks.
-   */
-  const analyzeConic = async (f: ConicFeature) => {
-    const e = engine.current;
-    const g = page?.kind === "graphs" ? page : null;
-    if (!e || !g) return;
-    for (const r of g.relations ?? []) {
-      if (r.hidden || r.op !== "=") continue;
-      const k = await conicOf(e.giac, relName(g.id, r.n), settings.mode === "approx");
-      if (!k) continue;
-      const res = conicFeature(k, f, conicDecimal(g, settings));
-      // The handheld says nothing at all here (checked on a real CX II CAS), which leaves a student wondering, and one
-      // with a screen reader not knowing: a word at the foot of the page, but no error to put away.
-      if (!res) return void toast(`No ${{ latus: "latus rectum", axes: "axes of symmetry" }[f as string] ?? f} to mark on ${k.kind === "ellipse" ? "an" : "a"} ${k.kind}`);
-      // A value goes where it's clicked, as on the handheld (placing); until then, and for a student with no pointer,
-      // it's in from the top left, under any already there.
-      const w = g.window;
-      const under = g.marks.filter((m) => m.kind === "value" && m.at).length;
-      const marks: Mark[] = [
-        ...res.points.map((q, i) => ({ kind: "point" as const, fn: 0, rel: r.n, ...q, i })),
-        ...res.lines.map((l, i) => ({ kind: "line" as const, rel: r.n, ...l, i })),
-        ...res.chords.map((c, i) => ({ kind: "chord" as const, rel: r.n, ...c, i })),
-        ...res.values.map((v) => ({ kind: "value" as const, rel: r.n, ...v, at: [w.xmin + (w.xmax - w.xmin) * 0.12, w.ymax - (w.ymax - w.ymin) * (0.1 + 0.12 * under)] as [number, number] })),
-      ];
-      const fresh = marks.filter((m) => !g.marks.some((o) => sameMark(o, m)));
-      const placing = fresh.some((m) => m.kind === "value") || undefined;
-      setGraphs((q) => ({ ...q, marks: [...q.marks, ...marks.filter((m) => !q.marks.some((o) => sameMark(o, m)))], placing, ...(placing ? { tool: null, editing: null } : {}) }));
-      say(marks.map(markSaid).join(". ") + (placing ? ". Click where it goes, or move it with the arrows and press Enter." : ""));
-      return;
-    }
-    setError("Error: No conic on this page: enter one as a relation, such as x^2+y^2=4");
-  };
-
   const graphAction = useCallback(
     (id: string) => {
-      if (id.startsWith("conic:")) return void analyzeConic(id.slice(6) as ConicFeature);
+      // Analyze Conics: choose the feature first, then the conic on the canvas (or with arrows + Enter).
+      if (id.startsWith("conic:")) {
+        const g = page?.kind === "graphs" && page.view !== "3d" ? page : null;
+        if (!g) return;
+        if (!conicTargets(g).length) return setError("Error: No conic on this page: enter one as a relation, such as x^2+y^2=4");
+        return setGraphs((q) => startConicTool(q, id.slice(6) as ConicFeature));
+      }
       // 3D Graphing's own (graphs/view3d.ts): g3d: changes the page, g3dw: opens one of its dialogs.
       if (id === "g3d:edit") return setGraphs((g) => editPicked3d(g));
       if (id === "g3d:hide" && page?.kind === "graphs" && heldByConditions([picked3d(page) ?? ""])) return;
@@ -8853,6 +8866,12 @@ if (!fixed && type === "bounded" && pairNow) {
                         ? { ...g, tool: { ...g.tool, fn: n, ...(pick ? { stage: "lower" as const, x: pick.x } : {}) } }
                         : g,
                     )
+                  }
+                  onConicPick={(n) => {
+                    if (page.tool?.kind === "conic") void runGraphEffect(page, { conic: { feature: page.tool.feature, rel: n } });
+                  }}
+                  onConicHover={(n) =>
+                    setGraphs((g) => (g.tool?.kind === "conic" && g.tool.rel !== n ? { ...g, tool: { ...g.tool, rel: n } } : g))
                   }
                   onConfirm={confirmTool}
                   onPlace={(x, y, done) => setGraphs((g) => ({ ...placeValue(g, x, y), ...(done ? { placing: undefined } : {}) }))}

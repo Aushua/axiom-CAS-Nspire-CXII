@@ -8,6 +8,7 @@
 import { geoFormat, labelNumber } from "../geometry/numeric";
 import { chars, type Row } from "../math/tree";
 import { memberIndex, ownerFn } from "./family";
+import type { ConicFeature } from "./conics";
 
 export type GraphWindow = {
   xmin: number;
@@ -143,7 +144,9 @@ export type Tool =
    * the lower and upper bounds.
    */
   | { kind: "bounds"; type: AnalyzeKind; fn: number; stage: "graph" | "graph2" | "lower" | "upper" | "done"; lower?: number; x: number; other?: number }
-  | { kind: "dydx"; fn: number; x: number };
+  | { kind: "dydx"; fn: number; x: number }
+  /** Analyze Conics after its menu item: rel is the conic highlighted under the pointer or with the arrows. */
+  | { kind: "conic"; feature: ConicFeature; rel?: number };
 
 /** gone: its graph has changed and the result isn't there now (no zero between the bounds): kept, not shown, and back when it is (checked on a real CX II CAS). */
 export type Mark = { gone?: true } & (

@@ -29,14 +29,14 @@ import {
   type RelGrid,
 } from "./analyze";
 import { formatFloat } from "../engine/format";
-import { placingValue } from "./graph-keys";
+import { conicTargets, placingValue } from "./graph-keys";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { autoColour, conditionColour, dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
 import { acrossWindow, autoScale, deName, endNumber, fnName, isPar, isStandardWindow, labelRow, pageNumber, parNames, placePointLabels, relName, stopAt, tickNumber, wheelZoom, type GraphWindow, type Samples, type TraceStop, belowOthers } from "./model";
 import { graphSaid } from "../a11y";
 import { axesColour } from "./conditions";
-import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type AxisPart, type GraphObj, type GraphTarget, type Labelled } from "./targets";
+import { curveDistance, isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type AxisPart, type GraphObj, type GraphTarget, type Labelled } from "./targets";
 import { seqTerms, type SeqTerms } from "./sequence";
 import type { Highlight } from "../screen/highlights";
 import { FlagBadge, flagHex } from "../screen/flag";
@@ -82,6 +82,7 @@ export function GraphsApp({
   onPlace,
   onWindow,
   onToolX, onBoundedPick = noopPick,
+  onConicPick, onConicHover,
   onTraceStops,
   onBox,
   onMathDraw,
@@ -137,6 +138,9 @@ export function GraphsApp({
   /** The mouse moved a trace point or a bound. */
   onToolX: (x: number) => void;
   onBoundedPick?: (n: number, x?: number) => void;
+  /** Analyze Conics: a conic curve was clicked, or the pointer moved over relation n. */
+  onConicPick?: (n: number) => void;
+  onConicHover?: (n: number) => void;
   /** Graph Trace on function fn: where it stops (its zeros, extrema and y-intercept in the window). */
   onTraceStops?: (fn: number, stops: TraceStop[]) => void;
   /** MathDraw: a finished stroke, in graph units. */
@@ -511,7 +515,7 @@ export function GraphsApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- giac and ready stand for ask
   }, [giac, ready, curve, page.id, parKey]);
   useEffect(() => {
-    if (!ask || !tool || curve) return;
+    if (!ask || !tool || curve || tool.kind === "conic") return;
     let cancelled = false;
     void (async () => {
       const y = await valueAt(ask, fnName(page.id, tool.fn), tool.x);
@@ -598,6 +602,22 @@ export function GraphsApp({
     if (dy < gap) [gap, best] = [dy, -1];
     const dx = Math.abs(((0 - w.xmin) / (w.xmax - w.xmin)) * r.width - (e.clientX - r.left));
     if (dx < gap) [gap, best] = [dx, -2];
+    }
+    return best;
+  };
+  /** The nearest candidate conic curve under the pointer (within a few pixels), never a first-in-list guess. */
+  const conicAt = (e: { clientX: number; clientY: number }): number | undefined => {
+    const r = box.current!.getBoundingClientRect();
+    const [X, Y] = [e.clientX - r.left, e.clientY - r.top];
+    const reach = Math.max(10, r.height * 0.03);
+    const toX = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * r.width;
+    const toY = (y: number) => ((w.ymax - y) / (w.ymax - w.ymin)) * r.height;
+    const allowed = new Set(conicTargets(page));
+    let [best, gap]: [number | undefined, number] = [undefined, reach];
+    for (const curve of relCurves) {
+      if (!allowed.has(curve.n)) continue;
+      const d = curveDistance(curve.pts, toX, toY, X, Y);
+      if (d <= gap) [gap, best] = [d, curve.n];
     }
     return best;
   };
@@ -695,7 +715,10 @@ export function GraphsApp({
         return;
       }
       if (tool) {
-        if (choosing) {
+        if (tool.kind === "conic") {
+          const n = conicAt(e);
+          if (n !== undefined) onConicPick?.(n);
+        } else if (choosing) {
           const n = graphAt(e);
           if (n !== undefined) { if (tool.kind === "bounds" && tool.type === "bounded") onBoundedPick(n); else onToolFn(n, { x: xAt(e.clientX) }); }
         } else if (tool.kind === "bounds") onConfirm(xAt(e.clientX));
@@ -760,6 +783,9 @@ export function GraphsApp({
         if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) > 3) d.moved = true;
         if (d.moved)
           onWindow({ ...d.w, xmin: d.w.xmin - dx, xmax: d.w.xmax - dx, ymin: d.w.ymin + dy, ymax: d.w.ymax + dy });
+      } else if (tool?.kind === "conic") {
+        const n = conicAt(e);
+        if (n !== undefined && n !== tool.rel) onConicHover?.(n);
       } else if (choosing) {
         const n = graphAt(e);
         if (n !== undefined && n !== tool.fn) onToolFn(n);
@@ -858,7 +884,7 @@ export function GraphsApp({
     // A graph being dragged is drawn from its new shape until the engine has it.
     const shown = shaped ? samples.map((sm) => (sm.n === shaped.n ? { ...sm, ys: sm.xs.map((x) => shapeAt(shaped.shape, x)) } : sm)) : samples;
     drawPaper(under, size.w, size.h, page, shown, grids);
-    draw(g, size.w, size.h, size.sw, page, shown, toolY, grids, pars, field, solutions, halos);
+    draw(g, size.w, size.h, size.sw, page, shown, toolY, grids, pars, field, solutions, halos, tool?.kind === "conic" ? tool.rel : undefined);
     const toX = (x: number) => ((x - page.window.xmin) / (page.window.xmax - page.window.xmin)) * size.w;
     const toY = (y: number) => ((page.window.ymax - y) / (page.window.ymax - page.window.ymin)) * size.h;
     // Geometry Trace: earlier places of each graph, faint.
@@ -1573,7 +1599,6 @@ function ToolOverlay({
       </>
     );
   }
-  const colour = fnColour(page, tool.fn);
   if (tool.kind === "trace" && tool.all) {
     // Trace All: a mark on each function, and each one's point listed in its colour.
     return (
@@ -1587,6 +1612,14 @@ function ToolOverlay({
           ))}
         </div>
       </>
+    );
+  }
+  if (tool.kind === "conic") {
+    return (
+      <div className="absolute bottom-[1.2cqw] left-[1.2cqw] border border-casInk bg-casScreen px-[1.2cqw] py-[0.4cqw] font-casui" style={{ fontSize: fs * 0.9 }}>
+        <span>which conic?</span>
+        {tool.rel !== undefined && <span className="font-casmath" style={{ color: relColour(page, tool.rel) }}> rel{tool.rel}</span>}
+      </div>
     );
   }
   if (tool.kind === "bounds") {
@@ -1612,6 +1645,7 @@ function ToolOverlay({
     </>
     );
   }
+  const colour = fnColour(page, tool.fn);
   // At a zero, minimum, maximum or the y-intercept, the trace says so beside its mark.
   const stop = tool.kind === "trace" ? stopAt(tool) : undefined;
   return (
@@ -2258,6 +2292,7 @@ function drawEdge(
   grid: RelGrid,
   rel: GraphRelation,
   colour: string,
+  lineWidth?: number,
 ) {
   const { nx, ny, vals, w } = grid;
   const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
@@ -2265,7 +2300,7 @@ function drawEdge(
   const X = (i: number) => w.xmin + (i / nx) * (w.xmax - w.xmin);
   const Y = (j: number) => w.ymin + (j / ny) * (w.ymax - w.ymin);
   g.strokeStyle = colour;
-  g.lineWidth = Math.max(1.2, W * 0.004);
+  g.lineWidth = lineWidth ?? Math.max(1.2, W * 0.004);
   // The edge is drawn in small pieces, one per cell, so a dash pattern would
   // restart in each; dash by position on screen instead.
   const dashed = rel.op === "<" || rel.op === ">" || rel.op === "≠";
@@ -2419,6 +2454,7 @@ function draw(
    * pointer, drawn heavier in its own colour.
    */
   halos: { n: number; colour: string; solid?: boolean }[] = [],
+  conicRel?: number,
 ) {
   const w: GraphWindow = page.window;
   const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
@@ -2449,6 +2485,18 @@ function draw(
       }),
     );
     g.stroke();
+  }
+
+  // A conic highlighted during Analyze Conics gets a wide halo under its curve.
+  if (conicRel !== undefined) {
+    const grid = grids.find((q) => q.n === conicRel);
+    const rel = (page.relations ?? []).find((r) => r.n === conicRel);
+    if (grid && rel) {
+      g.save();
+      g.globalAlpha = 0.28;
+      drawEdge(g, W, H, grid, rel, relColour(page, rel.n), Math.max(5, W * 0.014));
+      g.restore();
+    }
   }
 
   // Relations' edges go under the axes.

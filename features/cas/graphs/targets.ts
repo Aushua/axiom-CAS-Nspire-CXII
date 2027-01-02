@@ -266,7 +266,13 @@ export function onAxes(p: Pick<GraphsPage, "axes" | "window" | "hideAnalytic">, 
  * pts (graph units, through px and py); a gap (a non-finite point) breaks it.
  */
 export function nearCurve(pts: [number, number][], px: (x: number) => number, py: (y: number) => number, X: number, Y: number, reach: number): boolean {
+  return curveDistance(pts, px, py, X, Y) <= reach;
+}
+
+/** The shortest pixel distance from (X, Y) to a curve; gaps (NaN points) break its segments. */
+export function curveDistance(pts: [number, number][], px: (x: number) => number, py: (y: number) => number, X: number, Y: number): number {
   let prev: [number, number] | null = null;
+  let best = Infinity;
   for (const [gx, gy] of pts) {
     if (!Number.isFinite(gx) || !Number.isFinite(gy)) {
       prev = null;
@@ -277,8 +283,8 @@ export function nearCurve(pts: [number, number][], px: (x: number) => number, py
     const [dx, dy] = [q[0] - ax, q[1] - ay];
     const len = dx * dx + dy * dy;
     const k = len ? Math.max(0, Math.min(1, ((X - ax) * dx + (Y - ay) * dy) / len)) : 0;
-    if (Math.hypot(ax + k * dx - X, ay + k * dy - Y) <= reach) return true;
+    best = Math.min(best, Math.hypot(ax + k * dx - X, ay + k * dy - Y));
     prev = q;
   }
-  return false;
+  return best;
 }
